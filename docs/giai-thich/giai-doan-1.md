@@ -1,8 +1,9 @@
-# Giai đoạn 1: giải thích để tự trình bày được
+# Giai đoạn 1: cách đo và lý do chọn
 
-Số liệu chính thức nằm trong README. Tài liệu này giải thích lý do.
+Số liệu chính thức nằm trong README; con số ở đây có từ trước khi sửa cách đo ở
+[giai đoạn 4](giai-doan-4.md). Tài liệu này giải thích lý do.
 
-## Tóm tắt trong 30 giây
+## Tóm tắt
 
 Hệ thống nhận point cloud của một sản phẩm, so hình dạng với các mẫu tốt và trả
 về OK, NG hoặc "không đo được". Nó chỉ cần mẫu tốt, vì trong sản xuất mẫu lỗi hiếm
@@ -59,7 +60,7 @@ Từ 322 mẫu tốt: mặt khay gợn tới 2,9 mm, điểm bay tối đa 12 pi
 tối đa 1,2%, mảng trống liền lớn nhất bằng 2,6% diện tích vật. Giới hạn đặt cao hơn
 các mức này để không báo nhầm.
 
-**Có lỗi nào bạn tự tìm ra khi soát lại không?**
+**Khi soát lại có tìm ra lỗi nào không?**
 Có. Bản đầu chỉ nhận ra mất điểm rải rác. Khi cảm biến mất trọn một đầu sản phẩm, hệ
 thống tưởng sản phẩm bị gãy và báo NG. Không nguy hiểm vì không báo OK, nhưng sẽ làm
 người ta vứt một sản phẩm tốt. Tôi viết test tái hiện, đo mảng trống tự nhiên trên mẫu
@@ -72,13 +73,15 @@ con số đó vẫn phù hợp với tỉ lệ thật tới 11%. Vì vậy tôi 
 đánh đổi ngưỡng và tỉ lệ phát hiện theo cỡ lỗi.
 
 **Không sót, không loại nhầm: vậy hệ thống hoàn hảo?**
-Không, và nên tự nói điều này trước khi bị hỏi.
+Không.
+
 - Tập `test` đã được chạy nhiều lần: bản đầu tiên sót 2, bản dùng 7 mẫu sót 3 và loại nhầm
   3, bản này 0 và 0. Tôi chọn số 20 bằng `train`, nhưng tôi quay lại chọn sau khi đã thấy bản
   trước bỏ sót gì. Vì vậy `test` không còn hoàn toàn khách quan.
 - Lỗi nhẹ nhất chỉ hơn ngưỡng 0,01 mm. Đo lại có thể ra kết luận khác.
 - Ngưỡng được đặt để chấp nhận khoảng 5% loại nhầm. Gặp 0/26 có phần may mắn: xác suất
   khoảng 26%.
+
 Muốn có con số khách quan, phải thử trên một sản phẩm mới chưa xem kết quả lần nào.
 
 **Chọn ngưỡng thế nào?**
@@ -98,9 +101,3 @@ quả trên lỗi thật lấy từ tập `test`.
 **Điểm yếu lớn nhất là gì?**
 Lỗi nông, sản phẩm mềm dễ biến dạng, và lỗi chỉ thấy bằng màu sắc. Phương pháp này
 so hình dạng nên không thấy vết bẩn phẳng.
-
-## Tự kiểm tra
-
-1. Nếu bỏ chiều đo mẫu → vật, loại lỗi nào sẽ bị sót?
-2. Nếu khay bị nghiêng 5°, bước nào giúp kết quả không đổi?
-3. Muốn giảm bỏ sót mà không tăng loại nhầm, nên thử thay đổi gì trước?

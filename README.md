@@ -221,7 +221,7 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 | `scripts/` | Dataset check, evaluation, characterisation, C++ against Python |
 | `configs/` | Parameters of each product |
 | `tests/` | Python tests, which also run the C++ program |
-| `docs/` | Design, plans and explanations, in Vietnamese |
+| `docs/` | Design, experiment notes and explanations, in Vietnamese |
 
 Code comments and program messages are in Vietnamese.
 
