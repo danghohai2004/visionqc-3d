@@ -1,0 +1,16 @@
+# Môi trường
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Dữ liệu, model, kết quả (không đưa lên GitHub)
+datasets/
+results/
+models/
+
+# Build
+build/
+cmake-build-*/

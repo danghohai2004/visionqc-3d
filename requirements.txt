@@ -1,0 +1,17 @@
+numpy
+Pillow
+PyYAML
+tifffile
+scipy
+scikit-image
+opencv-python
+matplotlib
+open3d
+scikit-learn
+torch
+torchvision
+tqdm
+onnx
+onnxruntime
+PySide6
+pytest
