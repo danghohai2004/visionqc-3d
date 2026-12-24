@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from math import comb
+
 import numpy as np
 from numpy.typing import ArrayLike
 
@@ -31,3 +33,26 @@ def confusion(scores: ArrayLike, is_defect: ArrayLike, threshold: float) -> dict
         "FP": int((rejected & ~defect).sum()),
         "TN": int((~rejected & ~defect).sum()),
     }
+
+
+def upper_bound(errors: int, total: int, confidence: float = 0.95) -> float:
+    """Tỉ lệ lỗi thật cao nhất còn phù hợp với ``errors``/``total`` quan sát được.
+
+    Cận trên một phía Clopper-Pearson; 0 lỗi trên ít mẫu không có nghĩa là 0%.
+    """
+    if not 0 <= errors <= total or total == 0:
+        raise ValueError(f"Không hợp lệ: {errors} lỗi trên {total} mẫu")
+    if errors == total:
+        return 1.0
+    low, high = errors / total, 1.0
+    for _ in range(50):
+        rate = (low + high) / 2
+        at_most = sum(
+            comb(total, k) * rate**k * (1 - rate) ** (total - k)
+            for k in range(errors + 1)
+        )
+        if at_most > 1 - confidence:
+            low = rate
+        else:
+            high = rate
+    return high

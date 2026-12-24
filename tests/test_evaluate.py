@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from visionqc.evaluate import auroc, confusion, threshold_from_good
+from visionqc.evaluate import auroc, confusion, threshold_from_good, upper_bound
 
 
 def test_auroc_perfect_reversed_and_tied() -> None:
@@ -34,3 +34,17 @@ def test_confusion_counts_missed_defects_and_false_rejects() -> None:
 
     # đúng bằng ngưỡng vẫn là OK
     assert result == {"TP": 1, "FN": 2, "FP": 1, "TN": 1}
+
+
+def test_upper_bound_matches_known_values() -> None:
+    # 0 lỗi trên n mẫu: 1 - 0,05^(1/n)
+    assert upper_bound(0, 26) == pytest.approx(0.1088, abs=1e-4)
+    assert upper_bound(0, 300) == pytest.approx(0.0099, abs=1e-4)
+    # giá trị tra bảng Clopper-Pearson 95% một phía cho 2/100
+    assert upper_bound(2, 100) == pytest.approx(0.0616, abs=1e-4)
+    assert upper_bound(5, 5) == 1.0
+
+
+def test_upper_bound_rejects_impossible_counts() -> None:
+    with pytest.raises(ValueError):
+        upper_bound(3, 2)

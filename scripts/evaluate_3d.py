@@ -1,4 +1,4 @@
-"""Chạy baseline 3D: mẫu từ train, ngưỡng từ validation, đánh giá trên test.
+"""Đánh giá bộ kiểm tra 3D: mẫu tham chiếu và ngưỡng từ mẫu tốt, đánh giá trên test.
 
 Ví dụ:
     python scripts/evaluate_3d.py
@@ -15,7 +15,6 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 import argparse  # noqa: E402
 import csv  # noqa: E402
 import json  # noqa: E402
-import time  # noqa: E402
 from multiprocessing import get_context  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -27,8 +26,14 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
     DEFAULT_OUT_DIR,
     resolve_dataset_root,
 )
-from visionqc.baseline3d import Template, anomaly_map, make_template  # noqa: E402
-from visionqc.evaluate import auroc, confusion, threshold_from_good  # noqa: E402
+from visionqc.baseline3d import Template, make_template  # noqa: E402
+from visionqc.evaluate import (  # noqa: E402
+    auroc,
+    confusion,
+    threshold_from_good,
+    upper_bound,
+)
+from visionqc.inspection import Verdict, inspect  # noqa: E402
 from visionqc.mvtec3d import (  # noqa: E402
     Sample,
     binary_mask,
@@ -49,10 +54,36 @@ def _template_of(sample: Sample) -> Template:
     return make_template(load_xyz(sample.xyz_path))
 
 
-def _score(sample: Sample) -> tuple[np.ndarray, float]:
-    start = time.perf_counter()
-    heat = anomaly_map(load_xyz(sample.xyz_path), _templates)
-    return heat.astype(np.float32), time.perf_counter() - start
+def split_train(train: list[Sample], count: int) -> tuple[list[Sample], list[Sample]]:
+    """Chia đều train thành mẫu tham chiếu và phần còn lại để chọn ngưỡng."""
+    chosen = set(np.linspace(0, len(train) - 1, min(count, len(train))).astype(int))
+    return (
+        [sample for i, sample in enumerate(train) if i in chosen],
+        [sample for i, sample in enumerate(train) if i not in chosen],
+    )
+
+
+def build_templates(samples: list[Sample], workers: int) -> list[Template]:
+    with get_context("spawn").Pool(workers) as pool:
+        return pool.map(_template_of, samples)
+
+
+def _measure(sample: Sample) -> dict:
+    """Đo một mẫu, chưa so ngưỡng. Chỉ giữ bản đồ của test để tiết kiệm bộ nhớ."""
+    result = inspect(load_xyz(sample.xyz_path), _templates, np.inf)
+    keep_heat = sample.split == "test" and result.heat is not None
+    return {
+        "score": result.score_mm,
+        "reason": result.reason,
+        "heat": result.heat.astype(np.float32) if keep_heat else None,
+    }
+
+
+def _peak_on_defect(heat: np.ndarray, gt: np.ndarray, margin: int = 8) -> bool:
+    """Điểm nóng nhất có nằm trong (hoặc sát) vùng lỗi thật không."""
+    row, col = np.unravel_index(heat.argmax(), heat.shape)
+    window = gt[max(row - margin, 0) : row + margin + 1, max(col - margin, 0) : col + margin + 1]
+    return bool(window.any())
 
 
 def save_figure(path: Path, sample: Sample, heat: np.ndarray, threshold: float) -> None:
@@ -90,61 +121,90 @@ def main() -> None:
 
     root = resolve_dataset_root(args)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    template_count = config["baseline3d"]["templates"]
-    keep = config["threshold"]["validation_keep"]
+    keep = config["threshold"]["good_keep"]
 
-    train = list_samples(root, "train")
-    chosen = np.linspace(0, len(train) - 1, min(template_count, len(train))).astype(int)
-    validation, test = list_samples(root, "validation"), list_samples(root, "test")
+    references, held_out = split_train(
+        list_samples(root, "train"), config["baseline3d"]["templates"]
+    )
+    calibration = held_out + list_samples(root, "validation")
+    test = list_samples(root, "test")
+    samples = calibration + test
 
-    context = get_context("spawn")
-    with context.Pool(args.workers) as pool:
-        templates = pool.map(_template_of, [train[i] for i in chosen])
-    with context.Pool(args.workers, _set_templates, (templates,)) as pool:
-        results = pool.map(_score, validation + test, chunksize=1)
+    templates = build_templates(references, args.workers)
+    with get_context("spawn").Pool(args.workers, _set_templates, (templates,)) as pool:
+        measured = pool.map(_measure, samples, chunksize=1)
 
-    scores = np.array([heat.max() for heat, _ in results])
-    val_scores, test_scores = scores[: len(validation)], scores[len(validation) :]
-    heats = np.stack([heat for heat, _ in results[len(validation) :]])
-    threshold = threshold_from_good(val_scores, keep)
+    good_scores = [m["score"] for m in measured[: len(calibration)] if m["score"] is not None]
+    threshold = threshold_from_good(good_scores, keep)
 
-    kinds = np.array([sample.defect_type for sample in test])
+    records = [(s, m) for s, m in zip(test, measured[len(calibration) :]) if m["heat"] is not None]
+    kinds = np.array([sample.defect_type for sample, _ in records])
+    scores = np.array([m["score"] for _, m in records])
+    heats = np.stack([m["heat"] for _, m in records])
+    masks = np.stack([binary_mask(load_gt(sample.gt_path)) for sample, _ in records])
     defect = kinds != "good"
-    masks = np.stack([binary_mask(load_gt(sample.gt_path)) for sample in test])
+    counts = confusion(scores, defect, threshold)
+    unmeasurable = [
+        f"{s.split}/{s.defect_type}/{s.stem}: {m['reason']}"
+        for s, m in zip(samples, measured)
+        if m["score"] is None
+    ]
     metrics = {
         "templates": len(templates),
+        "calibration_parts": len(good_scores),
         "threshold_mm": threshold,
-        "image_auroc": auroc(test_scores[defect], test_scores[~defect]),
+        "image_auroc": auroc(scores[defect], scores[~defect]),
         "pixel_auroc": auroc(heats[masks], heats[~masks]),
-        **confusion(test_scores, defect, threshold),
+        "peak_on_defect": float(
+            np.mean([_peak_on_defect(h, g) for h, g in zip(heats[defect], masks[defect])])
+        ),
+        **counts,
+        "missed_rate_upper_95": upper_bound(counts["FN"], int(defect.sum())),
+        "false_reject_rate_upper_95": upper_bound(counts["FP"], int((~defect).sum())),
+        "unmeasurable": unmeasurable,
         "per_defect": {
             str(kind): {
-                "auroc": auroc(test_scores[kinds == kind], test_scores[~defect]),
-                "missed": int((test_scores[kinds == kind] <= threshold).sum()),
+                "auroc": auroc(scores[kinds == kind], scores[~defect]),
+                "missed": int((scores[kinds == kind] <= threshold).sum()),
                 "total": int((kinds == kind).sum()),
             }
             for kind in np.unique(kinds[defect])
         },
-        "seconds_per_image": float(np.mean([seconds for _, seconds in results])),
+        "threshold_tradeoff": [
+            {
+                "good_keep": level,
+                "threshold_mm": (value := threshold_from_good(good_scores, level)),
+                "missed": confusion(scores, defect, value)["FN"],
+                "false_reject": confusion(scores, defect, value)["FP"],
+            }
+            for level in (0.90, 0.95, 0.98, 0.99, 1.0)
+        ],
     }
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     with open(args.out_dir / "scores.csv", "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["split", "type", "stem", "score_mm", "ng"])
-        for sample, score in zip(validation + test, scores):
-            writer.writerow(
-                [sample.split, sample.defect_type, sample.stem, f"{score:.4f}", int(score > threshold)]
-            )
+        writer.writerow(["split", "type", "stem", "verdict", "reason", "score_mm"])
+        for s, m in zip(samples, measured):
+            if m["score"] is None:
+                row = [Verdict.UNMEASURABLE.value, m["reason"], ""]
+            elif m["score"] > threshold:
+                row = [Verdict.NG.value, "deviation", f"{m['score']:.4f}"]
+            else:
+                row = [Verdict.OK.value, "", f"{m['score']:.4f}"]
+            writer.writerow([s.split, s.defect_type, s.stem, *row])
 
-    order = np.argsort(test_scores)
-    missed = [i for i in order if defect[i] and test_scores[i] <= threshold]
-    rejected = [i for i in order[::-1] if not defect[i] and test_scores[i] > threshold]
+    for old in [*args.out_dir.glob("FN_*.png"), *args.out_dir.glob("FP_*.png")]:
+        old.unlink()  # ảnh của lần chạy trước không còn khớp với số liệu mới
+    order = np.argsort(scores)
+    missed = [i for i in order if defect[i] and scores[i] <= threshold]
+    rejected = [i for i in order[::-1] if not defect[i] and scores[i] > threshold]
     for name, indices in (("FN", missed), ("FP", rejected)):
         for i in indices[: args.figures]:
-            path = args.out_dir / f"{name}_{kinds[i]}_{test[i].stem}.png"
-            save_figure(path, test[i], heats[i], threshold)
+            sample = records[i][0]
+            path = args.out_dir / f"{name}_{kinds[i]}_{sample.stem}.png"
+            save_figure(path, sample, heats[i], threshold)
 
     print(json.dumps(metrics, indent=2))
     print(f"Đã lưu kết quả vào {args.out_dir}")

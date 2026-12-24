@@ -8,7 +8,7 @@ dataset:
   invalid_value: 0.0        # pixel XYZ = (0, 0, 0) là điểm không hợp lệ
 
 baseline3d:
-  templates: 24             # số mẫu tốt trong train dùng làm tham chiếu
+  templates: 48             # số mẫu tốt của train làm tham chiếu; phần còn lại để chọn ngưỡng
 
 threshold:
-  validation_keep: 0.95     # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt của validation
+  good_keep: 0.95           # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt không dùng làm tham chiếu
