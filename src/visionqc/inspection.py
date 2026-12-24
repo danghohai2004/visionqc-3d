@@ -1,0 +1,127 @@
+"""Kiểm tra một sản phẩm: OK, NG hoặc không đo được.
+
+Nguyên tắc: chỉ báo OK khi phép đo đáng tin. Đầu vào bất thường cho kết quả
+UNMEASURABLE kèm lý do để người vận hành xử lý, không bị tính là sản phẩm lỗi.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+import numpy as np
+import open3d as o3d
+
+from visionqc.baseline3d import Scene, Template, deviation_map, read_scene
+from visionqc.mvtec3d import valid_mask
+
+# Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
+MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
+MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
+MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
+MAX_MISSING_SHARE = 0.05  # mẫu tốt: ≤ 0,012
+
+
+class Verdict(str, Enum):
+    OK = "OK"
+    NG = "NG"
+    UNMEASURABLE = "UNMEASURABLE"
+
+
+@dataclass(frozen=True)
+class Defect:
+    """Một vùng sai lệch vượt ngưỡng."""
+
+    row: int
+    col: int
+    peak_mm: float
+    size_mm: float  # đường kính tương đương của vùng vượt ngưỡng
+
+
+@dataclass(frozen=True)
+class Inspection:
+    verdict: Verdict
+    reason: str
+    score_mm: float | None = None
+    defects: list[Defect] = field(default_factory=list)
+    heat: np.ndarray | None = None
+
+
+def _unmeasurable(reason: str) -> Inspection:
+    return Inspection(Verdict.UNMEASURABLE, reason)
+
+
+def _is_object(scene: Scene, cluster: np.ndarray) -> bool:
+    if len(cluster) < MIN_OBJECT_PIXELS:
+        return False
+    return np.percentile(scene.points[cluster, 2], 95) > MIN_OBJECT_HEIGHT
+
+
+def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
+    """Tỉ lệ pixel mất điểm nằm giữa các pixel của vật trên cùng một hàng."""
+    from_left = np.maximum.accumulate(mask, axis=1)
+    from_right = np.maximum.accumulate(mask[:, ::-1], axis=1)[:, ::-1]
+    span = from_left & from_right
+    return float((span & ~valid).sum() / span.sum())
+
+
+def input_problem(scene: Scene) -> str | None:
+    """Lý do không thể đo, hoặc None nếu đầu vào bình thường."""
+    objects = [cluster for cluster in scene.clusters if _is_object(scene, cluster)]
+    if not objects:
+        return "no_part"
+    if len(objects) > 1:
+        return "extra_object"
+    mask = scene.mask(objects[0])
+    if mask[[0, -1]].any() or mask[:, [0, -1]].any():
+        return "part_out_of_view"
+    if _missing_share(mask, scene.valid) > MAX_MISSING_SHARE:
+        return "missing_points"
+    return None
+
+
+def find_defects(
+    heat: np.ndarray, threshold: float, pixel_mm: float
+) -> list[Defect]:
+    """Tách vùng vượt ngưỡng thành từng lỗi, lỗi nặng nhất trước."""
+    pixels = np.argwhere(heat > threshold)
+    if not len(pixels):
+        return []
+    # DBSCAN bán kính 1,5 pixel chính là gom thành phần liên thông 8 hướng.
+    cloud = o3d.geometry.PointCloud(
+        o3d.utility.Vector3dVector(np.column_stack([pixels, np.zeros(len(pixels))]))
+    )
+    labels = np.array(cloud.cluster_dbscan(1.5, 1), dtype=int)
+    defects = []
+    for label in range(labels.max() + 1):
+        region = pixels[labels == label]
+        values = heat[tuple(region.T)]
+        row, col = region[values.argmax()]
+        size = 2.0 * np.sqrt(len(region) / np.pi) * pixel_mm
+        defects.append(Defect(int(row), int(col), float(values.max()), float(size)))
+    return sorted(defects, key=lambda defect: defect.peak_mm, reverse=True)
+
+
+def _pixel_mm(scene: Scene) -> float:
+    """Khoảng cách trung vị giữa hai pixel kề nhau trên mặt nền."""
+    grid = np.full((*scene.valid.shape, 2), np.nan)
+    grid[scene.valid] = scene.points[:, :2]
+    step = np.linalg.norm(np.diff(grid, axis=1), axis=-1)
+    return float(np.nanmedian(step))
+
+
+def inspect(
+    xyz: np.ndarray, templates: list[Template], threshold: float
+) -> Inspection:
+    """Kiểm tra một ảnh XYZ (mét) và trả về kết luận kèm vị trí lỗi."""
+    if valid_mask(xyz).mean() < MIN_VALID_SHARE:
+        return _unmeasurable("missing_points")
+    scene = read_scene(xyz)
+    problem = input_problem(scene)
+    if problem is not None:
+        return _unmeasurable(problem)
+    heat = deviation_map(scene, templates)
+    defects = find_defects(heat, threshold, _pixel_mm(scene))
+    verdict = Verdict.NG if defects else Verdict.OK
+    reason = "deviation" if defects else ""
+    return Inspection(verdict, reason, float(heat.max()), defects, heat)
