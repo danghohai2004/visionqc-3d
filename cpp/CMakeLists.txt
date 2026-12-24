@@ -1,12 +1,32 @@
 cmake_minimum_required(VERSION 3.16)
-project(visionqc_cpp LANGUAGES CXX)
+project(visionqc_cpp LANGUAGES C CXX)
 
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(visionqc
-    src/main.cpp
-    src/inspector.cpp
+find_package(Eigen3 REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(PCL REQUIRED COMPONENTS common kdtree)
+find_package(OpenMP REQUIRED)
+
+add_library(visionqc_core STATIC
+    src/geometry.cpp
+)
+target_include_directories(visionqc_core PUBLIC include)
+target_include_directories(visionqc_core SYSTEM PUBLIC ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
+target_compile_options(visionqc_core PRIVATE -Wall -Wextra)
+target_link_libraries(visionqc_core PUBLIC
+    Eigen3::Eigen ${OpenCV_LIBS} ${PCL_LIBRARIES} OpenMP::OpenMP_CXX
 )
 
-target_include_directories(visionqc PRIVATE include)
+enable_testing()
+find_package(GTest REQUIRED)
+include(GoogleTest)
+add_executable(visionqc_tests
+    tests/test_geometry.cpp
+)
+target_link_libraries(visionqc_tests PRIVATE visionqc_core GTest::gtest_main)
+gtest_discover_tests(visionqc_tests)
