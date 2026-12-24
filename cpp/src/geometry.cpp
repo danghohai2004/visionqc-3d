@@ -1,5 +1,7 @@
 #include "visionqc/geometry.hpp"
 
+#include <flann/flann.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -79,8 +81,17 @@ std::vector<std::vector<int>> cluster_raised(const Points& points) {
     return clusters;
 }
 
-pcl::PointXYZ to_pcl(const Eigen::Vector3d& p) {
-    return {static_cast<float>(p.x()), static_cast<float>(p.y()), static_cast<float>(p.z())};
+flann::SearchParams exact_search() {
+    flann::SearchParams params(flann::FLANN_CHECKS_UNLIMITED);
+    params.sorted = false;
+    params.cores = 1;  // song song hoá nằm ở inspector.cpp
+    return params;
+}
+
+// FLANN chỉ đọc dữ liệu nhưng nhận con trỏ không const; Eigen 3×N theo cột trùng
+// bố cục với ma trận N×3 theo hàng.
+flann::Matrix<double> view(const Points& points) {
+    return {const_cast<double*>(points.data()), std::size_t(points.cols()), 3};
 }
 
 }  // namespace
@@ -91,27 +102,37 @@ cv::Mat1b Scene::mask(const std::vector<int>& index) const {
     return out;
 }
 
-NearestNeighbor::NearestNeighbor(const Points& points) {
+struct NearestNeighbor::Tree {
+    explicit Tree(Points cloud) : points(std::move(cloud)), index(view(points), {}) {
+        index.buildIndex();
+    }
+
+    Points points;
+    flann::KDTreeSingleIndex<flann::L2_Simple<double>> index;
+};
+
+NearestNeighbor::NearestNeighbor(Points points) {
     if (points.cols() == 0) throw std::invalid_argument("Đám mây điểm rỗng");
-    auto cloud = pcl::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-    cloud->reserve(points.cols());
-    for (Eigen::Index i = 0; i < points.cols(); ++i) cloud->push_back(to_pcl(points.col(i)));
-    tree_.setInputCloud(cloud);
+    tree_ = std::make_shared<const Tree>(std::move(points));
 }
 
-double NearestNeighbor::nearest(const Eigen::Vector3d& query, int& index) const {
-    thread_local pcl::Indices found(1);
-    thread_local std::vector<float> squared(1);
-    tree_.nearestKSearch(to_pcl(query), 1, found, squared);
-    index = found[0];
-    return squared[0];
+const Points& NearestNeighbor::points() const { return tree_->points; }
+
+NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries) const {
+    const std::size_t count = queries.cols();
+    Matches out{std::vector<int>(count), std::vector<double>(count)};
+    if (count == 0) return out;
+    flann::Matrix<int> index(out.index.data(), count, 1);
+    flann::Matrix<double> squared(out.squared.data(), count, 1);
+    tree_->index.knnSearch(view(queries), index, squared, 1, exact_search());
+    return out;
 }
 
 std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double radius) const {
-    pcl::Indices found;
-    std::vector<float> squared;
-    tree_.radiusSearch(to_pcl(query), radius, found, squared);
-    return {found.begin(), found.end()};
+    std::vector<std::vector<int>> index;
+    std::vector<std::vector<double>> squared;
+    tree_->index.radiusSearch(view(query), index, squared, float(radius * radius), exact_search());
+    return std::move(index[0]);
 }
 
 Scene read_scene(const cv::Mat3f& xyz_m) {
@@ -174,8 +195,7 @@ Points downsample(const Points& points, double voxel) {
     return out;
 }
 
-Eigen::Matrix4d icp(const Points& source, const Points& target_points,
-                    const NearestNeighbor& target, double radius,
+Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
                     const Eigen::Matrix4d& initial) {
     Eigen::Matrix4d pose = initial;
     Points moved = transform(pose, source);
@@ -183,15 +203,14 @@ Eigen::Matrix4d icp(const Points& source, const Points& target_points,
     double fitness = 0, rmse = 0;
     // Ghép mỗi điểm nguồn với điểm đích gần nhất trong bán kính cho phép.
     const auto match = [&]() -> Eigen::Index {
+        const NearestNeighbor::Matches found = target.nearest(moved);
         Eigen::Index count = 0;
         double error = 0;
         for (Eigen::Index i = 0; i < moved.cols(); ++i) {
-            int index = 0;
-            const double squared = target.nearest(moved.col(i), index);
-            if (squared >= radius * radius) continue;
+            if (found.squared[i] >= radius * radius) continue;
             from.col(count) = moved.col(i);
-            to.col(count++) = target_points.col(index);
-            error += squared;
+            to.col(count++) = target.points().col(found.index[i]);
+            error += found.squared[i];
         }
         fitness = double(count) / double(source.cols());
         rmse = count ? std::sqrt(error / double(count)) : 0.0;

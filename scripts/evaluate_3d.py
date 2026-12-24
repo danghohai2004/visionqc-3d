@@ -3,6 +3,7 @@
 Ví dụ:
     python scripts/evaluate_3d.py
     python scripts/evaluate_3d.py --workers 4 --figures 0
+    python scripts/evaluate_3d.py --engine python   # bản tham chiếu
 """
 
 from __future__ import annotations
@@ -26,7 +27,12 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
     DEFAULT_OUT_DIR,
     resolve_dataset_root,
 )
-from visionqc.baseline3d import Template, make_template  # noqa: E402
+from visionqc import cpp_engine  # noqa: E402
+from visionqc.baseline3d import (  # noqa: E402
+    NEAREST_TEMPLATES,
+    Template,
+    make_template,
+)
 from visionqc.evaluate import (  # noqa: E402
     auroc,
     confusion,
@@ -42,6 +48,11 @@ from visionqc.mvtec3d import (  # noqa: E402
     load_rgb,
     load_xyz,
 )
+
+# Hai bản ghi vào hai thư mục để đối chiếu được bằng compare_engines.py.
+OUT_DIRS = {"cpp": "inspector_cpp", "python": "baseline3d"}
+MODEL_NAME = "model.yml.gz"
+_NO_THRESHOLD = 1e9  # chỉ lấy điểm số, chưa kết luận
 
 _templates: list[Template] = []
 
@@ -79,6 +90,21 @@ def _measure(sample: Sample) -> dict:
     }
 
 
+def _measure_all(
+    engine: str, references: list[Sample], samples: list[Sample], model: Path, workers: int
+) -> list[dict]:
+    if engine == "python":
+        templates = build_templates(references, workers)
+        with get_context("spawn").Pool(workers, _set_templates, (templates,)) as pool:
+            return pool.map(_measure, samples, chunksize=1)
+    cpp_engine.build_model(model, [s.xyz_path for s in references], NEAREST_TEMPLATES)
+    measured = []
+    for is_test in (False, True):  # chỉ test mới cần bản đồ sai lệch
+        paths = [s.xyz_path for s in samples if (s.split == "test") == is_test]
+        measured += cpp_engine.inspect_files(paths, model, _NO_THRESHOLD, workers, is_test)
+    return measured
+
+
 def _peak_on_defect(heat: np.ndarray, gt: np.ndarray, margin: int = 8) -> bool:
     """Điểm nóng nhất có nằm trong (hoặc sát) vùng lỗi thật không."""
     row, col = np.unravel_index(heat.argmax(), heat.shape)
@@ -112,13 +138,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR / "baseline3d")
+    parser.add_argument(
+        "--engine", choices=OUT_DIRS, default="cpp", help="cpp: chương trình triển khai"
+    )
+    parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument(
         "--figures", type=int, default=6, help="Số ảnh FN và FP tệ nhất cần lưu"
     )
     args = parser.parse_args()
 
+    args.out_dir = args.out_dir or DEFAULT_OUT_DIR / OUT_DIRS[args.engine]
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     root = resolve_dataset_root(args)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     keep = config["threshold"]["good_keep"]
@@ -128,14 +159,16 @@ def main() -> None:
     )
     calibration = held_out + list_samples(root, "validation")
     test = list_samples(root, "test")
-    samples = calibration + test
-
-    templates = build_templates(references, args.workers)
-    with get_context("spawn").Pool(args.workers, _set_templates, (templates,)) as pool:
-        measured = pool.map(_measure, samples, chunksize=1)
+    samples = calibration + test  # test đứng cuối, _measure_all giữ thứ tự này
+    model = args.out_dir / MODEL_NAME
+    measured = _measure_all(args.engine, references, samples, model, args.workers)
 
     good_scores = [m["score"] for m in measured[: len(calibration)] if m["score"] is not None]
     threshold = threshold_from_good(good_scores, keep)
+    if args.engine == "cpp":  # mô hình giao đi phải kèm ngưỡng
+        cpp_engine.build_model(
+            model, [s.xyz_path for s in references], NEAREST_TEMPLATES, threshold
+        )
 
     records = [(s, m) for s, m in zip(test, measured[len(calibration) :]) if m["heat"] is not None]
     kinds = np.array([sample.defect_type for sample, _ in records])
@@ -150,7 +183,8 @@ def main() -> None:
         if m["score"] is None
     ]
     metrics = {
-        "templates": len(templates),
+        "engine": args.engine,
+        "templates": len(references),
         "calibration_parts": len(good_scores),
         "threshold_mm": threshold,
         "image_auroc": auroc(scores[defect], scores[~defect]),
@@ -181,7 +215,6 @@ def main() -> None:
         ],
     }
 
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     with open(args.out_dir / "scores.csv", "w", newline="") as file:
         writer = csv.writer(file)

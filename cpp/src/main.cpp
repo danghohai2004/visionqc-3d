@@ -117,7 +117,7 @@ std::string save_heatmap(const fs::path& dir, const std::string& source,
                 std::string(to_string(result.verdict)) + format("  %.2f", *result.score_mm) +
                     format(" / %.2f mm", threshold),
                 {10, 24}, cv::FONT_HERSHEY_SIMPLEX, 0.7, white, 1, cv::LINE_AA);
-    if (!cv::imwrite(target.string(), heat) ||
+    if (!cv::imwrite(target.string(), heat, {cv::IMWRITE_TIFF_COMPRESSION, 1}) ||
         !cv::imwrite(fs::path(target).replace_extension(".png").string(), picture)) {
         throw std::runtime_error("Không ghi được ảnh " + target.string());
     }

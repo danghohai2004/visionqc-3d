@@ -86,7 +86,9 @@ Eigen::Matrix4d canonical_pose(const Points& points) {
     const Eigen::Matrix2d covariance = offset * offset.transpose();
     Eigen::Vector2d axis =
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d>(covariance).eigenvectors().col(1);
-    if (axis.y() < 0) axis = -axis;  // cùng chiều với LAPACK, để lưới voxel trùng bản Python
+    // Cùng chiều với LAPACK (đã đối chiếu trên 452 mẫu), để lưới voxel trùng bản Python.
+    const bool along_x = covariance(0, 0) >= covariance(1, 1);
+    if (along_x ? axis.x() > 0 : axis.y() < 0) axis = -axis;
     Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
     pose.topLeftCorner<2, 2>() << axis.x(), axis.y(), -axis.y(), axis.x();
     pose.topRightCorner<2, 1>() = -pose.topLeftCorner<2, 2>() * center;
@@ -94,12 +96,10 @@ Eigen::Matrix4d canonical_pose(const Points& points) {
 }
 
 Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
-    Eigen::VectorXd out(source.cols());
-    int index = 0;
-    for (Eigen::Index i = 0; i < source.cols(); ++i) {
-        out[i] = std::min(std::sqrt(target.nearest(source.col(i), index)), kMaxDistance);
-    }
-    return out;
+    const std::vector<double> squared = target.nearest(source).squared;
+    return Eigen::Map<const Eigen::VectorXd>(squared.data(), source.cols())
+        .cwiseSqrt()
+        .cwiseMin(kMaxDistance);
 }
 
 struct Fit {
@@ -121,12 +121,11 @@ std::vector<Fit> nearest_templates(const Points& part, const Model& model) {
         for (const double sign : {1.0, -1.0}) {
             const Eigen::Matrix4d initial =
                 Eigen::Vector4d(sign, sign, 1, 1).asDiagonal().toDenseMatrix();
-            const Eigen::Matrix4d pose = icp(coarse, reference.coarse.points,
-                                             reference.coarse.tree, kCoarseRadius, initial);
+            const Eigen::Matrix4d pose = icp(coarse, reference.coarse, kCoarseRadius, initial);
             const Points moved = transform(pose, coarse);
             const double error =
-                distances(moved, reference.coarse.tree).mean() +
-                distances(reference.coarse.points, NearestNeighbor(moved)).mean();
+                distances(moved, reference.coarse).mean() +
+                distances(reference.coarse.points(), NearestNeighbor(moved)).mean();
             if (error < fits[i].error) fits[i] = {&reference, pose, error};
         }
     }
@@ -190,14 +189,13 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     std::vector<cv::Mat1d> missing(fits.size());
 #pragma omp parallel for schedule(dynamic)
     for (std::size_t i = 0; i < fits.size(); ++i) {
-        const Surface& reference = fits[i].reference->fine;
-        const Eigen::Matrix4d pose =
-            icp(fine, reference.points, reference.tree, kFineRadius, fits[i].pose);
+        const NearestNeighbor& reference = fits[i].reference->fine;
+        const Eigen::Matrix4d pose = icp(fine, reference, kFineRadius, fits[i].pose);
         const Points moved = transform(pose, part);
-        extra[i] = distances(moved, reference.tree);
-        const Points back = transform(pose.inverse(), reference.points);
+        extra[i] = distances(moved, reference);
+        const Points back = transform(pose.inverse(), reference.points());
         missing[i] = splat(to_pixel * back.colwise().homogeneous(),
-                           distances(reference.points, NearestNeighbor(moved)),
+                           distances(reference.points(), NearestNeighbor(moved)),
                            scene.valid.size());
     }
     for (std::size_t i = 1; i < fits.size(); ++i) {
@@ -240,7 +238,8 @@ Template make_template(const cv::Mat3f& xyz_m) {
     }
     Points part = select(scene.points, scene.clusters.front());
     part = transform(canonical_pose(part), part);
-    return {Surface(downsample(part, kFineVoxel)), Surface(downsample(part, kCoarseVoxel))};
+    return {NearestNeighbor(downsample(part, kFineVoxel)),
+            NearestNeighbor(downsample(part, kCoarseVoxel))};
 }
 
 std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double pixel_mm) {

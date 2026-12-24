@@ -62,6 +62,6 @@ TEST(Icp, RecoversKnownMotion) {
     const Points source = transform(motion.inverse(), target);
     ASSERT_LT((source - target).colwise().norm().maxCoeff(), 0.18);
     const Eigen::Matrix4d found =
-        icp(source, target, NearestNeighbor(target), 1.0, Eigen::Matrix4d::Identity());
+        icp(source, NearestNeighbor(target), 1.0, Eigen::Matrix4d::Identity());
     EXPECT_LT((transform(found, source) - target).colwise().norm().maxCoeff(), 0.01);
 }

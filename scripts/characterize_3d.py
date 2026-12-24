@@ -19,17 +19,24 @@ import json  # noqa: E402
 from collections import Counter  # noqa: E402
 from multiprocessing import get_context  # noqa: E402
 from pathlib import Path  # noqa: E402
+from tempfile import TemporaryDirectory  # noqa: E402
 
 import numpy as np  # noqa: E402
+import tifffile  # noqa: E402
 import yaml  # noqa: E402
 
-from evaluate_3d import build_templates, split_train  # noqa: E402
+from evaluate_3d import (  # noqa: E402
+    MODEL_NAME,
+    OUT_DIRS,
+    build_templates,
+    split_train,
+)
 from inspect_dataset import (  # noqa: E402
     DEFAULT_CONFIG,
     DEFAULT_OUT_DIR,
     resolve_dataset_root,
 )
-from visionqc.baseline3d import Template  # noqa: E402
+from visionqc import cpp_engine  # noqa: E402
 from visionqc.evaluate import upper_bound  # noqa: E402
 from visionqc.inspection import inspect  # noqa: E402
 from visionqc.mvtec3d import list_samples, load_xyz  # noqa: E402
@@ -38,15 +45,16 @@ from visionqc.synthetic import INPUT_PROBLEMS, add_defect, remeasure  # noqa: E4
 DIAMETERS = (2.0, 3.0, 4.0, 6.0)  # mm
 SHAPES = (("dent", 1.0), ("bump", 1.0), ("cut", 0.0))  # loại, độ sâu mm
 REPEAT_PARTS, REPEATS = 10, 5
+BATCH = 16  # số ảnh giả mỗi lần gọi chương trình
 
 _state: dict = {}
 
 
-def _set_state(templates: list[Template], threshold: float) -> None:
-    _state.update(templates=templates, threshold=threshold)
+def _set_state(state: dict) -> None:
+    _state.update(state)
 
 
-def _run(job: tuple) -> tuple[str, float | None]:
+def _scene(job: tuple) -> np.ndarray:
     path, seed, steps = job
     xyz, rng = load_xyz(path), np.random.default_rng(seed)
     for name, *values in steps:
@@ -56,18 +64,33 @@ def _run(job: tuple) -> tuple[str, float | None]:
             xyz = remeasure(xyz, np.random.default_rng(1000 + values[0]))
         else:
             xyz = INPUT_PROBLEMS[name](xyz, rng)
-    result = inspect(xyz, _state["templates"], _state["threshold"])
-    return result.verdict.value, result.score_mm
+    return xyz
+
+
+def _run(jobs: list[tuple]) -> list[tuple[str, float | None]]:
+    if "templates" in _state:
+        results = [inspect(_scene(j), _state["templates"], _state["threshold"]) for j in jobs]
+        return [(result.verdict.value, result.score_mm) for result in results]
+    with TemporaryDirectory(prefix="visionqc_") as folder:
+        paths = [Path(folder) / f"{i}.tiff" for i in range(len(jobs))]
+        for path, job in zip(paths, jobs):
+            tifffile.imwrite(path, _scene(job), photometric="rgb")
+        rows = cpp_engine.inspect_files(paths, _state["model"], _state["threshold"], 1)
+        return [(row["verdict"], row["score"]) for row in rows]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR / "baseline3d")
+    parser.add_argument(
+        "--engine", choices=OUT_DIRS, default="cpp", help="cpp: chương trình triển khai"
+    )
+    parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
 
+    args.out_dir = args.out_dir or DEFAULT_OUT_DIR / OUT_DIRS[args.engine]
     metrics_path = args.out_dir / "metrics.json"
     if not metrics_path.exists():
         raise SystemExit(f"Chưa có {metrics_path}; hãy chạy scripts/evaluate_3d.py trước.")
@@ -95,9 +118,14 @@ def main() -> None:
                 keys.append(("repeat", state, part))
                 jobs.append((path, part, [*defect, ("remeasure", repeat)]))
 
-    templates = build_templates(references, args.workers)
-    with get_context("spawn").Pool(args.workers, _set_state, (templates, threshold)) as pool:
-        results = pool.map(_run, jobs, chunksize=2)
+    state = {"threshold": threshold}
+    if args.engine == "python":
+        state["templates"] = build_templates(references, args.workers)
+    else:
+        state["model"] = args.out_dir / MODEL_NAME
+    batches = [jobs[i : i + BATCH] for i in range(0, len(jobs), BATCH)]
+    with get_context("spawn").Pool(args.workers, _set_state, (state,)) as pool:
+        results = [row for batch in pool.map(_run, batches, chunksize=1) for row in batch]
     grouped: dict[tuple, list] = {}
     for key, result in zip(keys, results):
         grouped.setdefault(key, []).append(result)

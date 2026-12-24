@@ -9,7 +9,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Eigen3 REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
-find_package(PCL REQUIRED COMPONENTS common kdtree)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FLANN REQUIRED IMPORTED_TARGET flann)
 find_package(OpenMP REQUIRED)
 
 add_library(visionqc_core STATIC
@@ -18,10 +19,10 @@ add_library(visionqc_core STATIC
     src/model.cpp
 )
 target_include_directories(visionqc_core PUBLIC include)
-target_include_directories(visionqc_core SYSTEM PUBLIC ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
+target_include_directories(visionqc_core SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
 target_compile_options(visionqc_core PRIVATE -Wall -Wextra)
 target_link_libraries(visionqc_core PUBLIC
-    Eigen3::Eigen ${OpenCV_LIBS} ${PCL_LIBRARIES} OpenMP::OpenMP_CXX
+    Eigen3::Eigen ${OpenCV_LIBS} PkgConfig::FLANN OpenMP::OpenMP_CXX
 )
 
 add_executable(visionqc src/main.cpp)

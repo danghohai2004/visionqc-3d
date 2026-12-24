@@ -103,8 +103,10 @@ script đo khả năng. Plan: `docs/plans/2026-12-24-phase-1-inspection-core.md`
   - `visionqc build-model --out <model> <xyz...>` tạo mô hình từ các mẫu tốt.
   - `visionqc inspect --model <model> [--log <csv>] [--heatmap-dir <dir>] <xyz...>`.
   - Mã thoát khi kiểm tra một file: 0 OK, 1 NG, 2 không đo được, 3 lỗi chương trình.
-- OpenCV đọc TIFF (lưu ý: trả về thứ tự Z, Y, X), PCL cho kd-tree, Eigen cho phép
+- OpenCV đọc TIFF (lưu ý: trả về thứ tự Z, Y, X), FLANN cho kd-tree, Eigen cho phép
   biến đổi, GTest cho test. Vòng lặp ICP tự viết để cùng quy tắc với bản Python.
+  (Bản đầu dùng PCL, nhưng lớp bọc của nó hỏi từng điểm một: chậm hơn 3–7 lần so với
+  gọi thẳng FLANN bên dưới, và dùng float.)
 - Script đánh giá Python chuyển sang gọi `visionqc`.
 
 **Xong khi:**

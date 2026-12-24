@@ -11,17 +11,9 @@
 
 namespace visionqc {
 
-// Đám mây điểm kèm kd-tree dựng sẵn.
-struct Surface {
-    explicit Surface(Points cloud) : points(std::move(cloud)), tree(points) {}
-
-    Points points;
-    NearestNeighbor tree;
-};
-
 // Một mẫu tốt trong hệ tọa độ chuẩn, ở hai mật độ điểm.
 struct Template {
-    Surface fine, coarse;
+    NearestNeighbor fine, coarse;
 };
 
 struct Model {

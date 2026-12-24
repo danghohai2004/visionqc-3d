@@ -11,7 +11,7 @@ Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ th�
 - [x] Script kiểm tra toàn bộ dataset và xuất point cloud mẫu.
 - [x] Kiểm tra một sản phẩm: OK / NG / không đo được, kèm vị trí và kích thước lỗi.
 - [x] Đánh giá: AUROC, FN/FP, bảng đánh đổi ngưỡng, cỡ lỗi phát hiện được, độ lặp lại.
-- [ ] Bộ kiểm tra bằng C++.
+- [x] Bộ kiểm tra bằng C++, cho cùng kết quả với bản Python trên cả 404 mẫu đối chiếu.
 - [ ] Sản phẩm thứ hai (`cable_gland`), README tiếng Anh, CI.
 
 ## Cấu trúc
@@ -29,19 +29,26 @@ vision-qc-inspection/
 │   ├── mvtec3d.py               # đọc RGB/XYZ/GT, list sample, thống kê
 │   ├── baseline3d.py            # tách nền, so khớp mẫu, bản đồ sai lệch
 │   ├── inspection.py            # kiểm tra đầu vào, kết luận, tách lỗi
+│   ├── cpp_engine.py            # gọi chương trình C++ từ Python
 │   ├── synthetic.py             # lỗi và sự cố giả
 │   └── evaluate.py              # AUROC, chọn ngưỡng, FN/FP, cận tin cậy
 ├── scripts/
 │   ├── inspect_dataset.py       # kiểm tra dataset + visualize point cloud
 │   ├── evaluate_3d.py           # chọn ngưỡng, đánh giá trên test
-│   └── characterize_3d.py       # cỡ lỗi phát hiện được, độ lặp lại, sự cố
-├── cpp/                         # suy luận C++ (sẽ làm)
+│   ├── characterize_3d.py       # cỡ lỗi phát hiện được, độ lặp lại, sự cố
+│   └── compare_engines.py       # đối chiếu bản C++ với bản Python
+├── cpp/                         # chương trình kiểm tra visionqc (C++17)
+│   ├── include/visionqc/        # geometry, inspector, model
+│   ├── src/                     # thư viện và main.cpp
+│   └── tests/                   # GTest
 ├── tests/
 │   ├── scenes.py                # cảnh tổng hợp dùng chung
 │   ├── test_mvtec3d.py
 │   ├── test_baseline3d.py
 │   ├── test_inspection.py
 │   ├── test_synthetic.py
+│   ├── test_cpp_engine.py       # bỏ qua nếu chưa build C++
+│   ├── test_compare_engines.py
 │   ├── test_evaluate.py
 │   └── test_inspect_dataset.py
 ├── datasets/                    # MVTec 3D-AD (không đưa lên GitHub)
@@ -73,6 +80,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+Phần C++ (Ubuntu 24.04):
+
+```bash
+sudo apt install cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
+```
+
+```bash
+cmake -S cpp -B cpp/build && cmake --build cpp/build -j4
+```
+
 ## Kiểm tra dữ liệu
 
 ```bash
@@ -100,7 +117,22 @@ Cách đo:
 3. Đo khoảng cách hai chiều vật ↔ mẫu; mỗi vùng vượt ngưỡng là một lỗi.
 4. Ngưỡng giữ lại 95% trong 274 mẫu tốt không dùng làm tham chiếu (`threshold.good_keep`).
 
+### Dùng chương trình
+
+`evaluate_3d.py` tạo sẵn mô hình kèm ngưỡng. Kiểm tra một sản phẩm:
+
+```bash
+cpp/build/visionqc inspect --model results/inspector_cpp/model.yml.gz --log results/log.csv --heatmap-dir results/heatmap datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff
+```
+
+- Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi. Nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
+- Log CSV ghi nối: kết luận, lý do, điểm (mm), ngưỡng, vị trí và kích thước từng lỗi (`hàng:cột:đỉnh mm:cỡ mm`), thời gian. File hỏng cũng có dòng `ERROR`.
+- Ảnh `.png` khoanh lỗi cho người xem, `.tiff` là bản đồ sai lệch (mm). Không ghi đè ảnh cũ.
+- Thiếu ngưỡng thì chương trình từ chối kiểm tra. Tạo mô hình cho sản phẩm khác: `visionqc build-model --out <model.yml.gz> --threshold <mm> <xyz mẫu tốt...>`.
+
 ### Kết quả trên `test` của `dowel`
+
+Mọi số liệu dưới đây đo từ chính chương trình C++. Bản Python cho cùng điểm số tới 4 chữ số thập phân trên 404 mẫu (`compare_engines.py`).
 
 | Image AUROC | Bỏ sót | Loại nhầm | Điểm nóng nhất trúng vùng lỗi |
 |---|---|---|---|
@@ -146,7 +178,17 @@ Khoảng 5% mẫu tốt vốn đã vượt ngưỡng, nên 9% ở cỡ 2 mm gầ
 - Vật lạ thấp hơn 4 mm trên khay không được phát hiện, vì bản thân mặt khay gợn tới 2,9 mm.
 - Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
 - Mới thử trên một loại sản phẩm.
-- Tốc độ (Ryzen 7 5800H, gồm đọc file): trung vị 0,85 giây mỗi sản phẩm trên một nhân, 0,43 giây khi dùng mọi nhân.
+
+### Tốc độ
+
+Ryzen 7 5800H, 34 mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,3 giây):
+
+| | Một nhân: trung vị (p95) | Mọi nhân: trung vị (p95) |
+|---|---|---|
+| C++ | 0,44 s (0,52) | 0,15 s (0,17) |
+| Python + Open3D | 0,75 s (0,86) | 0,50 s (0,54) |
+
+"Một nhân" là ghim tiến trình bằng `taskset`; chỉ đặt `OMP_NUM_THREADS=1` thì Open3D vẫn dùng thêm luồng.
 
 Chạy lại:
 
@@ -155,12 +197,20 @@ Chạy lại:
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-Điểm từng mẫu, `metrics.json`, `characterization.json` và ảnh các ca sai nằm trong `results/baseline3d/`.
+Thêm `--engine python` để chạy bản tham chiếu (lưu vào `results/baseline3d/`), rồi đối chiếu:
+
+```bash
+.venv/bin/python scripts/evaluate_3d.py --engine python
+.venv/bin/python scripts/compare_engines.py
+```
+
+Điểm từng mẫu, `metrics.json`, `characterization.json` và ảnh các ca sai nằm trong `results/inspector_cpp/`.
 
 ## Kiểm thử
 
 ```bash
 .venv/bin/pytest -q
+ctest --test-dir cpp/build -j4
 ```
 
 Nếu môi trường đã source ROS 2 và pytest báo lỗi plugin `launch_testing`, chạy:
@@ -171,4 +221,4 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -q
 
 ## Thiết kế và giai đoạn tiếp theo
 
-[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md)
+[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md)

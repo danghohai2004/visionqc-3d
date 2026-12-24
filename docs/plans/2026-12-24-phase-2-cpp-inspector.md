@@ -4,7 +4,7 @@
 
 **Architecture:** Thư viện `visionqc_core` gồm ba phần: hình học (`geometry`), kiểm tra (`inspector`), file mô hình (`model`). `main.cpp` chỉ đọc tham số, ghi log và ảnh. Python giữ vai trò chọn ngưỡng, tạo lỗi giả, tính chỉ số, và gọi chương trình C++.
 
-**Tech Stack:** C++17, Eigen 3.4, OpenCV 4.6 (TIFF, file mô hình, ảnh), PCL 1.14 (chỉ kd-tree), OpenMP, GTest 1.14, CMake ≥ 3.16. Tất cả đã có trên máy.
+**Tech Stack:** C++17, Eigen 3.4, OpenCV 4.6 (TIFF, file mô hình, ảnh), FLANN 1.9 (kd-tree), OpenMP, GTest 1.14, CMake ≥ 3.16. Tất cả đã có trên máy.
 
 **Spec:** `docs/specs/2026-12-24-visionqc-inspection-design.md`, mục 3, 4, 5 và giai đoạn 2 của mục 6.
 
@@ -26,14 +26,21 @@
 | Điểm hợp lệ | Hữu hạn và khác (0, 0, 0) |
 | Mặt nền | Fit `z = ax + by + c`, các vòng 5, 2, 1, 1, 1 mm |
 | Gom cụm | DBSCAN như Open3D: đếm cả chính nó, ≥ 8 điểm trong 1 mm; điểm biên thuộc cụm chạm tới trước |
-| Tư thế chuẩn | Trục dài lấy chiều có thành phần y dương, như LAPACK trả về |
+| Tư thế chuẩn | Trục dài nghiêng về x thì lấy chiều x âm, nghiêng về y thì lấy chiều y dương, như LAPACK trả về (đối chiếu trên 452 mẫu; bản đầu của plan ghi sai là luôn y dương) |
 | Giảm điểm | Lưới voxel bắt đầu từ `min − voxel/2`, lấy trung bình mỗi ô |
 | ICP | Điểm–điểm, tối đa 30 vòng, dừng khi fitness và RMSE đổi < 1e-6 |
 | Làm tròn pixel | Nửa về số chẵn (`std::nearbyint`), như `numpy.round` |
 | Làm mượt | Ô 15×15, ngoài ảnh tính là 0, chia cho 225 |
 | Kích thước lỗi | Vùng liên thông 8 hướng, đường kính tương đương |
 
-PCL lưu float nên điểm số không trùng từng chữ số. Tiêu chí khớp nằm ở Task 4.
+Tiêu chí khớp nằm ở Task 4.
+
+## Thay đổi so với bản đầu của plan
+
+- PCL → FLANN: PCL hỏi từng điểm, mỗi lần mở một vùng song song, làm C++ chậm hơn Python ba lần. FLANN hỏi cả loạt, nhanh hơn 3–7 lần, dùng double.
+- Quy tắc chiều trục dài ban đầu sai trên 105/452 mẫu; đối chiếu hai bản phát hiện ra, đã sửa và có test.
+- `make_template` từ chối mẫu tham chiếu không đo được.
+- `icp`, `NearestNeighbor` và `Template` có chữ ký gọn hơn phần "Produces"; xem các file `.hpp`.
 
 ## Bản đồ file
 
@@ -133,6 +140,6 @@ Không đạt thì tìm nguyên nhân bằng cách so từng bước trung gian.
 
 | Rủi ro | Cách xử lý |
 |---|---|
-| Điểm hai bản lệch vì PCL dùng float | Đo phân bố độ lệch, công bố con số |
+| Điểm hai bản lệch vì khác thư viện | Đo phân bố độ lệch, công bố con số |
 | C++ không nhanh hơn | Công bố đúng; lý do dùng C++ là triển khai |
 | Đầu vào lạ làm chương trình dừng đột ngột | Bắt mọi ngoại lệ ở `main`, trả mã 3 |

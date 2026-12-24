@@ -5,9 +5,8 @@
 
 #include <Eigen/Dense>
 #include <opencv2/core.hpp>
-#include <pcl/kdtree/kdtree_flann.h>
-#include <pcl/point_types.h>
 
+#include <memory>
 #include <vector>
 
 namespace visionqc {
@@ -24,16 +23,24 @@ struct Scene {
     cv::Mat1b mask(const std::vector<int>& index) const;
 };
 
+// Đám mây điểm kèm kd-tree; sao chép thì dùng chung dữ liệu.
 class NearestNeighbor {
 public:
-    explicit NearestNeighbor(const Points& points);
+    explicit NearestNeighbor(Points points);
 
-    // Bình phương khoảng cách tới điểm gần nhất và chỉ số của điểm đó.
-    double nearest(const Eigen::Vector3d& query, int& index) const;
+    const Points& points() const;
+
+    // Điểm gần nhất của từng điểm hỏi. Hỏi cả loạt nhanh hơn hỏi từng điểm 3–7 lần.
+    struct Matches {
+        std::vector<int> index;
+        std::vector<double> squared;  // bình phương khoảng cách
+    };
+    Matches nearest(const Points& queries) const;
     std::vector<int> within(const Eigen::Vector3d& query, double radius) const;
 
 private:
-    pcl::KdTreeFLANN<pcl::PointXYZ> tree_;
+    struct Tree;
+    std::shared_ptr<const Tree> tree_;
 };
 
 Scene read_scene(const cv::Mat3f& xyz_m);
@@ -42,9 +49,8 @@ Points select(const Points& points, const std::vector<int>& index);
 Points transform(const Eigen::Matrix4d& pose, const Points& points);
 Points downsample(const Points& points, double voxel);
 
-// ICP điểm–điểm; `target_points` là các điểm đã dựng nên `target`.
-Eigen::Matrix4d icp(const Points& source, const Points& target_points,
-                    const NearestNeighbor& target, double radius,
+// ICP điểm–điểm, chỉ ghép các cặp gần hơn `radius`.
+Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
                     const Eigen::Matrix4d& initial);
 
 }  // namespace visionqc

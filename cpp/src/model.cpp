@@ -32,7 +32,8 @@ Model read_model(const cv::FileStorage& file) {
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
     for (const cv::FileNode& node : file["templates"]) {
         model.templates.push_back(
-            {Surface(to_points(node["fine"])), Surface(to_points(node["coarse"]))});
+            {NearestNeighbor(to_points(node["fine"])),
+             NearestNeighbor(to_points(node["coarse"]))});
     }
     if (model.templates.empty()) throw std::runtime_error("không có mẫu tham chiếu");
     return model;
@@ -64,8 +65,8 @@ void save_model(const std::string& path, const Model& model) {
         if (model.threshold_mm) file << "threshold_mm" << *model.threshold_mm;
         file << "templates" << "[";
         for (const Template& item : model.templates) {
-            file << "{" << "fine" << to_mat(item.fine.points) << "coarse"
-                 << to_mat(item.coarse.points) << "}";
+            file << "{" << "fine" << to_mat(item.fine.points()) << "coarse"
+                 << to_mat(item.coarse.points()) << "}";
         }
         file << "]" << "complete" << 1;
     } catch (const std::exception& error) {

@@ -39,8 +39,8 @@ TEST_F(ModelFile, RoundTripKeepsEverything) {
     EXPECT_EQ(loaded.threshold_mm, 0.625);
     ASSERT_EQ(loaded.templates.size(), 2u);
     for (int i : {0, 1}) {
-        EXPECT_EQ(loaded.templates[i].fine.points, model.templates[i].fine.points);
-        EXPECT_EQ(loaded.templates[i].coarse.points, model.templates[i].coarse.points);
+        EXPECT_EQ(loaded.templates[i].fine.points(), model.templates[i].fine.points());
+        EXPECT_EQ(loaded.templates[i].coarse.points(), model.templates[i].coarse.points());
     }
     model.threshold_mm.reset();
     save_model(path("n.yml.gz"), model);
