@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
+      - name: Build
+        run: |
+          cmake -S cpp -B cpp/build
+          cmake --build cpp/build -j4
+      - name: C++ tests
+        run: ctest --test-dir cpp/build -j4 --output-on-failure
+      - run: pip install -r requirements.txt
+      # The dataset is not in the repository, so only the tests on real data may skip.
+      - name: Python tests
+        shell: bash # turns on pipefail, so a failing test is not hidden by tee
+        run: |
+          pytest -rs | tee pytest.log
+          ! grep "SKIPPED.*test_cpp_engine" pytest.log

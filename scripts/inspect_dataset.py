@@ -8,7 +8,6 @@ Ví dụ:
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -22,6 +21,7 @@ from visionqc.mvtec3d import (  # noqa: E402
     dataset_summary,
     list_samples,
     load_gt,
+    load_label_names,
     load_rgb,
     load_xyz,
     valid_mask,
@@ -72,16 +72,14 @@ def print_summary(root: Path) -> None:
         detail = ", ".join(f"{name}={count}" for name, count in counts.items())
         print(f"  {split}: {detail}")
 
-    class_ids_path = root / "class_ids.json"
-    if class_ids_path.exists():
-        class_ids = json.loads(class_ids_path.read_text(encoding="utf-8"))
-        mapping = ", ".join(
-            f"{int(value)}={name}"
-            for value, name in sorted(
-                class_ids.items(), key=lambda item: int(item[0])
-            )
-        )
-        print(f"Nhãn GT (class_ids.json): {mapping}")
+    names = sorted(load_label_names(root).items())
+    print("Nhãn GT (class_ids.json): " + ", ".join(f"{v}={name}" for v, name in names))
+
+
+def check_labels(gt: np.ndarray, names: dict[int, str], sample: str) -> None:
+    unknown = set(np.unique(gt).tolist()) - names.keys()
+    if unknown:
+        raise ValueError(f"Mask của {sample} có nhãn lạ: {sorted(unknown)}")
 
 
 def validate_samples(root: Path, limit: int) -> list[tuple[str, float]]:
@@ -94,6 +92,7 @@ def validate_samples(root: Path, limit: int) -> list[tuple[str, float]]:
         raise SystemExit("Không có mẫu nào để kiểm tra.")
 
     print(f"\nKiểm tra {len(samples)} mẫu (shape, dtype, điểm invalid)...")
+    names = load_label_names(root)
     results: list[tuple[str, float]] = []
     for sample in samples:
         rgb = load_rgb(sample.rgb_path)
@@ -108,6 +107,7 @@ def validate_samples(root: Path, limit: int) -> list[tuple[str, float]]:
                 raise ValueError(
                     f"Lệch kích thước GT/XYZ ở {sample.defect_type}/{sample.stem}"
                 )
+            check_labels(gt, names, f"{sample.defect_type}/{sample.stem}")
 
         invalid_pct = 100.0 * (1.0 - float(valid_mask(xyz).mean()))
         name = f"{sample.split}/{sample.defect_type}/{sample.stem}"
