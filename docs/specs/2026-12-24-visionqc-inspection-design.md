@@ -1,6 +1,6 @@
 # VisionQC 3D — Thiết kế bộ kiểm tra sản phẩm
 
-Ngày: 2026-12-24 · Trạng thái: chờ duyệt bản viết
+Ngày: 2026-12-24 · Trạng thái: đã làm xong ba giai đoạn
 
 ## 1. Mục tiêu
 
@@ -9,7 +9,7 @@ cloud của một sản phẩm, trả về kết luận kèm vị trí và kích
 giới hạn của phép đo.
 
 Mọi thành phần phải có lý do từ chính bài toán kiểm tra: một nhu cầu QC có thật,
-hoặc một giới hạn đã đo được. Không thêm công nghệ chỉ để khớp mô tả tuyển dụng.
+hoặc một giới hạn đã đo được. Không thêm công nghệ mà bài toán không cần.
 
 **Người dùng**
 
