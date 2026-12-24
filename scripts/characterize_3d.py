@@ -31,20 +31,29 @@ from evaluate_3d import (  # noqa: E402
     output_dir,
     build_templates,
     choose_references,
+    split_train,
 )
 from inspect_dataset import (  # noqa: E402
     DEFAULT_CONFIG,
     resolve_dataset_root,
 )
 from visionqc import cpp_engine  # noqa: E402
-from visionqc.baseline3d import Limits  # noqa: E402
+from visionqc.baseline3d import Limits, read_scene  # noqa: E402
 from visionqc.evaluate import upper_bound  # noqa: E402
-from visionqc.inspection import inspect  # noqa: E402
-from visionqc.mvtec3d import list_samples, load_xyz  # noqa: E402
+from visionqc.inspection import input_problem, inspect  # noqa: E402
+from visionqc.mvtec3d import Sample, list_samples, load_xyz  # noqa: E402
 from visionqc.synthetic import INPUT_PROBLEMS, add_defect, remeasure  # noqa: E402
 
-DIAMETERS = (2.0, 3.0, 4.0, 6.0)  # mm
-SHAPES = (("dent", 1.0), ("bump", 1.0), ("cut", 0.0))  # loại, độ sâu mm
+SHAPES = (  # loại, độ sâu mm, đường kính mm
+    *((kind, 1.0, d) for kind in ("dent", "bump") for d in (2.0, 3.0, 4.0, 6.0)),
+    *(("cut", 0.0, d) for d in (2.0, 3.0, 4.0, 6.0)),
+    ("dent", 0.5, 7.0),
+    ("hollow", 1.0, 4.0),
+    ("bulge", 1.0, 4.0),
+    ("lost", 0.0, 4.0),
+    ("lost", 0.0, 6.0),
+)
+UNSEEN_FROM = 120  # các mẫu train trước vị trí này đã dùng khi chọn cách đo
 REPEAT_PARTS, REPEATS = 10, 5
 BATCH = 16  # số ảnh giả mỗi lần gọi chương trình
 
@@ -83,12 +92,22 @@ def _run(jobs: list[tuple]) -> list[tuple[str, float | None]]:
         return [(row["verdict"], row["score"]) for row in rows]
 
 
+def unseen_parts(train: list[Sample], references: int) -> list[Sample]:
+    """Mẫu tốt của train chưa dùng để chọn cách đo và không làm mẫu tham chiếu."""
+    chosen, _ = split_train(train, references)
+    return [sample for sample in train[UNSEEN_FROM:] if sample not in chosen][::2]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument(
         "--engine", choices=OUT_DIRS, default="cpp", help="cpp: chương trình triển khai"
+    )
+    parser.add_argument(
+        "--parts", choices=("validation", "train"), default="validation",
+        help="nhóm mẫu tốt để đặt lỗi giả; train: xem unseen_parts",
     )
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
@@ -102,15 +121,22 @@ def main() -> None:
     threshold = json.loads(metrics_path.read_text())["threshold_mm"]
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     limits = Limits(**config["inspection"])
-    paths = [sample.xyz_path for sample in list_samples(root, "validation")]
+    samples = list_samples(root, args.parts)
+    if args.parts == "train":
+        samples = unseen_parts(samples, config["baseline3d"]["templates"])
+    # Mẫu vốn không đo được thì không nói lên gì về khả năng thấy lỗi.
+    paths = [
+        sample.xyz_path
+        for sample in samples
+        if not input_problem(read_scene(load_xyz(sample.xyz_path), limits), limits)
+    ]
 
     jobs = [(path, 0, []) for path in paths]  # chính các mẫu đó khi chưa có lỗi
     keys: list[tuple] = [("untouched", None, None)] * len(paths)
-    for shape in SHAPES:
-        for diameter in DIAMETERS:
-            for seed, path in enumerate(paths):
-                keys.append(("detect", shape[0], diameter))
-                jobs.append((path, seed, [("defect", shape[0], diameter, shape[1])]))
+    for kind, depth, diameter in SHAPES:
+        for seed, path in enumerate(paths):
+            keys.append(("detect", kind, depth, diameter))
+            jobs.append((path, seed, [("defect", kind, diameter, depth)]))
     for problem in INPUT_PROBLEMS:
         for seed, path in enumerate(paths):
             keys.append(("problem", problem, None))
@@ -141,22 +167,21 @@ def main() -> None:
     report["untouched"] = dict(untouched)
     print(f"Ngưỡng {threshold:.3f} mm\n\nMẫu tốt khi chưa tạo lỗi: {dict(untouched)}")
     print("\nTỉ lệ phát hiện theo kích thước lỗi (cận dưới 95%):")
-    for shape, depth in SHAPES:
-        for diameter in DIAMETERS:
-            verdicts = [verdict for verdict, _ in grouped["detect", shape, diameter]]
-            missed = verdicts.count("OK")
-            entry = {
-                "kind": shape,
-                "depth_mm": depth or None,
-                "diameter_mm": diameter,
-                "detected": 1 - missed / len(verdicts),
-                "detected_lower_95": 1 - upper_bound(missed, len(verdicts)),
-            }
-            report["detection"].append(entry)
-            print(
-                f"  {shape:5s} Ø{diameter:.0f} mm: {entry['detected']:5.0%}"
-                f"  (≥ {entry['detected_lower_95']:.0%})"
-            )
+    for kind, depth, diameter in SHAPES:
+        verdicts = [verdict for verdict, _ in grouped["detect", kind, depth, diameter]]
+        missed = verdicts.count("OK")
+        entry = {
+            "kind": kind,
+            "depth_mm": depth or None,
+            "diameter_mm": diameter,
+            "detected": 1 - missed / len(verdicts),
+            "detected_lower_95": 1 - upper_bound(missed, len(verdicts)),
+        }
+        report["detection"].append(entry)
+        print(
+            f"  {kind:6s} {depth:.1f} mm Ø{diameter:.0f} mm: {entry['detected']:5.0%}"
+            f"  (≥ {entry['detected_lower_95']:.0%})"
+        )
 
     print("\nĐầu vào bất thường:")
     for problem in INPUT_PROBLEMS:
@@ -179,7 +204,8 @@ def main() -> None:
             f" {changed}/{len(groups)} sản phẩm đổi kết luận"
         )
 
-    path = args.out_dir / "characterization.json"
+    suffix = "" if args.parts == "validation" else f"_{args.parts}"
+    path = args.out_dir / f"characterization{suffix}.json"
     path.write_text(json.dumps(report, indent=2))
     print(f"\nĐã lưu {path}")
 

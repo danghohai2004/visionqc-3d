@@ -8,6 +8,9 @@
 namespace visionqc {
 namespace {
 
+// Tăng khi cách tính điểm đổi: ngưỡng chỉ đúng với cách đo đã tạo ra nó.
+constexpr int kMethod = 2;
+
 // Eigen 3×N theo cột trùng bố cục bộ nhớ với cv::Mat N×3 theo hàng.
 cv::Mat to_mat(const Points& points) {
     return cv::Mat(int(points.cols()), 3, CV_64F, const_cast<double*>(points.data())).clone();
@@ -26,6 +29,9 @@ Model read_model(const cv::FileStorage& file) {
     // Khóa cuối cùng: thiếu nó nghĩa là file bị cắt cụt.
     if (!file.isOpened() || int(file["complete"]) != 1) {
         throw std::runtime_error("không phải file mô hình hoặc file không trọn vẹn");
+    }
+    if (int(file["method"]) != kMethod) {
+        throw std::runtime_error("mô hình thuộc cách đo khác; hãy tạo lại mô hình");
     }
     if (file["cluster_radius_mm"].empty() || file["max_missing_share"].empty() ||
         file["min_height_mm"].empty()) {
@@ -67,6 +73,7 @@ void save_model(const std::string& path, const Model& model) {
     try {
         cv::FileStorage file(path, cv::FileStorage::WRITE);
         if (!file.isOpened()) throw std::runtime_error("không mở được để ghi");
+        file << "method" << kMethod;
         file << "nearest" << model.nearest;
         if (model.threshold_mm) file << "threshold_mm" << *model.threshold_mm;
         file << "cluster_radius_mm" << model.limits.cluster_radius_mm;

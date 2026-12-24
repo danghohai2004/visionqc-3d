@@ -6,6 +6,7 @@ import pytest
 from scenes import make_scene
 from visionqc.baseline3d import Limits, plane_frame, read_scene
 from visionqc.inspection import input_problem
+from visionqc.mvtec3d import valid_mask
 from visionqc.synthetic import INPUT_PROBLEMS, add_defect, empty_tray, remeasure
 
 
@@ -70,3 +71,44 @@ def test_empty_tray_removes_every_piece_of_a_split_part() -> None:
     xyz = empty_tray(make_scene(edit=wing_apart), np.random.default_rng(0), limits)
 
     assert read_scene(xyz).clusters == []
+
+
+def _ridge(height, u, v):
+    """Thay khối bậc thang bằng một mái nhà dốc 45°, đỉnh cao 14 mm."""
+    height[:] = np.where((np.abs(u) < 15) & (np.abs(v) < 12), 14.0 - np.abs(v), 0.0)
+
+
+@pytest.mark.parametrize(("kind", "sign"), [("hollow", 1.0), ("bulge", -1.0)])
+def test_hollow_and_bulge_follow_the_surface_normal(kind, sign) -> None:
+    xyz = make_scene(edit=_ridge).astype(np.float64)
+    for seed in range(20):  # tìm một vị trí nằm trọn trên một mái
+        edited, mask = add_defect(xyz, kind, 4.0, 1.0, np.random.default_rng(seed))
+        side = xyz[mask][:, 1] * 1000
+        if np.all(side > 1) or np.all(side < -1):
+            break
+    moved = (edited - xyz)[mask] * 1000
+    deepest = moved[np.linalg.norm(moved, axis=1).argmax()]
+
+    assert np.linalg.norm(deepest) == pytest.approx(1.0, abs=0.05)
+    # pháp tuyến mái dốc 45°, có tính nền nghiêng 0,1 theo x
+    normal = np.array([-0.1, np.sign(side[0]) * -1.0, 1.0])
+    assert deepest @ normal / np.linalg.norm(normal) * sign > 0.95
+
+
+def test_hollow_fades_to_nothing_at_its_edge() -> None:
+    xyz = make_scene()
+    edited, mask = add_defect(xyz, "hollow", 4.0, 1.0, np.random.default_rng(0))
+
+    moved = np.linalg.norm(edited - xyz, axis=-1) * 1000
+    center = xyz[np.unravel_index(moved.argmax(), moved.shape)]
+    edge = mask & (np.linalg.norm(xyz - center, axis=-1) * 1000 > 1.95)
+    assert edge.any() and moved[edge].max() < 0.1
+    assert moved[~mask].max() == 0
+
+
+def test_lost_defect_has_no_valid_points() -> None:
+    xyz = make_scene()
+    edited, mask = add_defect(xyz, "lost", 4.0, 0.0, np.random.default_rng(0))
+
+    assert mask.any() and not valid_mask(edited)[mask].any()
+    np.testing.assert_array_equal(edited[~mask], xyz[~mask])

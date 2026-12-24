@@ -5,6 +5,8 @@ import pytest
 
 from scenes import PITCH, SIZE, make_scene
 from visionqc.baseline3d import (
+    Template,
+    _split_missing,
     anomaly_map,
     make_template,
     object_mask,
@@ -115,3 +117,34 @@ def test_defect_is_detected_and_localized(templates, edit, center) -> None:
 def test_anomaly_map_requires_templates() -> None:
     with pytest.raises(ValueError, match="mẫu"):
         anomaly_map(make_scene(), [])
+
+
+def test_hidden_point_is_not_missing_material() -> None:
+    distance = np.full(4, 0.5)
+    gap = np.array([0.0, -2.0, 0.3, np.nan])  # vừa khít, bị che, thấp đi, pixel trống
+
+    cut, lost = _split_missing(distance, gap)
+
+    np.testing.assert_allclose(cut, [0, 0, 0.3, 0])
+    np.testing.assert_allclose(lost, [0, 0, 0, 0.5])
+
+
+def test_part_hidden_in_this_view_is_ok(templates) -> None:
+    # Ảnh quét không chứa được hai độ cao ở một pixel nên thêm thẳng vào mẫu
+    # một mảng 4×4 mm nằm dưới bề mặt vật 2 mm.
+    side = np.arange(-2, 2.01, 0.5)
+    x, y = np.meshgrid(side, side)
+    under = np.column_stack([x.ravel(), y.ravel(), np.full(x.size, 6.0)])
+    seen_more = [Template(np.vstack([t.fine, under]), t.coarse) for t in templates]
+
+    scene = make_scene()
+    np.testing.assert_allclose(
+        anomaly_map(scene, seen_more), anomaly_map(scene, templates), atol=0.02
+    )
+
+
+def test_map_is_finite_with_empty_pixels(templates) -> None:
+    xyz = make_scene()
+    xyz[95:105, 95:105] = 0.0
+
+    assert np.isfinite(anomaly_map(xyz, templates)).all()

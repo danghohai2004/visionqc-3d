@@ -14,7 +14,7 @@ Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ th�
 - [x] Kiểm tra một sản phẩm: OK / NG / không đo được, kèm vị trí và kích thước lỗi.
 - [x] Đánh giá: AUROC, FN/FP, bảng đánh đổi ngưỡng, cỡ lỗi phát hiện được, độ lặp lại.
 - [x] Bộ kiểm tra bằng C++, cho cùng kết luận với bản Python trên cả 711 mẫu đối chiếu.
-- [x] Sản phẩm thứ hai (`cable_gland`): đo được, nhưng sót 42/85 lỗi.
+- [x] Sản phẩm thứ hai (`cable_gland`): đo được, còn sót 35/85 lỗi.
 - [x] README tiếng Anh. CI đã chạy thử trong Ubuntu 24.04 sạch, chưa chạy trên GitHub.
 
 ## Cấu trúc
@@ -121,7 +121,7 @@ Cách đo:
 
 1. Fit mặt nền, gom các điểm cao hơn mặt khay thành cụm, kiểm tra đầu vào. Giới hạn đầu vào đặt riêng cho từng sản phẩm trong `configs/`.
 2. Khớp ICP với 48 mẫu tốt của `train`, giữ 20 mẫu giống nhất (chọn trên `train`, xem bên dưới).
-3. Đo khoảng cách hai chiều vật ↔ mẫu; mỗi vùng vượt ngưỡng là một lỗi.
+3. Đo khoảng cách hai chiều vật ↔ mẫu, bỏ qua bề mặt chỉ bị che khuất trong lần chụp; mỗi vùng vượt ngưỡng là một lỗi.
 4. Ngưỡng giữ lại 95% trong 274 mẫu tốt không dùng làm tham chiếu (`threshold.good_keep`).
 
 ### Dùng chương trình
@@ -143,25 +143,27 @@ Mọi số liệu dưới đây đo từ chính chương trình C++. Bản Pytho
 
 | Image AUROC | Bỏ sót | Loại nhầm | Điểm nóng nhất trúng vùng lỗi |
 |---|---|---|---|
-| 1,000 | 0/104 (tỉ lệ thật ≤ 2,8%) | 0/26 (tỉ lệ thật ≤ 10,9%) | 97% |
+| 0,995 | 3/104 (tỉ lệ thật ≤ 7,3%) | 1/26 (tỉ lệ thật ≤ 17,0%) | 98% |
 
 Đọc số liệu này cần dè dặt:
 
-- **`test` đã được dùng nhiều lần.** Bản trước so kỹ với 7 mẫu ra bỏ sót 3, loại nhầm 3. Số 20 được chọn chỉ bằng `train`, nhưng quyết định chọn lại được đưa ra sau khi đã xem kết quả `test` của bản trước, nên `test` không còn hoàn toàn khách quan. Con số đáng tin hơn sẽ đến từ một sản phẩm khác, chưa ai xem.
-- **Khoảng cách tới ngưỡng rất hẹp.** Ngưỡng là 0,339 mm; lỗi nhẹ nhất đạt 0,349 mm (`bent/018`), mẫu tốt cao nhất 0,330 mm (`good/012`). Đo lại có thể lệch 0,01–0,02 mm, nên hai mẫu này có thể đổi kết luận.
-- **Loại nhầm thật vẫn khoảng 5%**, vì ngưỡng được đặt như vậy: trên các mẫu tốt dùng để chọn ngưỡng là 13/274. Với tỉ lệ đó, xác suất gặp 0/26 là 26%.
+- **`test` đã được dùng nhiều lần** trong lúc phát triển, nên không còn hoàn toàn khách quan.
+- **Bản trước đạt 104/104 và 0/26**, nhưng với khoảng cách tới ngưỡng rất hẹp. Bản này sót `contamination/019`, `contamination/021`, `bent/014` và loại nhầm `good/012`. Hai mẫu bẩn có vết nhô lên: bản cũ đếm phần bề mặt dưới vết bẩn là "thiếu" nên vô tình có thêm một dấu hiệu.
+- **Loại nhầm thật vẫn khoảng 5%**, vì ngưỡng được đặt như vậy: trên các mẫu tốt dùng để chọn ngưỡng là 14/274.
 
 Đổi ngưỡng thì đánh đổi giữa bỏ sót và loại nhầm:
 
 | Giữ lại mẫu tốt | Ngưỡng (mm) | Bỏ sót | Loại nhầm |
 |---|---|---|---|
-| 90% | 0,299 | 0/104 | 1/26 |
-| 95% | 0,339 | 0/104 | 0/26 |
-| 98% | 0,398 | 4/104 | 0/26 |
-| 99% | 0,438 | 8/104 | 0/26 |
-| 100% | 0,548 | 17/104 | 0/26 |
+| 90% | 0,234 | 3/104 | 1/26 |
+| 95% | 0,262 | 3/104 | 1/26 |
+| 98% | 0,295 | 5/104 | 1/26 |
+| 99% | 0,324 | 6/104 | 1/26 |
+| 100% | 0,448 | 12/104 | 0/26 |
 
 ### Chọn số mẫu so kỹ
+
+*Đo bằng cách đo trước khi sửa phần che khuất.*
 
 Đo trên phần `train` không làm tham chiếu: 80 mẫu tốt, và 40 mẫu khác cho mỗi loại lỗi giả (lõm 1 mm Ø 3 và Ø 4 mm, khuyết Ø 2,5 mm). Mỗi dòng dùng ngưỡng 95% của chính nó.
 
@@ -182,16 +184,16 @@ Lỗi giả có kích thước biết trước, đặt ngẫu nhiên lên 34 m�
 
 | Loại lỗi giả | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Lõm 1 mm | 24% (≥ 12%) | 82% (≥ 68%) | 91% (≥ 79%) | 100% (≥ 92%) |
-| Lồi 1 mm | 29% (≥ 17%) | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) |
-| Khuyết | 41% (≥ 27%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Lõm 1 mm | 79% (≥ 65%) | 97% (≥ 87%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Lồi 1 mm | 56% (≥ 40%) | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) |
+| Khuyết | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
 
-3 trong 34 mẫu này vốn đã bị báo NG khi chưa tạo lỗi, nên tới 9 điểm phần trăm trong các tỉ lệ ở cỡ nhỏ không phải do thấy lỗi. So với bản dùng 7 mẫu, lõm và lồi Ø 3 mm tăng từ 41–47% lên 82–88%; khuyết Ø 3 và 4 mm giảm nhẹ, mỗi cỡ một mẫu.
+2 trong 34 mẫu này vốn đã bị báo NG khi chưa tạo lỗi, nên tới 6 điểm phần trăm trong các tỉ lệ ở cỡ nhỏ không phải do thấy lỗi. Chỏm cầu lồi thoai thoải khó thấy hơn: cao 1 mm, Ø 4 mm bắt được 79%.
 
 ### Đầu vào bất thường và đo lại (giả lập)
 
 - Khay trống, vật lạ bên cạnh, mất 40% điểm, lệch khung: 136/136 lần ra `UNMEASURABLE`, không lần nào ra `OK`. Không mẫu tốt nào trong 300 mẫu đo bị báo `UNMEASURABLE`.
-- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,007 mm (mẫu tốt) và 0,019 mm (khuyết 4 mm); 0/20 trường hợp đổi kết luận.
+- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,014 mm (mẫu tốt) và 0,022 mm (khuyết 4 mm); 0/20 trường hợp đổi kết luận. Với `cable_gland`: 0,012 mm cả hai, 1/20 đổi kết luận.
 
 ### Kết quả trên sản phẩm thứ hai, `cable_gland`
 
@@ -199,30 +201,68 @@ Lỗi giả có kích thước biết trước, đặt ngẫu nhiên lên 34 m�
 
 *Ảnh phỏng theo MVTec 3D-AD, CC BY-NC-SA 4.0.*
 
-**Lần chạy đầu, giữ nguyên tham số của `dowel`: không đo được mẫu tốt nào.** Nguyên nhân tìm trên `train` và `validation`: vật cao gần 40 mm kéo lệch mặt khay, khay tối mất điểm lấm tấm, vật tự che khuất và khay gợn cao hơn. Tham số mới được commit trước khi chấm `test`, sau đó không chỉnh nữa.
+**Lần chạy đầu, giữ nguyên tham số của `dowel`: không đo được mẫu tốt nào.** Nguyên nhân tìm trên `train` và `validation`: vật cao gần 40 mm kéo lệch mặt khay, khay tối mất điểm lấm tấm, vật tự che khuất và khay gợn cao hơn. Tham số mới được commit trước khi chấm `test`: bắt 43/85 lỗi.
+
+**Lần chạy thứ hai: chỗ bị che khuất không phải là thiếu vật liệu.** Xem [kế hoạch](docs/plans/2026-12-24-cable-gland-optimization.md) và [giải thích](docs/giai-thich/giai-doan-4.md).
+
+| | Lần đầu | Lần hai |
+|---|---|---|
+| `cable_gland`: bắt được, loại nhầm, AUROC | 43/85, 0/21, 0,793 | 50/85, 0/21, 0,866 |
+| `dowel`: bắt được, loại nhầm, AUROC | 104/104, 0/26, 1,000 | 101/104, 1/26, 0,995 |
+| Lỗi giả trên mẫu `cable_gland` chưa dùng để chọn cách làm (8 loại) | 38% | 49% |
+| Lỗi giả trên `dowel` (17 loại) | 79% | 90% |
+
+`test` của `cable_gland` đã được chấm hai lần, và lần đầu có ảnh hưởng tới cỡ lỗi giả được chọn, nên con số thứ hai kém khách quan hơn. Cách mới làm `dowel` kém đi 3 lỗi; quyết định dùng chung đã commit trước khi chấm nên không đổi lại theo `test`.
+
+Kết quả lần hai:
 
 | Image AUROC | Bỏ sót | Loại nhầm | Điểm nóng nhất trúng vùng lỗi |
 |---|---|---|---|
-| 0,793 | 42/85 (tỉ lệ thật ≤ 58,8%) | 0/21 (tỉ lệ thật ≤ 13,3%) | 51% |
+| 0,866 | 35/85 (tỉ lệ thật ≤ 50,7%) | 0/21 (tỉ lệ thật ≤ 13,3%) | 72% |
 
 | Loại lỗi | Bắt được |
 |---|---|
 | Cong | 20/20 |
-| Khuyết | 16/22 |
-| Thủng | 3/21 |
-| Hỏng ren | 4/22 |
+| Khuyết | 17/22 |
+| Thủng | 5/21 |
+| Hỏng ren | 8/22 |
 
 Hai mẫu lỗi khác ra `UNMEASURABLE`, không phải `OK`. Trong 199 mẫu tốt giữ riêng của `train` và `validation` có 5 mẫu bị báo `UNMEASURABLE`.
 
-Lỗi thủng và hỏng ren bị sót vì chúng nông: lệch trung vị 0,26 và 0,34 mm, trong khi các mẫu tốt đã khác nhau tới 0,41 mm và ngưỡng là 0,537 mm. Ảnh màu nhìn rõ các lỗi này, nên sản phẩm này có lẽ cần dùng thêm màu; việc đó chưa thử.
+Lỗi thủng và hỏng ren bị sót vì chúng nông: một nửa số mẫu này có điểm dưới 0,32 mm, trong khi ngưỡng là 0,362 mm vì các mẫu tốt vốn đã khác nhau. Ảnh màu nhìn rõ các lỗi này, nên sản phẩm này có lẽ cần dùng thêm màu.
+
+**Đã thử ảnh màu, chưa đưa vào.** PatchCore (anomalib, ResNet-18), vết giả trên mẫu tốt, không dùng ảnh `test`. Trên 24 mẫu để riêng: bắt 75% vết sẫm Ø 3 mm và 58% vết xước Ø 7 mm (mức đặt trước: 60% cả hai). Ghép với 3D ở cùng mức loại nhầm 5% thì tỉ lệ bắt lỗi 3D giảm từ 55% xuống 50% (mức cho phép: 5 điểm). Chi tiết trong [kế hoạch](docs/plans/2026-12-24-cable-gland-optimization.md).
 
 Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 
 | Loại lỗi giả | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Lõm 1 mm | 0% | 4% (≥ 0%) | 52% (≥ 34%) | 65% (≥ 46%) |
-| Lồi 1 mm | 4% (≥ 0%) | 0% | 57% (≥ 38%) | 70% (≥ 50%) |
-| Khuyết | 4% (≥ 0%) | 74% (≥ 55%) | 91% (≥ 75%) | 96% (≥ 81%) |
+| Lõm 1 mm | 35% (≥ 19%) | 61% (≥ 42%) | 70% (≥ 50%) | 78% (≥ 60%) |
+| Lồi 1 mm | 4% (≥ 0%) | 52% (≥ 34%) | 74% (≥ 55%) | 74% (≥ 55%) |
+| Khuyết | 78% (≥ 60%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
+
+### Muốn đưa vào nhà máy thì còn thiếu gì
+
+Bản này chấm các ảnh quét đã lưu thành file. Những phần dùng lại được cho trạm thật:
+
+- Ảnh quét hỏng được báo "không đo được", không bị coi là hàng tốt.
+- Chạy bằng CPU, không cần card đồ họa, dùng dưới 200 MB bộ nhớ.
+- Cài đặt sản phẩm mới chỉ cần mẫu tốt. Nhà máy thường có rất ít mẫu lỗi.
+- Mỗi sản phẩm có thể lưu một dòng log CSV và ảnh khoanh lỗi để tra lại.
+
+Những việc còn phải làm, gần đúng theo thứ tự:
+
+| Còn thiếu | Vì sao cần | Bước đầu tiên |
+|---|---|---|
+| Máy quét và sản phẩm thật | Mọi ảnh đều từ một bộ dữ liệu công khai. Máy quét khác thì nhiễu và điểm mù cũng khác | Quét khoảng 50 mẫu tốt và các lỗi đã biết của một sản phẩm, rồi đo lại như ở trên |
+| Độ lặp lại trên vật thật | Hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
+| Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót. `cable_gland` vẫn sót 35/85 lỗi | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
+| Cách xử lý loại nhầm | Ngưỡng loại khoảng 5% hàng tốt, tức cứ 1.000 cái có khoảng 50 cái phải xem lại | Chọn người xem lại, hoặc chấp nhận sót nhiều hơn để báo nhầm ít đi |
+| Kết nối dây chuyền | Chương trình đọc file, chưa có tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực. Hiện mỗi lần gọi phải nạp lại mô hình, thêm 0,35 giây (`dowel`) hoặc 0,75 giây (`cable_gland`) |
+| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 3 `dowel` mỗi giây, hoặc 50 `cable_gland` mỗi phút, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
+| Theo dõi trôi lệch | Khuôn mòn hoặc máy quét bị xê dịch làm điểm đổi dần | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
+
+Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng, cho sản phẩm như `dowel`. Chưa đủ để thay người kiểm hàng.
 
 ### Giới hạn
 
@@ -230,19 +270,20 @@ Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 - Vết lõm hoặc lồi nông (1 mm) rộng từ 4 mm trở xuống vẫn có thể bị sót.
 - Vật lạ thấp hơn 4 mm trên khay không được phát hiện, vì bản thân mặt khay gợn tới 2,9 mm.
 - Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
-- Mỗi sản phẩm mới cần bộ mẫu tốt và giới hạn đầu vào riêng. Trên sản phẩm thứ hai vẫn sót một nửa số lỗi.
-- Chỉ dùng hình dạng. Hư hại nông, vết xước, lỗi màu sẽ bị sót.
+- Mỗi sản phẩm mới cần bộ mẫu tốt và giới hạn đầu vào riêng. Trên sản phẩm thứ hai vẫn sót 35/85 lỗi.
+- Chỉ dùng hình dạng. Hư hại nông, vết xước, lỗi màu sẽ bị sót. Lần thử ảnh màu đầu tiên chưa đạt mức đặt ra.
 - Mặt khay phải chiếm hơn nửa số điểm đo được.
 
 ### Tốc độ
 
-Ryzen 7 5800H, mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,3 giây):
+Ryzen 7 5800H, mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,35 giây với `dowel`, 0,75 giây với `cable_gland`):
 
 | | Một nhân: trung vị (p95) | Mọi nhân: trung vị (p95) |
 |---|---|---|
-| `dowel`, C++ | 0,88 s (1,09) | 0,22 s (0,25) |
-| `dowel`, Python + Open3D | 1,46 s (1,74) | 0,82 s (0,88) |
-| `cable_gland`, C++ | 4,88 s (5,12) | 0,96 s (1,10) |
+| `dowel`, C++ | 1,01 s (1,24) | 0,26 s (0,31) |
+| `cable_gland`, C++ | 5,32 s (5,59) | 1,10 s (1,19) |
+
+Phần sửa che khuất làm chậm tối đa 3% so với bản trước đo cùng lúc. Bản Python + Open3D đo lần cuối trước khi sửa: 1,46 s một nhân, 0,82 s mọi nhân (`dowel`).
 
 "Một nhân" là ghim tiến trình bằng `taskset`; chỉ đặt `OMP_NUM_THREADS=1` thì Open3D vẫn dùng thêm luồng.
 
@@ -277,4 +318,4 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -q
 
 ## Thiết kế và giai đoạn tiếp theo
 
-[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md) · [Giải thích giai đoạn 3](docs/giai-thich/giai-doan-3.md)
+[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md) · [Giải thích giai đoạn 3](docs/giai-thich/giai-doan-3.md) · [Giải thích giai đoạn 4](docs/giai-thich/giai-doan-4.md)

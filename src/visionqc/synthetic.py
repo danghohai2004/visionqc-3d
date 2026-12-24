@@ -1,7 +1,7 @@
 """Tạo lỗi và sự cố giả từ mẫu tốt thật, để đo khả năng của hệ thống.
 
-Các phép biến đổi dời điểm dọc trục camera (z), đúng cách cảm biến nhìn thấy
-một bề mặt lõm, lồi hoặc bị khuyết. Đầu vào và đầu ra là ảnh XYZ tính bằng mét.
+``dent``, ``bump`` và ``cut`` dời điểm dọc trục camera (z). ``hollow`` và ``bulge``
+dời theo pháp tuyến bề mặt, để lỗi giả không trùng hướng với phép đo. Đầu vào và đầu ra là ảnh XYZ tính bằng mét.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import numpy as np
 from visionqc.baseline3d import Limits, read_scene
 from visionqc.mvtec3d import valid_mask
 
-KINDS = ("dent", "bump", "cut")
+KINDS = ("dent", "bump", "cut", "hollow", "bulge", "lost")
 
 
 def _height_map(
@@ -26,6 +26,24 @@ def _height_map(
     return scene.mask(scene.clusters[0]), height, ground_xy
 
 
+def _local_defect(
+    xyz: np.ndarray, part: np.ndarray, center: tuple, kind: str, radius: float, depth: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Lỗi trong một hình cầu quanh ``center``, nên không phụ thuộc hướng nhìn."""
+    distance = np.linalg.norm((xyz - xyz[center]).astype(np.float64), axis=-1) * 1000.0
+    mask = part & (distance <= radius)
+    out = xyz.copy()
+    if kind == "lost":
+        out[mask] = 0.0
+        return out, mask
+    patch = xyz[mask].astype(np.float64)
+    normal = np.linalg.svd(patch - patch.mean(axis=0), full_matrices=False)[2][2]
+    normal *= -np.sign(normal @ patch.mean(axis=0))  # hướng về camera ở gốc tọa độ
+    move = depth * (1.0 - (distance[mask] / radius) ** 2) / 1000.0
+    out[mask] += ((move if kind == "bulge" else -move)[:, None] * normal).astype(out.dtype)
+    return out, mask
+
+
 def add_defect(
     xyz: np.ndarray,
     kind: str,
@@ -36,13 +54,16 @@ def add_defect(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Thêm một lỗi tròn vào vị trí ngẫu nhiên, trả về ảnh mới và mask lỗi.
 
-    ``cut`` bỏ hết vật liệu xuống tới mặt nền nên không dùng ``depth``.
+    ``cut`` bỏ hết vật liệu xuống tới mặt nền, ``lost`` làm mất hết điểm; cả hai
+    không dùng ``depth``. ``hollow`` và ``bulge`` là chỏm cầu lõm và lồi.
     """
     if kind not in KINDS:
         raise ValueError(f"kind phải là một trong {KINDS}, nhận {kind!r}")
     part, height, ground_xy = _height_map(xyz, limits)
     allowed = part if kind == "cut" else part & (height > 5.0)
     center = tuple(rng.choice(np.argwhere(allowed)))
+    if kind in ("hollow", "bulge", "lost"):
+        return _local_defect(xyz, part, center, kind, diameter / 2, depth)
     distance = np.linalg.norm(ground_xy - ground_xy[center], axis=-1)
     mask = part & (distance <= diameter / 2)
     shift = {"dent": depth, "bump": -depth, "cut": height[mask]}[kind]
