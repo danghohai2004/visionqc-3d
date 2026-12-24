@@ -1,0 +1,152 @@
+#include "scenes.hpp"
+#include "visionqc/inspector.hpp"
+
+#include <gtest/gtest.h>
+#include <omp.h>
+
+#include <limits>
+#include <random>
+
+using namespace visionqc;
+
+namespace {
+
+constexpr double kThreshold = 0.5;
+
+const Model& model() {
+    static const Model instance{
+        {make_template(make_scene(0)), make_template(make_scene(5))}, 7, kThreshold};
+    return instance;
+}
+
+void expect_unmeasurable(const cv::Mat3f& xyz, const std::string& reason) {
+    const Inspection result = inspect(xyz, model());
+    EXPECT_EQ(result.verdict, Verdict::UNMEASURABLE);
+    EXPECT_EQ(result.reason, reason);
+    EXPECT_FALSE(result.score_mm.has_value());
+}
+
+void dent(double& height, double u, double v) {
+    if (std::hypot(u + 8, v) < 2.5) height -= 2.0;
+}
+
+}  // namespace
+
+TEST(FindDefects, SeparatesRegionsAndSortsByPeak) {
+    cv::Mat1d heat = cv::Mat1d::zeros(50, 50);
+    heat(cv::Rect(5, 5, 4, 4)) = 1.0;
+    heat(cv::Rect(30, 30, 10, 10)) = 2.0;
+    heat(35, 36) = 3.0;
+    const auto defects = find_defects(heat, kThreshold, 0.2);
+    ASSERT_EQ(defects.size(), 2u);
+    EXPECT_EQ(defects[0].peak_mm, 3.0);
+    EXPECT_EQ(defects[1].peak_mm, 1.0);
+    EXPECT_EQ(defects[0].row, 35);
+    EXPECT_EQ(defects[0].col, 36);
+    EXPECT_NEAR(defects[0].size_mm, 11.28 * 0.2, 0.01);
+}
+
+TEST(FindDefects, JoinsDiagonalNeighbours) {
+    cv::Mat1d heat = cv::Mat1d::zeros(10, 10);
+    heat(2, 2) = heat(3, 3) = 1.0;
+    EXPECT_EQ(find_defects(heat, kThreshold, 0.2).size(), 1u);
+}
+
+TEST(Inspect, GoodPartIsOkAtAnyAngle) {
+    for (const double angle : {40.0, 175.0, 290.0}) {
+        const Inspection result = inspect(make_scene(angle), model());
+        EXPECT_EQ(result.verdict, Verdict::OK) << angle;
+        EXPECT_EQ(result.reason, "");
+        EXPECT_LT(result.score_mm.value(), kThreshold) << angle;
+        EXPECT_TRUE(result.defects.empty());
+    }
+}
+
+TEST(Inspect, DentIsNgWithLocationAndSize) {
+    const Inspection result = inspect(make_scene(0, dent), model());
+    ASSERT_EQ(result.verdict, Verdict::NG);
+    EXPECT_EQ(result.reason, "deviation");
+    const Defect& defect = result.defects.at(0);
+    EXPECT_NEAR(defect.col, kSize / 2 - 32, 10);
+    EXPECT_NEAR(defect.row, kSize / 2, 10);
+    EXPECT_GT(defect.size_mm, 3.0);
+    EXPECT_LT(defect.size_mm, 8.0);
+}
+
+TEST(Inspect, MissingWingIsNg) {
+    const auto no_wing = [](double& height, double, double v) {
+        if (v >= 5) height = 0.0;
+    };
+    EXPECT_EQ(inspect(make_scene(0, no_wing), model()).verdict, Verdict::NG);
+}
+
+TEST(Inspect, AbnormalSceneIsUnmeasurable) {
+    expect_unmeasurable(make_scene(0, [](double& h, double, double) { h = 0; }), "no_part");
+    expect_unmeasurable(
+        make_scene(0, [](double& h, double u, double) { h = std::abs(u) < 10 ? 2.9 : 0; }),
+        "no_part");
+    expect_unmeasurable(make_scene(0, [](double& h, double u, double v) {
+        if (std::abs(u) < 2 && std::abs(v - 18) < 2) h = 6;
+    }), "extra_object");
+    expect_unmeasurable(make_scene(0, [](double& h, double u, double v) {
+        h = u > 5 && std::abs(v) < 5 ? 8 : 0;
+    }), "part_out_of_view");
+}
+
+TEST(Inspect, LostPointsAreUnmeasurable) {
+    for (const double share : {0.4, 0.9, 1.0}) {
+        cv::Mat3f xyz = make_scene();
+        std::mt19937 random(0);
+        for (cv::Vec3f& p : xyz) {
+            if (random() / 4294967296.0 < share) p = cv::Vec3f(0, 0, 0);
+        }
+        expect_unmeasurable(xyz, "missing_points");
+    }
+}
+
+TEST(Inspect, LostPatchAtPartEndIsUnmeasurable) {
+    cv::Mat3f xyz = make_scene();
+    xyz(cv::Rect(130, 80, 35, 40)) = cv::Vec3f(0, 0, 0);
+    expect_unmeasurable(xyz, "missing_points");
+}
+
+TEST(Inspect, FewFlyingPointsDoNotBlockInspection) {
+    cv::Mat3f xyz = make_scene();
+    for (int row = 20; row < 23; ++row) {
+        for (int col = 20; col < 23; ++col) xyz(row, col)[2] -= 0.025f;
+    }
+    EXPECT_EQ(inspect(xyz, model()).verdict, Verdict::OK);
+}
+
+TEST(Inspect, RefusesModelThatCannotJudge) {
+    const cv::Mat3f xyz = make_scene();
+    Model bad = model();
+    // NaN là trường hợp nguy hiểm: mọi phép so sánh đều sai nên lỗi nào cũng thành OK.
+    for (const std::optional<double> threshold :
+         {std::optional<double>{}, std::optional<double>{0.0}, std::optional<double>{-1.0},
+          std::optional<double>{std::numeric_limits<double>::quiet_NaN()},
+          std::optional<double>{std::numeric_limits<double>::infinity()}}) {
+        bad.threshold_mm = threshold;
+        EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+    }
+    bad = model();
+    bad.templates.clear();
+    EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+    bad = model();
+    bad.nearest = 0;
+    EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+}
+
+TEST(Inspect, ResultDoesNotDependOnThreadCount) {
+    const cv::Mat3f xyz = make_scene(17, dent);
+    const int threads = omp_get_max_threads(), cv_threads = cv::getNumThreads();
+    omp_set_num_threads(1);
+    cv::setNumThreads(1);
+    const cv::Mat1d one = inspect(xyz, model()).heat;
+    omp_set_num_threads(8);
+    cv::setNumThreads(8);
+    const cv::Mat1d many = inspect(xyz, model()).heat;
+    omp_set_num_threads(threads);
+    cv::setNumThreads(cv_threads);
+    EXPECT_EQ(cv::norm(one, many, cv::NORM_INF), 0.0);
+}

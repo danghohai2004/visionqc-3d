@@ -1,0 +1,304 @@
+#include "visionqc/inspector.hpp"
+
+#include <opencv2/imgproc.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace visionqc {
+namespace {
+
+constexpr double kFineVoxel = 0.5, kCoarseVoxel = 1.5;
+constexpr double kFineRadius = 1.0, kCoarseRadius = 3.0;  // bán kính ghép cặp ICP
+constexpr double kMaxDistance = 3.0;  // để vài điểm nhiễu xa không chi phối điểm số
+constexpr int kSmoothPixels = 15;
+constexpr int kSplatRadius = 2;  // lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)
+
+// Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
+constexpr double kMinValidShare = 0.5;    // mẫu tốt: ≥ 0,98
+constexpr double kMinObjectHeight = 4.0;  // mặt khay gợn tới 2,9 mm
+constexpr std::size_t kMinObjectPixels = 50;  // cụm nhỏ hơn là điểm bay
+constexpr double kMaxMissingShare = 0.05;
+
+// Phân vị nội suy tuyến tính, như numpy.percentile.
+double quantile(std::vector<double> values, double q) {
+    const double position = q * double(values.size() - 1);
+    const std::size_t low = static_cast<std::size_t>(position);
+    std::nth_element(values.begin(), values.begin() + low, values.end());
+    const double at_low = values[low];
+    if (low + 1 == values.size()) return at_low;
+    const double next = *std::min_element(values.begin() + low + 1, values.end());
+    return at_low + (position - double(low)) * (next - at_low);
+}
+
+bool is_object(const Scene& scene, const std::vector<int>& cluster) {
+    if (cluster.size() < kMinObjectPixels) return false;
+    std::vector<double> heights;
+    for (const int i : cluster) heights.push_back(scene.points(2, i));
+    return quantile(std::move(heights), 0.95) > kMinObjectHeight;
+}
+
+// Phần điểm bị mất so với vật: mất rải rác giữa các pixel của vật trên cùng một
+// hàng, hoặc mảng trống lớn nhất trong ảnh (có thể che một đầu vật hay vật lạ).
+double missing_share(const cv::Mat1b& mask, const cv::Mat1b& valid) {
+    int span = 0, holes = 0;
+    for (int row = 0; row < mask.rows; ++row) {
+        int first = 0, last = mask.cols - 1;
+        while (first < mask.cols && !mask(row, first)) ++first;
+        while (last > first && !mask(row, last)) --last;
+        for (int col = first; col <= last && col < mask.cols; ++col) {
+            ++span;
+            holes += !valid(row, col);
+        }
+    }
+    cv::Mat labels, stats, centers;
+    const int count = cv::connectedComponentsWithStats(valid == 0, labels, stats, centers, 8);
+    int largest = 0;
+    for (int i = 1; i < count; ++i) {
+        largest = std::max(largest, stats.at<int>(i, cv::CC_STAT_AREA));
+    }
+    return std::max(double(holes) / span, double(largest) / cv::countNonZero(mask));
+}
+
+// Lý do không thể đo, rỗng nếu đầu vào bình thường.
+std::string input_problem(const Scene& scene) {
+    const std::vector<int>* part = nullptr;
+    for (const auto& cluster : scene.clusters) {
+        if (!is_object(scene, cluster)) continue;
+        if (part) return "extra_object";
+        part = &cluster;
+    }
+    if (!part) return "no_part";
+    const cv::Mat1b mask = scene.mask(*part);
+    if (cv::countNonZero(mask.row(0)) || cv::countNonZero(mask.row(mask.rows - 1)) ||
+        cv::countNonZero(mask.col(0)) || cv::countNonZero(mask.col(mask.cols - 1))) {
+        return "part_out_of_view";
+    }
+    return missing_share(mask, scene.valid) > kMaxMissingShare ? "missing_points" : "";
+}
+
+// Đưa tâm vật về gốc và trục dài về trục x.
+Eigen::Matrix4d canonical_pose(const Points& points) {
+    const Eigen::Vector2d center = points.topRows<2>().rowwise().mean();
+    const Eigen::Matrix2Xd offset = points.topRows<2>().colwise() - center;
+    const Eigen::Matrix2d covariance = offset * offset.transpose();
+    Eigen::Vector2d axis =
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d>(covariance).eigenvectors().col(1);
+    if (axis.y() < 0) axis = -axis;  // cùng chiều với LAPACK, để lưới voxel trùng bản Python
+    Eigen::Matrix4d pose = Eigen::Matrix4d::Identity();
+    pose.topLeftCorner<2, 2>() << axis.x(), axis.y(), -axis.y(), axis.x();
+    pose.topRightCorner<2, 1>() = -pose.topLeftCorner<2, 2>() * center;
+    return pose;
+}
+
+const std::vector<int>& part_index(const Scene& scene) {
+    if (scene.clusters.empty()) {
+        throw std::invalid_argument("Không tìm thấy vật thể trên mặt nền");
+    }
+    return scene.clusters.front();
+}
+
+Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
+    Eigen::VectorXd out(source.cols());
+    int index = 0;
+    for (Eigen::Index i = 0; i < source.cols(); ++i) {
+        out[i] = std::min(std::sqrt(target.nearest(source.col(i), index)), kMaxDistance);
+    }
+    return out;
+}
+
+struct Fit {
+    const Template* reference;
+    Eigen::Matrix4d pose;
+    double error;
+};
+
+// Khớp thô với mọi mẫu, trả về các mẫu giống nhất kèm phép biến đổi.
+std::vector<Fit> nearest_templates(const Points& part, const Model& model) {
+    const Points coarse = downsample(part, kCoarseVoxel);
+    std::vector<Fit> fits(model.templates.size());
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t i = 0; i < fits.size(); ++i) {
+        const Template& reference = model.templates[i];
+        fits[i].error = std::numeric_limits<double>::infinity();
+        // Trục dài không phân biệt đầu/đuôi nên thử cả hai chiều, chỉ giữ chiều
+        // khớp hơn: tư thế ngược có thể che mất phần bị thiếu.
+        for (const double sign : {1.0, -1.0}) {
+            const Eigen::Matrix4d initial =
+                Eigen::Vector4d(sign, sign, 1, 1).asDiagonal().toDenseMatrix();
+            const Eigen::Matrix4d pose = icp(coarse, reference.coarse.points,
+                                             reference.coarse.tree, kCoarseRadius, initial);
+            const Points moved = transform(pose, coarse);
+            const double error =
+                distances(moved, reference.coarse.tree).mean() +
+                distances(reference.coarse.points, NearestNeighbor(moved)).mean();
+            if (error < fits[i].error) fits[i] = {&reference, pose, error};
+        }
+    }
+    std::stable_sort(fits.begin(), fits.end(),
+                     [](const Fit& a, const Fit& b) { return a.error < b.error; });
+    fits.resize(std::min(fits.size(), std::size_t(model.nearest)));
+    return fits;
+}
+
+// Phép affine điểm (x, y, z, 1) → pixel (hàng, cột).
+// Đơn giản hoá: xấp xỉ affine; dùng thông số camera nếu vật cao
+Eigen::Matrix<double, 2, 4> fit_pixels(const Points& points,
+                                       const std::vector<cv::Point>& pixels) {
+    Eigen::Matrix4d lhs = Eigen::Matrix4d::Zero();
+    Eigen::Matrix<double, 4, 2> rhs = Eigen::Matrix<double, 4, 2>::Zero();
+    for (Eigen::Index i = 0; i < points.cols(); ++i) {
+        const Eigen::Vector4d row = points.col(i).homogeneous();
+        lhs += row * row.transpose();
+        rhs += row * Eigen::RowVector2d(pixels[i].y, pixels[i].x);
+    }
+    return lhs.ldlt().solve(rhs).transpose();
+}
+
+// Vẽ giá trị lên ảnh, mỗi điểm phủ một ô vuông nhỏ, lấy giá trị lớn nhất.
+cv::Mat1d splat(const Eigen::Matrix2Xd& pixels, const Eigen::VectorXd& values, cv::Size size) {
+    cv::Mat1d image = cv::Mat1d::zeros(size);
+    for (Eigen::Index i = 0; i < pixels.cols(); ++i) {
+        const int row = int(std::nearbyint(pixels(0, i)));
+        const int col = int(std::nearbyint(pixels(1, i)));
+        for (int r = std::max(row - kSplatRadius, 0);
+             r <= std::min(row + kSplatRadius, size.height - 1); ++r) {
+            for (int c = std::max(col - kSplatRadius, 0);
+                 c <= std::min(col + kSplatRadius, size.width - 1); ++c) {
+                image(r, c) = std::max(image(r, c), values[i]);
+            }
+        }
+    }
+    return image;
+}
+
+cv::Mat1d smooth(const cv::Mat1d& image) {
+    cv::Mat1d out;
+    cv::boxFilter(image, out, CV_64F, {kSmoothPixels, kSmoothPixels}, {-1, -1}, true,
+                  cv::BORDER_CONSTANT);
+    return cv::max(out, 0.0);  // sai số cộng dồn có thể cho giá trị âm cực nhỏ
+}
+
+// Bản đồ sai lệch (mm), đo hai chiều: vật → mẫu bắt phần thừa hoặc biến dạng,
+// mẫu → vật bắt phần bị thiếu. Mỗi vị trí lấy sai lệch nhỏ nhất trong các mẫu
+// gần nhất, vì chỉ cần giống một mẫu tốt là đủ.
+cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
+    const std::vector<int>& index = part_index(scene);
+    const Points points =
+        transform(canonical_pose(select(scene.points, index)), scene.points);
+    const Points part = select(points, index);
+    const Points fine = downsample(part, kFineVoxel);
+    const Eigen::Matrix<double, 2, 4> to_pixel = fit_pixels(points, scene.pixels);
+
+    const std::vector<Fit> fits = nearest_templates(part, model);
+    std::vector<Eigen::VectorXd> extra(fits.size());
+    std::vector<cv::Mat1d> missing(fits.size());
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t i = 0; i < fits.size(); ++i) {
+        const Surface& reference = fits[i].reference->fine;
+        const Eigen::Matrix4d pose =
+            icp(fine, reference.points, reference.tree, kFineRadius, fits[i].pose);
+        const Points moved = transform(pose, part);
+        extra[i] = distances(moved, reference.tree);
+        const Points back = transform(pose.inverse(), reference.points);
+        missing[i] = splat(to_pixel * back.colwise().homogeneous(),
+                           distances(reference.points, NearestNeighbor(moved)),
+                           scene.valid.size());
+    }
+    for (std::size_t i = 1; i < fits.size(); ++i) {
+        extra[0] = extra[0].cwiseMin(extra[i]);
+        missing[0] = cv::min(missing[0], missing[i]);
+    }
+    cv::Mat1d extra_map = cv::Mat1d::zeros(scene.valid.size());
+    for (std::size_t i = 0; i < index.size(); ++i) {
+        extra_map(scene.pixels[index[i]]) = extra[0][Eigen::Index(i)];
+    }
+    return cv::max(smooth(extra_map), smooth(missing[0]));
+}
+
+// Khoảng cách trung vị giữa hai pixel kề nhau trên mặt nền.
+double pixel_mm(const Scene& scene) {
+    std::vector<double> steps;
+    for (std::size_t i = 1; i < scene.pixels.size(); ++i) {
+        if (scene.pixels[i] - scene.pixels[i - 1] == cv::Point(1, 0)) {
+            steps.push_back((scene.points.col(i) - scene.points.col(i - 1)).head<2>().norm());
+        }
+    }
+    return quantile(std::move(steps), 0.5);
+}
+
+}  // namespace
+
+const char* to_string(Verdict verdict) {
+    switch (verdict) {
+        case Verdict::OK: return "OK";
+        case Verdict::NG: return "NG";
+        default: return "UNMEASURABLE";
+    }
+}
+
+Template make_template(const cv::Mat3f& xyz_m) {
+    const Scene scene = read_scene(xyz_m);
+    Points part = select(scene.points, part_index(scene));
+    part = transform(canonical_pose(part), part);
+    return {Surface(downsample(part, kFineVoxel)), Surface(downsample(part, kCoarseVoxel))};
+}
+
+std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double pixel_mm) {
+    cv::Mat1i labels;
+    cv::Mat stats, centers;
+    const int count =
+        cv::connectedComponentsWithStats(heat > threshold, labels, stats, centers, 8);
+    std::vector<Defect> defects(count - 1, Defect{0, 0, -1.0, 0.0});
+    for (int row = 0; row < heat.rows; ++row) {
+        for (int col = 0; col < heat.cols; ++col) {
+            if (labels(row, col) == 0) continue;
+            Defect& defect = defects[labels(row, col) - 1];
+            if (heat(row, col) > defect.peak_mm) {
+                defect.row = row;
+                defect.col = col;
+                defect.peak_mm = heat(row, col);
+            }
+        }
+    }
+    for (int i = 1; i < count; ++i) {
+        defects[i - 1].size_mm =
+            2.0 * std::sqrt(stats.at<int>(i, cv::CC_STAT_AREA) / CV_PI) * pixel_mm;
+    }
+    std::stable_sort(defects.begin(), defects.end(),
+                     [](const Defect& a, const Defect& b) { return a.peak_mm > b.peak_mm; });
+    return defects;
+}
+
+Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
+    if (model.templates.empty()) throw std::invalid_argument("Mô hình không có mẫu tham chiếu");
+    if (model.nearest < 1) throw std::invalid_argument("Số mẫu khớp tinh phải từ 1 trở lên");
+    // NaN phải bị chặn ở đây: "sai lệch > NaN" luôn sai nên lỗi nào cũng thành OK.
+    if (!model.threshold_mm || !std::isfinite(*model.threshold_mm) || *model.threshold_mm <= 0) {
+        throw std::invalid_argument("Thiếu ngưỡng OK/NG hợp lệ (mm, lớn hơn 0)");
+    }
+    const auto unmeasurable = [](std::string reason) {
+        return Inspection{Verdict::UNMEASURABLE, std::move(reason), {}, {}, {}};
+    };
+    const Scene scene = read_scene(xyz_m);
+    if (double(scene.pixels.size()) < kMinValidShare * double(xyz_m.total()) || xyz_m.empty()) {
+        return unmeasurable("missing_points");
+    }
+    if (std::string problem = input_problem(scene); !problem.empty()) {
+        return unmeasurable(std::move(problem));
+    }
+    Inspection result{Verdict::OK, "", {}, {}, deviation_map(scene, model)};
+    double score = 0;
+    cv::minMaxLoc(result.heat, nullptr, &score);
+    result.score_mm = score;
+    result.defects = find_defects(result.heat, *model.threshold_mm, pixel_mm(scene));
+    if (!result.defects.empty()) {
+        result.verdict = Verdict::NG;
+        result.reason = "deviation";
+    }
+    return result;
+}
+
+}  // namespace visionqc

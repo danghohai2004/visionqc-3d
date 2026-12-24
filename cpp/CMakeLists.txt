@@ -14,6 +14,7 @@ find_package(OpenMP REQUIRED)
 
 add_library(visionqc_core STATIC
     src/geometry.cpp
+    src/inspector.cpp
 )
 target_include_directories(visionqc_core PUBLIC include)
 target_include_directories(visionqc_core SYSTEM PUBLIC ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
@@ -27,6 +28,7 @@ find_package(GTest REQUIRED)
 include(GoogleTest)
 add_executable(visionqc_tests
     tests/test_geometry.cpp
+    tests/test_inspector.cpp
 )
 target_link_libraries(visionqc_tests PRIVATE visionqc_core GTest::gtest_main)
 gtest_discover_tests(visionqc_tests)
