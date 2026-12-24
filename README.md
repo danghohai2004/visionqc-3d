@@ -1,86 +1,106 @@
 # VisionQC 3D
 
-Kiểm tra lỗi hình học của sản phẩm bằng point cloud (dữ liệu MVTec 3D-AD): so hình dạng với các mẫu tốt, kết luận OK / NG / không đo được, kèm vị trí và kích thước lỗi.
+Finds shape defects on manufactured parts from a 3D scan. It compares each part with known good ones and answers **OK**, **NG** (defect, with position and size) or **UNMEASURABLE** (the scan cannot be trusted, with the reason).
 
-Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ thống triển khai nhà máy.
+The inspector is a standalone C++17 program. Python is used offline to choose thresholds, simulate defects and evaluate the results.
 
-## Trạng thái hiện tại
+This is a prototype measured on a public benchmark. It has not been used in a factory.
 
-- [x] Tải và kiểm tra dữ liệu `dowel` của MVTec 3D-AD.
-- [x] Module đọc dữ liệu: RGB, XYZ (float32, mét), ground-truth mask, mask điểm invalid.
-- [x] Script kiểm tra toàn bộ dataset và xuất point cloud mẫu.
-- [x] Kiểm tra một sản phẩm: OK / NG / không đo được, kèm vị trí và kích thước lỗi.
-- [x] Đánh giá: AUROC, FN/FP, bảng đánh đổi ngưỡng, cỡ lỗi phát hiện được, độ lặp lại.
-- [x] Bộ kiểm tra bằng C++, cho cùng kết luận với bản Python trên cả 404 mẫu đối chiếu.
-- [ ] Sản phẩm thứ hai (`cable_gland`), README tiếng Anh, CI.
+[Tiếng Việt](README.vi.md)
 
-## Cấu trúc
+![Four wall plugs: a good one marked OK, and bent, cut and contaminated ones marked NG with the defect highlighted](docs/images/dowel.jpg)
 
-```
-vision-qc-inspection/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── pytest.ini
-├── configs/
-│   └── config.yaml              # category, dataset root, image size, ngưỡng
-├── src/visionqc/
-│   ├── __init__.py
-│   ├── mvtec3d.py               # đọc RGB/XYZ/GT, list sample, thống kê
-│   ├── baseline3d.py            # tách nền, so khớp mẫu, bản đồ sai lệch
-│   ├── inspection.py            # kiểm tra đầu vào, kết luận, tách lỗi
-│   ├── cpp_engine.py            # gọi chương trình C++ từ Python
-│   ├── synthetic.py             # lỗi và sự cố giả
-│   └── evaluate.py              # AUROC, chọn ngưỡng, FN/FP, cận tin cậy
-├── scripts/
-│   ├── inspect_dataset.py       # kiểm tra dataset + visualize point cloud
-│   ├── evaluate_3d.py           # chọn ngưỡng, đánh giá trên test
-│   ├── characterize_3d.py       # cỡ lỗi phát hiện được, độ lặp lại, sự cố
-│   └── compare_engines.py       # đối chiếu bản C++ với bản Python
-├── cpp/                         # chương trình kiểm tra visionqc (C++17)
-│   ├── include/visionqc/        # geometry, inspector, model
-│   ├── src/                     # thư viện và main.cpp
-│   └── tests/                   # GTest
-├── tests/
-│   ├── scenes.py                # cảnh tổng hợp dùng chung
-│   ├── test_mvtec3d.py
-│   ├── test_baseline3d.py
-│   ├── test_inspection.py
-│   ├── test_synthetic.py
-│   ├── test_cpp_engine.py       # bỏ qua nếu chưa build C++
-│   ├── test_compare_engines.py
-│   ├── test_evaluate.py
-│   └── test_inspect_dataset.py
-├── datasets/                    # MVTec 3D-AD (không đưa lên GitHub)
-├── models/
-├── results/                     # PLY/PNG, heatmap, log
-└── docs/                        # thiết kế, plan, bản giải thích
-```
+*Top: photo of the part. Bottom: how far its surface is from the closest good parts. The photo is not used for the decision. Images adapted from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
 
-## Dữ liệu
+## Results
 
-Đã tải riêng category `dowel` của MVTec 3D-AD vào `datasets/mvtec_3d_ad/dowel/`.
+Measured with the C++ program on the MVTec 3D-AD test images.
 
-| Split | Số mẫu |
+| Product | Defects found | Good parts rejected | Image AUROC |
+|---|---|---|---|
+| `dowel` (wall plug) | 104 / 104 | 0 / 26 | 1.000 |
+| `cable_gland` | **43 / 85** | 0 / 21 | 0.793 |
+
+The method works on the first product and only partly on the second. Both results are explained below.
+
+### `dowel`
+
+- The true miss rate may be up to 2.8% and the true false-reject rate up to 10.9% (95% upper bounds). The threshold is set to reject about 5% of good parts; it rejected 13 of the 274 used to set it.
+- The margin is thin. The threshold is 0.339 mm, the weakest defect scores 0.349 mm and the highest good part 0.330 mm.
+- These test images were scored several times during development, so this number is optimistic. An earlier version missed 3 defects and rejected 3 good parts.
+
+### `cable_gland`, the second product
+
+![Five cable glands: bent and cut ones are marked NG, while a small hole and a worn thread are missed](docs/images/cable_gland.jpg)
+
+| Defect | Found |
 |---|---|
-| `train/good` | 288 mẫu tốt: 48 làm tham chiếu, 240 để chọn ngưỡng |
-| `validation/good` | 34 mẫu tốt: chọn ngưỡng, đặt lỗi giả |
-| `test` | 130 mẫu: `good` 26, `bent` 27, `combined` 26, `contamination` 26, `cut` 25 |
+| Bent | 20 / 20 |
+| Cut | 16 / 22 |
+| Hole | 3 / 21 |
+| Thread | 4 / 22 |
 
-- Ảnh RGB: PNG 400×400, uint8.
-- XYZ: TIFF 400×400×3, float32, đơn vị mét, pixel-aligned với RGB; pixel `(0, 0, 0)` là điểm không hợp lệ (~1,17% trung bình).
-- GT mask: PNG 400×400, `0 = good`, `253 = cut`, `254 = contamination`, `255 = bent`; `combined` chứa nhiều nhãn.
-- License: CC BY-NC-SA 4.0 (phi thương mại, ghi nguồn). Không đưa `datasets/` lên GitHub.
+Two more defective parts were reported as UNMEASURABLE, not OK.
 
-## Cài đặt
+**First run, `dowel` parameters unchanged: not a single good part could be measured.** This part is almost 40 mm tall, which broke three assumptions. I found the causes on the training and validation images only:
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+| Problem | Change |
+|---|---|
+| The tall part pulled the fitted tray surface away from the tray | Start the fit from the half of the points closest to the plane |
+| Missing pixels on the dark tray joined up into one large "lost patch" | Ignore gaps narrower than 3 pixels |
+| The part hides some of itself from the camera, and the tray ripples higher | Three input limits are now set per product, in `configs/` |
 
-Phần C++ (Ubuntu 24.04):
+The `dowel` results did not change. The `cable_gland` parameters were committed before its test images were scored, and not tuned afterwards.
+
+**Why holes and thread damage are missed.** Good cable glands already differ from each other: their median score is 0.41 mm, against 0.24 mm for dowels. The threshold therefore ends up at 0.537 mm. The holes and thread damage are shallow, with a median deviation of 0.26 mm and 0.34 mm, so they disappear in that variation. The photos show them clearly, so this product probably needs colour as well as shape. That has not been tried.
+
+### Smallest detectable defect
+
+Simulated round defects of known size on validation parts. The share found, with the 95% lower bound:
+
+| `dowel` (34 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
+|---|---|---|---|---|
+| Dent, 1 mm deep | 24% (≥ 12%) | 82% (≥ 68%) | 91% (≥ 79%) | 100% (≥ 92%) |
+| Bump, 1 mm high | 29% (≥ 17%) | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Missing material | 41% (≥ 27%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
+
+| `cable_gland` (23 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
+|---|---|---|---|---|
+| Dent, 1 mm deep | 0% | 4% (≥ 0%) | 52% (≥ 34%) | 65% (≥ 46%) |
+| Bump, 1 mm high | 4% (≥ 0%) | 0% | 57% (≥ 38%) | 70% (≥ 50%) |
+| Missing material | 4% (≥ 0%) | 74% (≥ 55%) | 91% (≥ 75%) | 96% (≥ 81%) |
+
+3 of the 34 `dowel` parts were already rejected before any defect was added, so up to 9 points of the small-defect `dowel` figures are not real detections. None of the 23 `cable_gland` parts were.
+
+### Bad scans and repeatability
+
+- Empty tray, foreign object, 40% of points lost, part out of view (simulated): UNMEASURABLE in all 136 `dowel` and 92 `cable_gland` trials.
+- Good parts wrongly reported as UNMEASURABLE: 0 of 300 for `dowel`. For `cable_gland`, 5 of 199 training and validation parts and 0 of 21 test parts.
+- Same part turned, tilted and measured again with added noise (simulated): the score varies by 0.007 to 0.019 mm (standard deviation). The verdict changed in 0 of 40 cases.
+
+### Speed
+
+Ryzen 7 5800H, per part, including reading the file. Median (95th percentile):
+
+| | One core | All cores |
+|---|---|---|
+| `dowel`, C++ | 0.88 s (1.09) | 0.22 s (0.25) |
+| `dowel`, Python + Open3D | 1.46 s (1.74) | 0.82 s (0.88) |
+| `cable_gland`, C++ | 4.88 s (5.12) | 0.96 s (1.10) |
+
+The Python reference and the C++ program give the same verdict on all 711 parts compared, with scores within 0.0001 mm.
+
+## How it works
+
+1. Fit the tray surface and keep what rises above it.
+2. Check the scan. An empty tray, a second object, a part touching the image border or too many missing points gives UNMEASURABLE.
+3. Align the part (ICP) with 48 good parts and keep the 20 closest. For `cable_gland` 47 are used, because one of the chosen scans was unusable.
+4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material. At each position the closest of the 20 counts.
+5. Every region above the threshold is a defect. The threshold keeps 95% of the good parts that are not used as references.
+
+## Run it
+
+Ubuntu 24.04, Python 3.12.
 
 ```bash
 sudo apt install cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
@@ -90,150 +110,80 @@ sudo apt install cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev l
 cmake -S cpp -B cpp/build && cmake --build cpp/build -j4
 ```
 
-## Kiểm tra dữ liệu
-
 ```bash
-.venv/bin/python scripts/inspect_dataset.py
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
-- Kiểm tra toàn bộ 452 mẫu: ghép cặp RGB/XYZ/GT, shape, phần trăm pixel invalid.
-- Lưu point cloud mẫu đầu tiên (`train/good/000`) ra `results/train_good_000_cloud.ply` và `.png`.
-- Tuỳ chọn: `--limit 3` để kiểm tra nhanh vài mẫu, `--show` để mở cửa sổ Open3D.
+Run the tests. They use synthetic scenes and need no dataset:
 
-Kết quả lần chạy đầu: 452 mẫu hợp lệ; invalid pixel 0,86%–1,54% (trung bình 1,17%).
+```bash
+ctest --test-dir cpp/build -j4
+```
 
-## Kiểm tra sản phẩm
+```bash
+.venv/bin/pytest -q
+```
 
-| Kết luận | Ý nghĩa |
-|---|---|
-| `OK` | Đo được và mọi sai lệch trong ngưỡng |
-| `NG` | Đo được và có vùng sai lệch vượt ngưỡng |
-| `UNMEASURABLE` | Đầu vào bất thường: khay trống, có vật lạ, sản phẩm ra ngoài khung, mất điểm (rải rác hoặc cả mảng) |
+If ROS 2 is sourced and pytest fails on the `launch_testing` plugin, set `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`.
 
-Cách đo:
+### Reproduce the results
 
-1. Fit mặt nền, gom các điểm cao hơn 2 mm thành cụm, kiểm tra đầu vào.
-2. Khớp ICP với 48 mẫu tốt của `train`, giữ 20 mẫu giống nhất (chọn trên `train`, xem bên dưới).
-3. Đo khoảng cách hai chiều vật ↔ mẫu; mỗi vùng vượt ngưỡng là một lỗi.
-4. Ngưỡng giữ lại 95% trong 274 mẫu tốt không dùng làm tham chiếu (`threshold.good_keep`).
+Download `dowel` and `cable_gland` from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad) and extract them to `datasets/mvtec_3d_ad/dowel` and `datasets/mvtec_3d_ad/cable_gland`. The licence is CC BY-NC-SA 4.0, and the dataset is not part of this repository.
 
-### Dùng chương trình
+```bash
+.venv/bin/python scripts/evaluate_3d.py
+```
 
-`evaluate_3d.py` tạo sẵn mô hình kèm ngưỡng. Kiểm tra một sản phẩm:
+```bash
+.venv/bin/python scripts/characterize_3d.py
+```
+
+These use `dowel`. For the second product add `--config configs/cable_gland.yaml`; each script then takes about five minutes on 8 cores. Results go to `results/<product>/`.
+
+To compare with the Python reference:
+
+```bash
+.venv/bin/python scripts/evaluate_3d.py --engine python
+```
+
+```bash
+.venv/bin/python scripts/compare_engines.py --product dowel
+```
+
+### Inspect one part
+
+`evaluate_3d.py` leaves a model file with the good parts, the limits and the threshold:
 
 ```bash
 cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --log results/log.csv --heatmap-dir results/heatmap datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff
 ```
 
-- Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi. Nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
-- Log CSV ghi nối: kết luận, lý do, điểm (mm), ngưỡng, vị trí và kích thước từng lỗi (`hàng:cột:đỉnh mm:cỡ mm`), thời gian. File hỏng cũng có dòng `ERROR`.
-- Ảnh `.png` khoanh lỗi cho người xem, `.tiff` là bản đồ sai lệch (mm). Không ghi đè ảnh cũ.
-- Thiếu ngưỡng thì chương trình từ chối kiểm tra. Tạo mô hình cho sản phẩm khác: `visionqc build-model --out <model.yml.gz> --threshold <mm> <xyz mẫu tốt...>`.
+The exit code is 0 for OK, 1 for NG, 2 for UNMEASURABLE and 3 for an error. With several files it is the highest one, so 0 always means that every part is OK. The program refuses to run without a valid threshold.
 
-### Kết quả trên `test` của `dowel`
+For a new product, collect scans of good parts and set the limits in a new file in `configs/`.
 
-Mọi số liệu dưới đây đo từ chính chương trình C++. Bản Python cho cùng kết luận trên 404 mẫu, điểm lệch tối đa 0,0001 mm (`compare_engines.py`).
+## Limitations
 
-| Image AUROC | Bỏ sót | Loại nhầm | Điểm nóng nhất trúng vùng lỗi |
-|---|---|---|---|
-| 1,000 | 0/104 (tỉ lệ thật ≤ 2,8%) | 0/26 (tỉ lệ thật ≤ 10,9%) | 97% |
+- Laboratory data, not factory data. The bad scans and the defects of known size are simulated.
+- Only shape is used. Shallow damage, scratches and colour defects are missed.
+- Each new product needs its own good parts and its own input limits. On the second product, half of the defects were still missed.
+- The tray must cover more than half of the measured points.
+- Foreign objects lower than 4 mm are not reported, because the tray itself is uneven.
+- The reported defect size is an estimate, usually too small for shallow defects.
 
-Đọc số liệu này cần dè dặt:
+## Repository
 
-- **`test` đã được dùng nhiều lần.** Bản trước so kỹ với 7 mẫu ra bỏ sót 3, loại nhầm 3. Số 20 được chọn chỉ bằng `train`, nhưng quyết định chọn lại được đưa ra sau khi đã xem kết quả `test` của bản trước, nên `test` không còn hoàn toàn khách quan. Con số đáng tin hơn sẽ đến từ một sản phẩm khác, chưa ai xem.
-- **Khoảng cách tới ngưỡng rất hẹp.** Ngưỡng là 0,339 mm; lỗi nhẹ nhất đạt 0,349 mm (`bent/018`), mẫu tốt cao nhất 0,330 mm (`good/012`). Đo lại có thể lệch 0,01–0,02 mm, nên hai mẫu này có thể đổi kết luận.
-- **Loại nhầm thật vẫn khoảng 5%**, vì ngưỡng được đặt như vậy: trên các mẫu tốt dùng để chọn ngưỡng là 13/274. Với tỉ lệ đó, xác suất gặp 0/26 là 26%.
+| Folder | Content |
+|---|---|
+| `cpp/` | The inspector: library, command line program, GoogleTest tests |
+| `src/visionqc/` | Python reference, dataset reader, simulated defects, metrics |
+| `scripts/` | Dataset check, evaluation, characterisation, C++ against Python |
+| `configs/` | Parameters of each product |
+| `tests/` | Python tests, which also run the C++ program |
+| `docs/` | Design, plans and explanations, in Vietnamese |
 
-Đổi ngưỡng thì đánh đổi giữa bỏ sót và loại nhầm:
+Code comments and program messages are in Vietnamese.
 
-| Giữ lại mẫu tốt | Ngưỡng (mm) | Bỏ sót | Loại nhầm |
-|---|---|---|---|
-| 90% | 0,299 | 0/104 | 1/26 |
-| 95% | 0,339 | 0/104 | 0/26 |
-| 98% | 0,398 | 4/104 | 0/26 |
-| 99% | 0,438 | 8/104 | 0/26 |
-| 100% | 0,548 | 17/104 | 0/26 |
+## Dataset
 
-### Chọn số mẫu so kỹ
-
-Đo trên phần `train` không làm tham chiếu: 80 mẫu tốt, và 40 mẫu khác cho mỗi loại lỗi giả (lõm 1 mm Ø 3 và Ø 4 mm, khuyết Ø 2,5 mm). Mỗi dòng dùng ngưỡng 95% của chính nó.
-
-| Số mẫu | Ngưỡng (mm) | Bắt được | Điểm đổi nhiều nhất khi xoay sản phẩm 180° |
-|---|---|---|---|
-| 7 (bản trước) | 0,503 | 79/120 | 0,168 mm |
-| 12 | 0,377 | 110/120 | 0,306 mm |
-| 16 | 0,341 | 109/120 | 0,072 mm |
-| **20** | 0,307 | 111/120 | 0,060 mm |
-| 30 | 0,297 | 109/120 | 0,068 mm |
-| 48 | 0,274 | 104/120 | 0,030 mm |
-
-Nếu chỉ xét số lỗi bắt được thì từ 12 đến 30 gần như nhau. Chọn 20 vì điểm ổn định hơn mức 12, và nhanh hơn các mức trên.
-
-### Lỗi nhỏ đến đâu thì bắt được
-
-Lỗi giả có kích thước biết trước, đặt ngẫu nhiên lên 34 mẫu `validation`. Trong ngoặc là cận dưới 95%:
-
-| Loại lỗi giả | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
-|---|---|---|---|---|
-| Lõm 1 mm | 24% (≥ 12%) | 82% (≥ 68%) | 91% (≥ 79%) | 100% (≥ 92%) |
-| Lồi 1 mm | 29% (≥ 17%) | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) |
-| Khuyết | 41% (≥ 27%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
-
-Khoảng 5% mẫu tốt vốn đã vượt ngưỡng, nên một phần nhỏ của tỉ lệ ở cỡ 2 mm không phải do thấy lỗi. So với bản dùng 7 mẫu, lõm và lồi Ø 3 mm tăng từ 41–47% lên 82–88%; khuyết Ø 3 và 4 mm giảm nhẹ, mỗi cỡ một mẫu.
-
-### Đầu vào bất thường và đo lại (giả lập)
-
-- Khay trống, vật lạ bên cạnh, mất 40% điểm, lệch khung: 136/136 lần ra `UNMEASURABLE`, không lần nào ra `OK`. Không mẫu tốt nào trong 300 mẫu đo bị báo `UNMEASURABLE`.
-- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,007 mm (mẫu tốt) và 0,019 mm (khuyết 4 mm); 0/20 trường hợp đổi kết luận.
-
-### Giới hạn
-
-- Dữ liệu phòng thí nghiệm, không phải dữ liệu nhà máy. Sự cố và lỗi theo cỡ là giả lập.
-- Vết lõm hoặc lồi nông (1 mm) rộng từ 4 mm trở xuống vẫn có thể bị sót.
-- Vật lạ thấp hơn 4 mm trên khay không được phát hiện, vì bản thân mặt khay gợn tới 2,9 mm.
-- Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
-- Mới thử trên một loại sản phẩm.
-
-### Tốc độ
-
-Ryzen 7 5800H, 34 mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,3 giây):
-
-| | Một nhân: trung vị (p95) | Mọi nhân: trung vị (p95) |
-|---|---|---|
-| C++ | 0,87 s (1,08) | 0,21 s (0,24) |
-| Python + Open3D | 1,43 s (1,72) | 0,73 s (0,79) |
-
-"Một nhân" là ghim tiến trình bằng `taskset`; chỉ đặt `OMP_NUM_THREADS=1` thì Open3D vẫn dùng thêm luồng.
-
-Chạy lại:
-
-```bash
-.venv/bin/python scripts/evaluate_3d.py
-.venv/bin/python scripts/characterize_3d.py
-```
-
-Thêm `--engine python` để chạy bản tham chiếu (lưu vào `results/dowel/baseline3d/`), rồi đối chiếu:
-
-```bash
-.venv/bin/python scripts/evaluate_3d.py --engine python
-.venv/bin/python scripts/compare_engines.py
-```
-
-Điểm từng mẫu, `metrics.json`, `characterization.json` và ảnh các ca sai nằm trong `results/dowel/inspector_cpp/`.
-
-## Kiểm thử
-
-```bash
-.venv/bin/pytest -q
-ctest --test-dir cpp/build -j4
-```
-
-Nếu môi trường đã source ROS 2 và pytest báo lỗi plugin `launch_testing`, chạy:
-
-```bash
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -q
-```
-
-## Thiết kế và giai đoạn tiếp theo
-
-[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md)
+Paul Bergmann, Xin Jin, David Sattlegger, Carsten Steger: *The MVTec 3D-AD Dataset for Unsupervised 3D Anomaly Detection and Localization*, VISAPP 2022. The dataset and the images in `docs/images/` are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

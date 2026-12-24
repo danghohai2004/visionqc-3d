@@ -44,34 +44,34 @@ Rủi ro đoán trước: thuật toán giả định sản phẩm có trục d�
 - `output_dir(root: Path, engine: str) -> Path` trong `evaluate_3d.py` trả về `results/<tên thư mục dữ liệu>/<engine>`.
 - `compare_engines.py --product dowel`.
 
-- [ ] Viết test, chạy, thấy đỏ:
+- [x] Viết test, chạy, thấy đỏ:
   - `test_label_names_come_from_class_ids`
   - `test_xyz_without_rgb_is_an_error`, `test_gt_without_rgb_is_an_error`: `FileNotFoundError` có tên mẫu
   - `test_empty_folder_is_an_error`
   - `test_each_product_has_its_own_results`: `output_dir` của hai sản phẩm khác nhau
-- [ ] Viết code, chạy lại, xanh. `inspect_dataset.py` báo lỗi khi mask có nhãn không nằm trong `class_ids.json`.
-- [ ] Chạy `inspect_dataset.py` trên `dowel` thật: vẫn 452 mẫu, không lỗi.
-- [ ] Commit `feat: read any MVTec 3D-AD product and keep results apart`
+- [x] Viết code, chạy lại, xanh. `inspect_dataset.py` báo lỗi khi mask có nhãn không nằm trong `class_ids.json`.
+- [x] Chạy `inspect_dataset.py` trên `dowel` thật: vẫn 452 mẫu, không lỗi.
+- [x] Commit `feat: read any MVTec 3D-AD product and keep results apart`
 
 ### Task 2: CI
 
 **Files:** Create `.github/workflows/ci.yml`
 
-- [ ] Một job trên `ubuntu-24.04`, chạy khi push và mở pull request: cài gói apt như README, build C++, `ctest`, cài `requirements.txt`, `pytest`. Quyền `contents: read`. Test cần dữ liệu thật tự bỏ qua; `test_cpp_engine.py` bị bỏ qua thì CI hỏng.
-- [ ] Kiểm chứng bằng đúng các lệnh đó trong container Ubuntu 24.04 sạch, trên bản clone.
-- [ ] Làm hỏng một test có chủ ý, CI phải báo lỗi.
-- [ ] Commit `ci: build and test on Ubuntu 24.04`
+- [x] Một job trên `ubuntu-24.04`, chạy khi push và mở pull request: cài gói apt như README, build C++, `ctest`, cài `requirements.txt`, `pytest`. Quyền `contents: read`. Test cần dữ liệu thật tự bỏ qua; `test_cpp_engine.py` bị bỏ qua thì CI hỏng.
+- [x] Kiểm chứng bằng đúng các lệnh đó trong container Ubuntu 24.04 sạch, trên bản clone.
+- [x] Làm hỏng một test có chủ ý, CI phải báo lỗi.
+- [x] Commit `ci: build and test on Ubuntu 24.04`
 
 ### Task 3: Thử trên `cable_gland`
 
-- [ ] Tải, giải nén vào thư mục mới, kiểm tra không có đường dẫn lạ, chạy `inspect_dataset.py`.
-- [ ] Làm theo mục "Cách thử" ở trên, chạy cả hai bản và `compare_engines.py`.
-- [ ] Commit thay đổi, nếu có.
+- [x] Tải, giải nén vào thư mục mới, kiểm tra không có đường dẫn lạ, chạy `inspect_dataset.py`.
+- [x] Làm theo mục "Cách thử" ở trên, chạy cả hai bản và `compare_engines.py`.
+- [x] Commit thay đổi, nếu có.
 
 ### Task 4: README tiếng Anh và giải thích
 
 **Files:** `README.md` (tiếng Anh), `README.vi.md` (bản tiếng Việt hiện có, cập nhật), `docs/images/`, `docs/giai-thich/giai-doan-3.md`
 
-- [ ] README tiếng Anh: bài toán, ảnh minh hoạ có ghi nguồn, kết quả hai sản phẩm, cách chạy, Limitations.
-- [ ] Làm theo README trên một bản clone sạch, ra cùng số liệu.
-- [ ] Commit `docs: English README with results for two products`
+- [x] README tiếng Anh: bài toán, ảnh minh hoạ có ghi nguồn, kết quả hai sản phẩm, cách chạy, Limitations.
+- [x] Làm theo README trên một bản clone sạch, ra cùng số liệu.
+- [x] Commit `docs: English README with results for two products`

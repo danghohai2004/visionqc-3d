@@ -1,6 +1,6 @@
 # Giai đoạn 2: giải thích để tự trình bày được
 
-Số liệu chính thức nằm trong README. Tài liệu này giải thích lý do.
+Số liệu chính thức nằm trong README; con số ở đây là của lúc xong giai đoạn 2. Tài liệu này giải thích lý do.
 
 ## Tóm tắt trong 30 giây
 

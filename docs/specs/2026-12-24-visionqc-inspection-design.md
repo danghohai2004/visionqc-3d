@@ -39,19 +39,31 @@ Nguyên tắc: **chỉ báo OK khi phép đo đáng tin.**
 
 Lý do của `UNMEASURABLE`:
 
-| Lý do | Điều kiện | Căn cứ (322 mẫu tốt của train + validation) |
+| Lý do | Điều kiện | Căn cứ (322 mẫu tốt `dowel` của train + validation) |
 |---|---|---|
 | `no_part` | Không có cụm nào đủ lớn và đủ cao | Mặt khay gợn tới 2,9 mm → vật phải cao hơn 4 mm |
 | `extra_object` | Có từ hai vật trở lên | Điểm bay tối đa 12 pixel → vật phải có ≥ 50 pixel |
 | `part_out_of_view` | Vật chạm mép ảnh | Mẫu tốt cách mép ≥ 41 pixel |
 | `missing_points` | Mất rải rác > 5% điểm trên vật, một mảng trống liền > 5% diện tích vật, hoặc > 50% cả ảnh | Mẫu tốt: rải rác tối đa 1,2%, mảng liền tối đa 2,6% |
 
+Ba giới hạn phụ thuộc hình dạng vật và mặt khay nên đặt riêng cho từng sản phẩm, đo
+trên mẫu tốt của chính nó và lưu trong file mô hình (bổ sung ở giai đoạn 3):
+
+| Giới hạn (mục `inspection` trong config) | `dowel` | `cable_gland` | Căn cứ của `cable_gland` (246 mẫu tốt) |
+|---|---|---|---|
+| `cluster_radius_mm`: hai cụm gần hơn mức này là một vật | 1 | 2 | Bóng che tách vành khỏi thân; 3 mm thì gom cả điểm nhiễu |
+| `max_missing_share`: phần điểm mất tối đa | 0,05 | 0,35 | Vật cao tự che khuất, mẫu tốt mất tới 28% |
+| `min_height_mm`: thấp hơn mức này là gợn của khay | 2 | 4 | Khay gợn quá 3 mm ở 5% số ảnh |
+
+Mảng trống chỉ tính vùng rộng từ 3 pixel, để khay lấm tấm không bị nối thành một mảng.
+
 Hệ quả cần ghi rõ: vật lạ thấp hơn 4 mm nằm trên khay sẽ **không** được phát hiện.
 
 ## 4. Cách đo
 
-1. Fit mặt nền, đưa điểm về hệ có z là chiều cao.
-2. Gom các điểm cao hơn 2 mm thành cụm; kiểm tra đầu vào theo mục 3.
+1. Fit mặt nền, đưa điểm về hệ có z là chiều cao. Bắt đầu từ nửa số điểm gần mặt phẳng
+   nhất, vì vật cao kéo lệch lần fit đầu. Cần khay chiếm hơn nửa số điểm.
+2. Gom các điểm cao hơn `min_height_mm` thành cụm; kiểm tra đầu vào theo mục 3.
 3. Khớp ICP với các mẫu tốt, giữ 20 mẫu giống nhất (bản đầu 7, chọn lại trên `train`).
 4. Đo khoảng cách hai chiều vật ↔ mẫu, lấy sai lệch nhỏ nhất trong 20 mẫu, làm mượt.
 5. Mỗi vùng vượt ngưỡng là một lỗi: vị trí, sai lệch lớn nhất, đường kính tương đương.
