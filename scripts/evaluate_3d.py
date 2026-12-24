@@ -179,6 +179,9 @@ def main() -> None:
     parser.add_argument(
         "--figures", type=int, default=6, help="Số ảnh FN và FP tệ nhất cần lưu"
     )
+    parser.add_argument(
+        "--skip-test", action="store_true", help="chỉ tạo mô hình và ngưỡng, không đọc test"
+    )
     args = parser.parse_args()
 
     root = resolve_dataset_root(args)
@@ -192,7 +195,7 @@ def main() -> None:
         list_samples(root, "train"), config["baseline3d"]["templates"], limits, args.workers
     )
     calibration = held_out + list_samples(root, "validation")
-    test = list_samples(root, "test")
+    test = [] if args.skip_test else list_samples(root, "test")
     samples = calibration + test  # test đứng cuối, _measure_all giữ thứ tự này
     model = args.out_dir / MODEL_NAME
     measured = _measure_all(args.engine, references, samples, model, args.workers, limits)
@@ -206,6 +209,11 @@ def main() -> None:
         cpp_engine.build_model(
             model, [s.xyz_path for s in references], NEAREST_TEMPLATES, threshold, limits
         )
+
+    if args.skip_test:
+        (args.out_dir / "metrics.json").write_text(json.dumps({"threshold_mm": threshold}))
+        print(f"Ngưỡng {threshold:.4f} mm từ {len(good_scores)}/{len(calibration)} mẫu tốt")
+        return
 
     records = [(s, m) for s, m in zip(test, measured[len(calibration) :]) if m["heat"] is not None]
     kinds = np.array([sample.defect_type for sample, _ in records])
