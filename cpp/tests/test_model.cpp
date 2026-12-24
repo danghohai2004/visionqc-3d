@@ -32,11 +32,15 @@ private:
 }  // namespace
 
 TEST_F(ModelFile, RoundTripKeepsEverything) {
-    Model model{{make_template(make_scene(0)), make_template(make_scene(5))}, 9, 0.625};
+    Model model{{make_template(make_scene(0)), make_template(make_scene(5))}, 9, 0.625,
+                {3.0, 0.35, 4.0}};
     save_model(path("m.yml.gz"), model);
     const Model loaded = load_model(path("m.yml.gz"));
     EXPECT_EQ(loaded.nearest, 9);
     EXPECT_EQ(loaded.threshold_mm, 0.625);
+    EXPECT_EQ(loaded.limits.cluster_radius_mm, 3.0);
+    EXPECT_EQ(loaded.limits.max_missing_share, 0.35);
+    EXPECT_EQ(loaded.limits.min_height_mm, 4.0);
     ASSERT_EQ(loaded.templates.size(), 2u);
     for (int i : {0, 1}) {
         EXPECT_EQ(loaded.templates[i].fine.points(), model.templates[i].fine.points());

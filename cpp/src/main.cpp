@@ -24,7 +24,9 @@ namespace {
 constexpr int kError = 3;
 constexpr const char* kUsage =
     "Cách dùng:\n"
-    "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>] <xyz.tiff...>\n"
+    "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
+    "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
+    "                       [--min-height <mm>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
     "                   [--heatmap-dir <thư mục>] <xyz.tiff...>\n"
     "Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi (nhiều file: lấy mã cao nhất)\n";
@@ -137,9 +139,18 @@ int build_model(const Arguments& arguments) {
         }
         model.nearest = int(value);
     }
+    if (const std::string text = arguments.get("--cluster-radius"); !text.empty()) {
+        model.limits.cluster_radius_mm = to_number("--cluster-radius", text);
+    }
+    if (const std::string text = arguments.get("--max-missing"); !text.empty()) {
+        model.limits.max_missing_share = to_number("--max-missing", text);
+    }
+    if (const std::string text = arguments.get("--min-height"); !text.empty()) {
+        model.limits.min_height_mm = to_number("--min-height", text);
+    }
     for (const std::string& file : arguments.files) {
         try {
-            model.templates.push_back(make_template(load_xyz(file)));
+            model.templates.push_back(make_template(load_xyz(file), model.limits));
         } catch (const std::invalid_argument& error) {
             throw std::runtime_error(file + ": " + error.what());
         }
@@ -213,7 +224,8 @@ int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
     try {
         if (command == "build-model") {
-            return build_model(parse(argc, argv, {"--out", "--threshold", "--nearest"}));
+            return build_model(parse(argc, argv, {"--out", "--threshold", "--nearest",
+                                                  "--cluster-radius", "--max-missing", "--min-height"}));
         }
         if (command == "inspect") {
             return inspect_files(

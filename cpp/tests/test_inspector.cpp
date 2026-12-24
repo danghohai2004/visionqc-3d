@@ -110,6 +110,43 @@ TEST(Inspect, LostPatchAtPartEndIsUnmeasurable) {
     expect_unmeasurable(xyz, "missing_points");
 }
 
+TEST(Inspect, SpeckledTrayIsNotALostPatch) {
+    cv::Mat3f xyz = make_scene();
+    std::mt19937 random(0);
+    for (int row = 0; row < kSize; ++row) {
+        for (int col = 0; col < kSize; ++col) {
+            const bool near_part = row >= 60 && row < 140 && col >= 35 && col < 165;
+            if (!near_part && random() / 4294967296.0 < 0.4) xyz(row, col) = {0, 0, 0};
+        }
+    }
+    EXPECT_EQ(inspect(xyz, model()).verdict, Verdict::OK);
+}
+
+TEST(Inspect, LimitsBelongToTheProduct) {
+    const cv::Mat3f split = make_scene(0, [](double& h, double u, double v) {
+        if (std::abs(u + 5) < 3 && v >= 5 && v < 8) h = 0;
+        if (std::abs(u + 5) < 3 && v >= 7 && v < 10) h = 5;  // khe 2 mm
+    });
+    cv::Mat3f holed = make_scene();
+    holed(cv::Rect(55, 92, 20, 16)) = cv::Vec3f(0, 0, 0);
+    expect_unmeasurable(split, "extra_object");
+    expect_unmeasurable(holed, "missing_points");
+    Model loose = model();
+    loose.limits = {3.0, 0.5};
+    EXPECT_TRUE(inspect(split, loose).score_mm.has_value());
+    EXPECT_TRUE(inspect(holed, loose).score_mm.has_value());
+}
+
+TEST(Inspect, TrayRippleBesideThePartIsNotPartOfIt) {
+    const cv::Mat3f xyz = make_scene(0, [](double& h, double u, double v) {
+        if (std::abs(u) < 10 && v > -9 && v <= -5) h = 3;
+    });
+    EXPECT_EQ(inspect(xyz, model()).verdict, Verdict::NG);
+    Model high = model();
+    high.limits.min_height_mm = 3.5;
+    EXPECT_EQ(inspect(xyz, high).verdict, Verdict::OK);
+}
+
 TEST(Inspect, FewFlyingPointsDoNotBlockInspection) {
     cv::Mat3f xyz = make_scene();
     for (int row = 20; row < 23; ++row) {
@@ -135,6 +172,17 @@ TEST(Inspect, RefusesModelThatCannotJudge) {
     bad = model();
     bad.nearest = 0;
     EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+    for (const double limit : {0.0, std::numeric_limits<double>::quiet_NaN()}) {
+        bad = model();
+        bad.limits.max_missing_share = limit;
+        EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+        bad = model();
+        bad.limits.cluster_radius_mm = limit;
+        EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+        bad = model();
+        bad.limits.min_height_mm = limit;
+        EXPECT_THROW(inspect(xyz, bad), std::invalid_argument);
+    }
 }
 
 TEST(Inspect, ResultDoesNotDependOnThreadCount) {

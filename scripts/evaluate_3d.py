@@ -16,6 +16,8 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 import argparse  # noqa: E402
 import csv  # noqa: E402
 import json  # noqa: E402
+from collections import Counter  # noqa: E402
+from functools import partial  # noqa: E402
 from multiprocessing import get_context  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -30,8 +32,10 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
 from visionqc import cpp_engine  # noqa: E402
 from visionqc.baseline3d import (  # noqa: E402
     NEAREST_TEMPLATES,
+    Limits,
     Template,
     make_template,
+    read_scene,
 )
 from visionqc.evaluate import (  # noqa: E402
     auroc,
@@ -39,7 +43,7 @@ from visionqc.evaluate import (  # noqa: E402
     threshold_from_good,
     upper_bound,
 )
-from visionqc.inspection import Verdict, inspect  # noqa: E402
+from visionqc.inspection import Verdict, input_problem, inspect  # noqa: E402
 from visionqc.mvtec3d import (  # noqa: E402
     Sample,
     binary_mask,
@@ -65,8 +69,8 @@ def _set_templates(templates: list[Template]) -> None:
     _templates[:] = templates
 
 
-def _template_of(sample: Sample) -> Template:
-    return make_template(load_xyz(sample.xyz_path))
+def _template_of(limits: Limits, sample: Sample) -> Template:
+    return make_template(load_xyz(sample.xyz_path), limits)
 
 
 def split_train(train: list[Sample], count: int) -> tuple[list[Sample], list[Sample]]:
@@ -78,14 +82,32 @@ def split_train(train: list[Sample], count: int) -> tuple[list[Sample], list[Sam
     )
 
 
-def build_templates(samples: list[Sample], workers: int) -> list[Template]:
+def build_templates(samples: list[Sample], workers: int, limits: Limits) -> list[Template]:
     with get_context("spawn").Pool(workers) as pool:
-        return pool.map(_template_of, samples)
+        return pool.map(partial(_template_of, limits), samples)
 
 
-def _measure(sample: Sample) -> dict:
+def _is_usable(limits: Limits, sample: Sample) -> bool:
+    return input_problem(read_scene(load_xyz(sample.xyz_path), limits), limits) is None
+
+
+def choose_references(
+    train: list[Sample], count: int, limits: Limits, workers: int
+) -> tuple[list[Sample], list[Sample]]:
+    """Như split_train, nhưng ảnh không đo được thì không làm mẫu tham chiếu.
+
+    Ảnh bị loại vào phần còn lại, để vẫn được đếm là mẫu tốt không đo được.
+    """
+    references, held_out = split_train(train, count)
+    with get_context("spawn").Pool(workers) as pool:
+        usable = pool.map(partial(_is_usable, limits), references)
+    rejected = [sample for sample, ok in zip(references, usable) if not ok]
+    return [s for s, ok in zip(references, usable) if ok], held_out + rejected
+
+
+def _measure(limits: Limits, sample: Sample) -> dict:
     """Đo một mẫu, chưa so ngưỡng. Chỉ giữ bản đồ của test để tiết kiệm bộ nhớ."""
-    result = inspect(load_xyz(sample.xyz_path), _templates, np.inf)
+    result = inspect(load_xyz(sample.xyz_path), _templates, np.inf, limits)
     keep_heat = sample.split == "test" and result.heat is not None
     return {
         "score": result.score_mm,
@@ -95,13 +117,20 @@ def _measure(sample: Sample) -> dict:
 
 
 def _measure_all(
-    engine: str, references: list[Sample], samples: list[Sample], model: Path, workers: int
+    engine: str,
+    references: list[Sample],
+    samples: list[Sample],
+    model: Path,
+    workers: int,
+    limits: Limits,
 ) -> list[dict]:
     if engine == "python":
-        templates = build_templates(references, workers)
+        templates = build_templates(references, workers, limits)
         with get_context("spawn").Pool(workers, _set_templates, (templates,)) as pool:
-            return pool.map(_measure, samples, chunksize=1)
-    cpp_engine.build_model(model, [s.xyz_path for s in references], NEAREST_TEMPLATES)
+            return pool.map(partial(_measure, limits), samples, chunksize=1)
+    cpp_engine.build_model(
+        model, [s.xyz_path for s in references], NEAREST_TEMPLATES, limits=limits
+    )
     measured = []
     for is_test in (False, True):  # chỉ test mới cần bản đồ sai lệch
         paths = [s.xyz_path for s in samples if (s.split == "test") == is_test]
@@ -157,21 +186,25 @@ def main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     keep = config["threshold"]["good_keep"]
+    limits = Limits(**config["inspection"])
 
-    references, held_out = split_train(
-        list_samples(root, "train"), config["baseline3d"]["templates"]
+    references, held_out = choose_references(
+        list_samples(root, "train"), config["baseline3d"]["templates"], limits, args.workers
     )
     calibration = held_out + list_samples(root, "validation")
     test = list_samples(root, "test")
     samples = calibration + test  # test đứng cuối, _measure_all giữ thứ tự này
     model = args.out_dir / MODEL_NAME
-    measured = _measure_all(args.engine, references, samples, model, args.workers)
+    measured = _measure_all(args.engine, references, samples, model, args.workers, limits)
 
     good_scores = [m["score"] for m in measured[: len(calibration)] if m["score"] is not None]
+    if not good_scores:
+        reasons = Counter(m["reason"] for m in measured[: len(calibration)])
+        raise SystemExit(f"Không đo được mẫu tốt nào, chưa đặt được ngưỡng: {dict(reasons)}")
     threshold = threshold_from_good(good_scores, keep)
     if args.engine == "cpp":  # mô hình giao đi phải kèm ngưỡng
         cpp_engine.build_model(
-            model, [s.xyz_path for s in references], NEAREST_TEMPLATES, threshold
+            model, [s.xyz_path for s in references], NEAREST_TEMPLATES, threshold, limits
         )
 
     records = [(s, m) for s, m in zip(test, measured[len(calibration) :]) if m["heat"] is not None]

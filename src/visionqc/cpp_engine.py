@@ -17,6 +17,8 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import tifffile
 
+from visionqc.baseline3d import Limits
+
 BINARY = Path(__file__).resolve().parents[2] / "cpp/build/visionqc"
 _FAILED = 3  # mã 0, 1, 2 là kết luận OK, NG, không đo được
 
@@ -40,10 +42,17 @@ def _call(arguments: Sequence[object]) -> None:
 
 
 def build_model(
-    out: Path, xyz_paths: Sequence[Path], nearest: int, threshold: float | None = None
+    out: Path,
+    xyz_paths: Sequence[Path],
+    nearest: int,
+    threshold: float | None = None,
+    limits: Limits = Limits(),
 ) -> None:
     """Tạo file mô hình từ các mẫu tốt."""
     options = ["--out", out, "--nearest", nearest]
+    options += ["--cluster-radius", limits.cluster_radius_mm]
+    options += ["--max-missing", limits.max_missing_share]
+    options += ["--min-height", limits.min_height_mm]
     if threshold is not None:
         options += ["--threshold", repr(float(threshold))]
     _call(["build-model", *options, *xyz_paths])

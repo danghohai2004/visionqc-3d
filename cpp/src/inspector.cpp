@@ -20,7 +20,6 @@ constexpr int kSplatRadius = 2;  // lấp khe giữa các điểm mẫu (0,5 mm 
 constexpr double kMinValidShare = 0.5;    // mẫu tốt: ≥ 0,98
 constexpr double kMinObjectHeight = 4.0;  // mặt khay gợn tới 2,9 mm
 constexpr std::size_t kMinObjectPixels = 50;  // cụm nhỏ hơn là điểm bay
-constexpr double kMaxMissingShare = 0.05;
 
 // Phân vị nội suy tuyến tính, như numpy.percentile.
 double quantile(std::vector<double> values, double q) {
@@ -53,8 +52,11 @@ double missing_share(const cv::Mat1b& mask, const cv::Mat1b& valid) {
             holes += !valid(row, col);
         }
     }
+    // Bỏ các đốm hẹp hơn 3 pixel, nếu không khay lấm tấm sẽ nối thành một mảng lớn.
+    cv::Mat1b lost;
+    cv::morphologyEx(valid == 0, lost, cv::MORPH_OPEN, cv::Mat1b::ones(3, 3));
     cv::Mat labels, stats, centers;
-    const int count = cv::connectedComponentsWithStats(valid == 0, labels, stats, centers, 8);
+    const int count = cv::connectedComponentsWithStats(lost, labels, stats, centers, 8);
     int largest = 0;
     for (int i = 1; i < count; ++i) {
         largest = std::max(largest, stats.at<int>(i, cv::CC_STAT_AREA));
@@ -63,7 +65,7 @@ double missing_share(const cv::Mat1b& mask, const cv::Mat1b& valid) {
 }
 
 // Lý do không thể đo, rỗng nếu đầu vào bình thường.
-std::string input_problem(const Scene& scene) {
+std::string input_problem(const Scene& scene, const Limits& limits) {
     const std::vector<int>* part = nullptr;
     for (const auto& cluster : scene.clusters) {
         if (!is_object(scene, cluster)) continue;
@@ -76,7 +78,8 @@ std::string input_problem(const Scene& scene) {
         cv::countNonZero(mask.col(0)) || cv::countNonZero(mask.col(mask.cols - 1))) {
         return "part_out_of_view";
     }
-    return missing_share(mask, scene.valid) > kMaxMissingShare ? "missing_points" : "";
+    return missing_share(mask, scene.valid) > limits.max_missing_share ? "missing_points"
+                                                                : "";
 }
 
 // Đưa tâm vật về gốc và trục dài về trục x.
@@ -230,10 +233,10 @@ const char* to_string(Verdict verdict) {
     }
 }
 
-Template make_template(const cv::Mat3f& xyz_m) {
-    const Scene scene = read_scene(xyz_m);
+Template make_template(const cv::Mat3f& xyz_m, const Limits& limits) {
+    const Scene scene = read_scene(xyz_m, limits);
     // Mẫu tham chiếu hỏng sẽ khiến sản phẩm hỏng giống nó được báo OK.
-    if (const std::string problem = input_problem(scene); !problem.empty()) {
+    if (const std::string problem = input_problem(scene, limits); !problem.empty()) {
         throw std::invalid_argument("Không dùng làm mẫu tham chiếu được: " + problem);
     }
     Points part = select(scene.points, scene.clusters.front());
@@ -275,14 +278,18 @@ Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
     if (!model.threshold_mm || !std::isfinite(*model.threshold_mm) || *model.threshold_mm <= 0) {
         throw std::invalid_argument("Thiếu ngưỡng OK/NG hợp lệ (mm, lớn hơn 0)");
     }
+    if (!(model.limits.cluster_radius_mm > 0) || !(model.limits.max_missing_share > 0) ||
+        !(model.limits.min_height_mm > 0)) {
+        throw std::invalid_argument("Giới hạn đầu vào của mô hình phải lớn hơn 0");
+    }
     const auto unmeasurable = [](std::string reason) {
         return Inspection{Verdict::UNMEASURABLE, std::move(reason), {}, {}, {}};
     };
-    const Scene scene = read_scene(xyz_m);
+    const Scene scene = read_scene(xyz_m, model.limits);
     if (double(scene.pixels.size()) < kMinValidShare * double(xyz_m.total()) || xyz_m.empty()) {
         return unmeasurable("missing_points");
     }
-    if (std::string problem = input_problem(scene); !problem.empty()) {
+    if (std::string problem = input_problem(scene, model.limits); !problem.empty()) {
         return unmeasurable(std::move(problem));
     }
     Inspection result{Verdict::OK, "", {}, {}, deviation_map(scene, model)};

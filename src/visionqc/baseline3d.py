@@ -13,13 +13,23 @@ import open3d as o3d
 from visionqc.mvtec3d import valid_mask
 
 # Các hằng số được chọn trên train/validation (kèm lỗi giả), không dùng tập test.
-MIN_HEIGHT = 2.0  # nền gợn khoảng 1 mm nên vật phải cao hơn mức này
-CLUSTER_RADIUS = 1.0
 FINE_VOXEL, COARSE_VOXEL = 0.5, 1.5
 NEAREST_TEMPLATES = 20  # số mẫu gần nhất được khớp tinh; chọn trên train
 MAX_DISTANCE = 3.0  # chặn trên để vài điểm nhiễu xa không chi phối điểm số
 SMOOTH_PIXELS = 15
 SPLAT_RADIUS = 2  # lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Giới hạn đầu vào, khác nhau theo sản phẩm và đo trên mẫu tốt của chính nó.
+
+    Vật cao tự che khuất: bóng che tách vật thành nhiều cụm và để lại mảng trống.
+    """
+
+    cluster_radius_mm: float = 1.0  # hai cụm cách nhau dưới mức này là một vật
+    max_missing_share: float = 0.05  # phần điểm mất tối đa so với vật
+    min_height_mm: float = 2.0  # thấp hơn mức này là gợn của khay
 
 
 @dataclass(frozen=True)
@@ -74,9 +84,15 @@ def plane_frame(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     points = xyz[mask].astype(np.float64) * 1000.0
     # Nền chiếm đa số điểm nên fit lặp z = ax + by + c, loại dần điểm xa, là đủ;
     # RANSAC của Open3D chạy đa luồng, không lặp lại được dù đặt seed.
-    # Đơn giản hoá: vật chiếm phần lớn khung hình thì cần quay lại RANSAC
+    # Đơn giản hoá: khay phải chiếm hơn nửa số điểm; nếu không thì cần RANSAC
     design = np.column_stack([points[:, :2], np.ones(len(points))])
     ground = np.ones(len(points), dtype=bool)
+    # Vật cao kéo lệch lần fit đầu tới cả chục mm, nên trước tiên chỉ giữ nửa số
+    # điểm gần mặt phẳng nhất, chưa dùng giới hạn tính bằng mm.
+    for _ in range(5):
+        coefficients = np.linalg.lstsq(design[ground], points[ground, 2], rcond=None)[0]
+        residual = np.abs(points[:, 2] - design @ coefficients)
+        ground = residual <= np.median(residual)
     for limit in (5.0, 2.0, 1.0, 1.0, 1.0):
         coefficients = np.linalg.lstsq(design[ground], points[ground, 2], rcond=None)[0]
         ground = np.abs(points[:, 2] - design @ coefficients) < limit
@@ -93,15 +109,15 @@ def plane_frame(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return frame, mask
 
 
-def read_scene(xyz: np.ndarray) -> Scene:
+def read_scene(xyz: np.ndarray, limits: Limits = Limits()) -> Scene:
     """Tách mặt nền và gom các điểm nhô lên thành từng cụm."""
     points, valid = plane_frame(xyz)
-    raised = np.flatnonzero(points[:, 2] > MIN_HEIGHT)
+    raised = np.flatnonzero(points[:, 2] > limits.min_height_mm)
     if not len(raised):
         return Scene(points, valid, [])
     # Gom cụm theo hình chiếu để thành đứng không tách vật làm đôi.
     footprint = points[raised] * [1.0, 1.0, 0.0]
-    labels = np.array(_cloud(footprint).cluster_dbscan(CLUSTER_RADIUS, 8), dtype=int)
+    labels = np.array(_cloud(footprint).cluster_dbscan(limits.cluster_radius_mm, 8), dtype=int)
     clusters = [raised[labels == label] for label in range(labels.max() + 1)]
     return Scene(points, valid, sorted(clusters, key=len, reverse=True))
 
@@ -128,9 +144,9 @@ def _canonical_pose(points: np.ndarray) -> np.ndarray:
     return pose
 
 
-def make_template(xyz: np.ndarray) -> Template:
+def make_template(xyz: np.ndarray, limits: Limits = Limits()) -> Template:
     """Tạo mẫu tham chiếu từ ảnh XYZ của một sản phẩm tốt."""
-    scene = read_scene(xyz)
+    scene = read_scene(xyz, limits)
     part = scene.points[_part_index(scene)]
     part = _transform(_canonical_pose(part), part)
     return Template(_downsample(part, FINE_VOXEL), _downsample(part, COARSE_VOXEL))

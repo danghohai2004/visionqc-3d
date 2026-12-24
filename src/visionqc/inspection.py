@@ -10,16 +10,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 import open3d as o3d
 
-from visionqc.baseline3d import Scene, Template, deviation_map, read_scene
+from visionqc.baseline3d import Limits, Scene, Template, deviation_map, read_scene
 from visionqc.mvtec3d import valid_mask
 
 # Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
 MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
 MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
-MAX_MISSING_SHARE = 0.05  # mẫu tốt: ≤ 0,012 rải rác, ≤ 0,026 cho một mảng liền
 
 
 class Verdict(str, Enum):
@@ -66,6 +66,12 @@ def _regions(pixels: np.ndarray) -> np.ndarray:
     return np.array(cloud.cluster_dbscan(1.5, 1), dtype=int)
 
 
+def _without_specks(mask: np.ndarray) -> np.ndarray:
+    """Bỏ các đốm hẹp hơn 3 pixel (phép mở 3×3)."""
+    core = sliding_window_view(np.pad(mask, 1, constant_values=True), (3, 3)).all((-1, -2))
+    return sliding_window_view(np.pad(core, 1), (3, 3)).any((-1, -2))
+
+
 def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     """Phần điểm bị mất so với vật, lấy giá trị lớn hơn của hai cách đo.
 
@@ -77,13 +83,15 @@ def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     from_right = np.maximum.accumulate(mask[:, ::-1], axis=1)[:, ::-1]
     span = from_left & from_right
     scattered = (span & ~valid).sum() / span.sum()
-    if valid.all():
+    # Không bỏ đốm lẻ thì một khay lấm tấm sẽ nối thành một mảng lớn.
+    lost = np.argwhere(_without_specks(~valid))
+    if not len(lost):
         return float(scattered)
-    largest = np.bincount(_regions(np.argwhere(~valid))).max()
+    largest = np.bincount(_regions(lost)).max()
     return float(max(scattered, largest / mask.sum()))
 
 
-def input_problem(scene: Scene) -> str | None:
+def input_problem(scene: Scene, limits: Limits = Limits()) -> str | None:
     """Lý do không thể đo, hoặc None nếu đầu vào bình thường."""
     objects = [cluster for cluster in scene.clusters if _is_object(scene, cluster)]
     if not objects:
@@ -93,7 +101,7 @@ def input_problem(scene: Scene) -> str | None:
     mask = scene.mask(objects[0])
     if mask[[0, -1]].any() or mask[:, [0, -1]].any():
         return "part_out_of_view"
-    if _missing_share(mask, scene.valid) > MAX_MISSING_SHARE:
+    if _missing_share(mask, scene.valid) > limits.max_missing_share:
         return "missing_points"
     return None
 
@@ -125,13 +133,16 @@ def _pixel_mm(scene: Scene) -> float:
 
 
 def inspect(
-    xyz: np.ndarray, templates: list[Template], threshold: float
+    xyz: np.ndarray,
+    templates: list[Template],
+    threshold: float,
+    limits: Limits = Limits(),
 ) -> Inspection:
     """Kiểm tra một ảnh XYZ (mét) và trả về kết luận kèm vị trí lỗi."""
     if valid_mask(xyz).mean() < MIN_VALID_SHARE:
         return _unmeasurable("missing_points")
-    scene = read_scene(xyz)
-    problem = input_problem(scene)
+    scene = read_scene(xyz, limits)
+    problem = input_problem(scene, limits)
     if problem is not None:
         return _unmeasurable(problem)
     heat = deviation_map(scene, templates)

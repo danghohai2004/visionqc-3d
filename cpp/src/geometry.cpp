@@ -12,8 +12,6 @@
 namespace visionqc {
 namespace {
 
-constexpr double kMinHeight = 2.0;  // nền gợn khoảng 1 mm nên vật phải cao hơn mức này
-constexpr double kClusterRadius = 1.0;
 constexpr std::size_t kClusterMinPoints = 8;
 constexpr int kIcpIterations = 30;
 constexpr double kIcpTolerance = 1e-6;
@@ -21,28 +19,44 @@ constexpr double kIcpTolerance = 1e-6;
 // Fit z = ax + by + c, loại dần điểm xa: nền chiếm đa số điểm nên là đủ.
 Eigen::Vector3d fit_ground(const Points& points) {
     Eigen::Vector3d plane = Eigen::Vector3d::Zero();
-    double limit_before = std::numeric_limits<double>::infinity();
-    for (const double limit : {5.0, 2.0, 1.0, 1.0, 1.0}) {
+    std::vector<double> residual(points.cols(), 0.0);
+    const auto refit = [&](const auto& is_ground) {
         Eigen::Matrix3d lhs = Eigen::Matrix3d::Zero();
         Eigen::Vector3d rhs = Eigen::Vector3d::Zero();
         for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            if (!is_ground(residual[i])) continue;
             const Eigen::Vector3d row(points(0, i), points(1, i), 1.0);
-            if (std::abs(points(2, i) - plane.dot(row)) < limit_before) {
-                lhs += row * row.transpose();
-                rhs += row * points(2, i);
-            }
+            lhs += row * row.transpose();
+            rhs += row * points(2, i);
         }
         plane = lhs.ldlt().solve(rhs);
-        limit_before = limit;
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            const Eigen::Vector3d row(points(0, i), points(1, i), 1.0);
+            residual[i] = std::abs(points(2, i) - plane.dot(row));
+        }
+    };
+    // Vật cao kéo lệch lần fit đầu tới cả chục mm, nên trước tiên chỉ giữ nửa số
+    // điểm gần mặt phẳng nhất, chưa dùng giới hạn tính bằng mm.
+    double half = 0.0;
+    for (int round = 0; round < 5; ++round) {
+        refit([&](double r) { return r <= half; });
+        std::vector<double> sorted = residual;
+        const auto middle = sorted.begin() + (sorted.size() - 1) / 2;
+        std::nth_element(sorted.begin(), middle, sorted.end());
+        half = *middle;
+    }
+    refit([&](double r) { return r <= half; });
+    for (const double limit : {5.0, 2.0, 1.0, 1.0}) {
+        refit([&](double r) { return r < limit; });
     }
     return plane;
 }
 
 // DBSCAN trên hình chiếu xuống nền, để thành đứng không tách vật làm đôi.
-std::vector<std::vector<int>> cluster_raised(const Points& points) {
+std::vector<std::vector<int>> cluster_raised(const Points& points, const Limits& limits) {
     std::vector<int> raised;
     for (Eigen::Index i = 0; i < points.cols(); ++i) {
-        if (points(2, i) > kMinHeight) raised.push_back(static_cast<int>(i));
+        if (points(2, i) > limits.min_height_mm) raised.push_back(static_cast<int>(i));
     }
     if (raised.empty()) return {};
     Points footprint = select(points, raised);
@@ -54,7 +68,7 @@ std::vector<std::vector<int>> cluster_raised(const Points& points) {
     std::vector<std::vector<int>> clusters;
     for (std::size_t seed = 0; seed < raised.size(); ++seed) {
         if (label[seed] != kUnseen) continue;
-        std::vector<int> queue = tree.within(footprint.col(seed), kClusterRadius);
+        std::vector<int> queue = tree.within(footprint.col(seed), limits.cluster_radius_mm);
         if (queue.size() < kClusterMinPoints) {
             label[seed] = kNoise;
             continue;
@@ -66,7 +80,7 @@ std::vector<std::vector<int>> cluster_raised(const Points& points) {
             if (label[i] == kNoise) label[i] = current;
             if (label[i] != kUnseen) continue;
             label[i] = current;
-            const std::vector<int> around = tree.within(footprint.col(i), kClusterRadius);
+            const std::vector<int> around = tree.within(footprint.col(i), limits.cluster_radius_mm);
             if (around.size() >= kClusterMinPoints) {
                 queue.insert(queue.end(), around.begin(), around.end());
             }
@@ -135,7 +149,7 @@ std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double ra
     return std::move(index[0]);
 }
 
-Scene read_scene(const cv::Mat3f& xyz_m) {
+Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits) {
     Scene scene;
     scene.valid = cv::Mat1b(xyz_m.size(), uchar{0});
     for (int row = 0; row < xyz_m.rows; ++row) {
@@ -163,7 +177,7 @@ Scene read_scene(const cv::Mat3f& xyz_m) {
     axes << x_axis.transpose(), normal.cross(x_axis).transpose(), normal.transpose();
     scene.points = axes * scene.points;
     scene.points.row(2).array() += plane.z() / scale;
-    scene.clusters = cluster_raised(scene.points);
+    scene.clusters = cluster_raised(scene.points, limits);
     return scene;
 }
 

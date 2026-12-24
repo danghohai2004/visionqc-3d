@@ -30,13 +30,14 @@ from evaluate_3d import (  # noqa: E402
     OUT_DIRS,
     output_dir,
     build_templates,
-    split_train,
+    choose_references,
 )
 from inspect_dataset import (  # noqa: E402
     DEFAULT_CONFIG,
     resolve_dataset_root,
 )
 from visionqc import cpp_engine  # noqa: E402
+from visionqc.baseline3d import Limits  # noqa: E402
 from visionqc.evaluate import upper_bound  # noqa: E402
 from visionqc.inspection import inspect  # noqa: E402
 from visionqc.mvtec3d import list_samples, load_xyz  # noqa: E402
@@ -59,17 +60,20 @@ def _scene(job: tuple) -> np.ndarray:
     xyz, rng = load_xyz(path), np.random.default_rng(seed)
     for name, *values in steps:
         if name == "defect":
-            xyz, _ = add_defect(xyz, *values, rng)
+            xyz, _ = add_defect(xyz, *values, rng, _state["limits"])
         elif name == "remeasure":
             xyz = remeasure(xyz, np.random.default_rng(1000 + values[0]))
         else:
-            xyz = INPUT_PROBLEMS[name](xyz, rng)
+            xyz = INPUT_PROBLEMS[name](xyz, rng, _state["limits"])
     return xyz
 
 
 def _run(jobs: list[tuple]) -> list[tuple[str, float | None]]:
     if "templates" in _state:
-        results = [inspect(_scene(j), _state["templates"], _state["threshold"]) for j in jobs]
+        results = [
+            inspect(_scene(j), _state["templates"], _state["threshold"], _state["limits"])
+            for j in jobs
+        ]
         return [(result.verdict.value, result.score_mm) for result in results]
     with TemporaryDirectory(prefix="visionqc_") as folder:
         paths = [Path(folder) / f"{i}.tiff" for i in range(len(jobs))]
@@ -97,12 +101,11 @@ def main() -> None:
         raise SystemExit(f"Chưa có {metrics_path}; hãy chạy scripts/evaluate_3d.py trước.")
     threshold = json.loads(metrics_path.read_text())["threshold_mm"]
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    references, _ = split_train(
-        list_samples(root, "train"), config["baseline3d"]["templates"]
-    )
+    limits = Limits(**config["inspection"])
     paths = [sample.xyz_path for sample in list_samples(root, "validation")]
 
-    jobs, keys = [], []
+    jobs = [(path, 0, []) for path in paths]  # chính các mẫu đó khi chưa có lỗi
+    keys: list[tuple] = [("untouched", None, None)] * len(paths)
     for shape in SHAPES:
         for diameter in DIAMETERS:
             for seed, path in enumerate(paths):
@@ -118,9 +121,12 @@ def main() -> None:
                 keys.append(("repeat", state, part))
                 jobs.append((path, part, [*defect, ("remeasure", repeat)]))
 
-    state = {"threshold": threshold}
+    state = {"threshold": threshold, "limits": limits}
     if args.engine == "python":
-        state["templates"] = build_templates(references, args.workers)
+        references, _ = choose_references(
+            list_samples(root, "train"), config["baseline3d"]["templates"], limits, args.workers
+        )
+        state["templates"] = build_templates(references, args.workers, limits)
     else:
         state["model"] = args.out_dir / MODEL_NAME
     batches = [jobs[i : i + BATCH] for i in range(0, len(jobs), BATCH)]
@@ -131,7 +137,10 @@ def main() -> None:
         grouped.setdefault(key, []).append(result)
 
     report: dict = {"threshold_mm": threshold, "detection": [], "input_problems": {}, "repeatability": {}}
-    print(f"Ngưỡng {threshold:.3f} mm\n\nTỉ lệ phát hiện theo kích thước lỗi (cận dưới 95%):")
+    untouched = Counter(verdict for verdict, _ in grouped["untouched", None, None])
+    report["untouched"] = dict(untouched)
+    print(f"Ngưỡng {threshold:.3f} mm\n\nMẫu tốt khi chưa tạo lỗi: {dict(untouched)}")
+    print("\nTỉ lệ phát hiện theo kích thước lỗi (cận dưới 95%):")
     for shape, depth in SHAPES:
         for diameter in DIAMETERS:
             verdicts = [verdict for verdict, _ in grouped["detect", shape, diameter]]

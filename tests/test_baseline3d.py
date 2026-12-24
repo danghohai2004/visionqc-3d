@@ -27,6 +27,16 @@ def test_plane_frame_measures_height_above_tilted_ground() -> None:
     assert height[SIZE // 2, SIZE // 2] == pytest.approx(8.0, abs=0.1)
 
 
+def test_tall_part_does_not_lift_the_ground() -> None:
+    def tall(height, u, v):
+        height[(np.abs(u) < 11) & (np.abs(v + 4) < 11)] = 40.0
+
+    points, _ = plane_frame(make_scene(edit=tall))
+
+    assert abs(points[:SIZE, 2]).max() < 0.1  # hàng đầu là mặt khay
+    assert points[:, 2].max() == pytest.approx(40.0, abs=0.3)
+
+
 def test_plane_frame_is_repeatable_on_noisy_ground() -> None:
     noise = np.random.default_rng(0).normal(0, 3e-4, (SIZE, SIZE))
     xyz = make_scene()

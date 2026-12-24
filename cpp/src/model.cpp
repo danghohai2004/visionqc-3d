@@ -27,8 +27,14 @@ Model read_model(const cv::FileStorage& file) {
     if (!file.isOpened() || int(file["complete"]) != 1) {
         throw std::runtime_error("không phải file mô hình hoặc file không trọn vẹn");
     }
+    if (file["cluster_radius_mm"].empty() || file["max_missing_share"].empty() ||
+        file["min_height_mm"].empty()) {
+        throw std::runtime_error("thiếu giới hạn đầu vào; hãy tạo lại mô hình");
+    }
     Model model;
     model.nearest = int(file["nearest"]);
+    model.limits = {double(file["cluster_radius_mm"]), double(file["max_missing_share"]),
+                    double(file["min_height_mm"])};
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
     for (const cv::FileNode& node : file["templates"]) {
         model.templates.push_back(
@@ -63,6 +69,9 @@ void save_model(const std::string& path, const Model& model) {
         if (!file.isOpened()) throw std::runtime_error("không mở được để ghi");
         file << "nearest" << model.nearest;
         if (model.threshold_mm) file << "threshold_mm" << *model.threshold_mm;
+        file << "cluster_radius_mm" << model.limits.cluster_radius_mm;
+        file << "max_missing_share" << model.limits.max_missing_share;
+        file << "min_height_mm" << model.limits.min_height_mm;
         file << "templates" << "[";
         for (const Template& item : model.templates) {
             file << "{" << "fine" << to_mat(item.fine.points()) << "coarse"

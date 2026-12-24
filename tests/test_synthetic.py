@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from scenes import make_scene
-from visionqc.baseline3d import plane_frame, read_scene
+from visionqc.baseline3d import Limits, plane_frame, read_scene
 from visionqc.inspection import input_problem
-from visionqc.synthetic import INPUT_PROBLEMS, add_defect, remeasure
+from visionqc.synthetic import INPUT_PROBLEMS, add_defect, empty_tray, remeasure
 
 
 def _height(xyz: np.ndarray) -> np.ndarray:
@@ -59,3 +59,14 @@ def test_each_simulated_problem_is_recognised(reason) -> None:
     xyz = INPUT_PROBLEMS[reason](make_scene(), np.random.default_rng(0))
 
     assert input_problem(read_scene(xyz)) == reason
+
+
+def test_empty_tray_removes_every_piece_of_a_split_part() -> None:
+    def wing_apart(height, u, v):
+        height[(np.abs(u + 5) < 3) & (v >= 5) & (v < 8)] = 0.0
+        height[(np.abs(u + 5) < 3) & (v >= 7) & (v < 10)] = 5.0
+
+    limits = Limits(cluster_radius_mm=3.0)
+    xyz = empty_tray(make_scene(edit=wing_apart), np.random.default_rng(0), limits)
+
+    assert read_scene(xyz).clusters == []

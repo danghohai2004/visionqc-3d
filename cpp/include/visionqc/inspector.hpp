@@ -20,6 +20,7 @@ struct Model {
     std::vector<Template> templates;
     int nearest = 20;  // số mẫu giống nhất được khớp tinh, như bản Python
     std::optional<double> threshold_mm;
+    Limits limits;
 };
 
 enum class Verdict { OK, NG, UNMEASURABLE };
@@ -39,7 +40,7 @@ struct Inspection {
     cv::Mat1d heat;               // bản đồ sai lệch (mm), rỗng nếu không đo được
 };
 
-Template make_template(const cv::Mat3f& xyz_m);
+Template make_template(const cv::Mat3f& xyz_m, const Limits& limits = {});
 
 std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double pixel_mm);
 

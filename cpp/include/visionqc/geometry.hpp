@@ -11,6 +11,14 @@
 
 namespace visionqc {
 
+// Giới hạn đầu vào khác nhau theo sản phẩm, đo trên mẫu tốt của chính nó. Vật cao
+// tự che khuất: bóng che tách vật thành nhiều cụm và để lại mảng trống.
+struct Limits {
+    double cluster_radius_mm = 1.0;   // hai cụm cách nhau dưới mức này là một vật
+    double max_missing_share = 0.05;  // phần điểm mất tối đa so với vật
+    double min_height_mm = 2.0;       // thấp hơn mức này là gợn của khay
+};
+
 using Points = Eigen::Matrix<double, 3, Eigen::Dynamic>;
 
 // Các điểm hợp lệ trong hệ mặt nền (z là chiều cao) và những cụm nhô lên.
@@ -43,7 +51,7 @@ private:
     std::shared_ptr<const Tree> tree_;
 };
 
-Scene read_scene(const cv::Mat3f& xyz_m);
+Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits = {});
 
 Points select(const Points& points, const std::vector<int>& index);
 Points transform(const Eigen::Matrix4d& pose, const Points& points);

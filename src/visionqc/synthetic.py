@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import numpy as np
 
-from visionqc.baseline3d import read_scene
+from visionqc.baseline3d import Limits, read_scene
 from visionqc.mvtec3d import valid_mask
 
 KINDS = ("dent", "bump", "cut")
 
 
-def _height_map(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _height_map(
+    xyz: np.ndarray, limits: Limits
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Mask vật, chiều cao (mm) và tọa độ mặt nền (mm) theo từng pixel."""
-    scene = read_scene(xyz)
+    scene = read_scene(xyz, limits)
     height = np.zeros(scene.valid.shape)
     height[scene.valid] = scene.points[:, 2]
     ground_xy = np.full((*scene.valid.shape, 2), np.inf)
@@ -25,7 +27,12 @@ def _height_map(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 def add_defect(
-    xyz: np.ndarray, kind: str, diameter: float, depth: float, rng: np.random.Generator
+    xyz: np.ndarray,
+    kind: str,
+    diameter: float,
+    depth: float,
+    rng: np.random.Generator,
+    limits: Limits = Limits(),
 ) -> tuple[np.ndarray, np.ndarray]:
     """Thêm một lỗi tròn vào vị trí ngẫu nhiên, trả về ảnh mới và mask lỗi.
 
@@ -33,7 +40,7 @@ def add_defect(
     """
     if kind not in KINDS:
         raise ValueError(f"kind phải là một trong {KINDS}, nhận {kind!r}")
-    part, height, ground_xy = _height_map(xyz)
+    part, height, ground_xy = _height_map(xyz, limits)
     allowed = part if kind == "cut" else part & (height > 5.0)
     center = tuple(rng.choice(np.argwhere(allowed)))
     distance = np.linalg.norm(ground_xy - ground_xy[center], axis=-1)
@@ -62,17 +69,21 @@ def remeasure(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out
 
 
-def empty_tray(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def empty_tray(
+    xyz: np.ndarray, rng: np.random.Generator, limits: Limits = Limits()
+) -> np.ndarray:
     """Bỏ sản phẩm ra khỏi khay."""
-    part, height, _ = _height_map(xyz)
+    part, height, _ = _height_map(xyz, limits)
     out = xyz.copy()
     out[part, 2] += height[part] / 1000.0
     return out
 
 
-def foreign_block(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def foreign_block(
+    xyz: np.ndarray, rng: np.random.Generator, limits: Limits = Limits()
+) -> np.ndarray:
     """Đặt một khối 5×5 mm, cao 6 mm lên khay, tách khỏi sản phẩm."""
-    part, _, ground_xy = _height_map(xyz)
+    part, _, ground_xy = _height_map(xyz, limits)
     part_xy = ground_xy[part][::20]
     rows, cols = part.shape
     while True:
@@ -88,17 +99,21 @@ def foreign_block(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out
 
 
-def lose_points(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def lose_points(
+    xyz: np.ndarray, rng: np.random.Generator, limits: Limits = Limits()
+) -> np.ndarray:
     """Cảm biến mất 40% số điểm trên sản phẩm."""
-    part, _, _ = _height_map(xyz)
+    part, _, _ = _height_map(xyz, limits)
     out = xyz.copy()
     out[part & (rng.random(part.shape) < 0.4)] = 0.0
     return out
 
 
-def out_of_view(xyz: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def out_of_view(
+    xyz: np.ndarray, rng: np.random.Generator, limits: Limits = Limits()
+) -> np.ndarray:
     """Sản phẩm nằm lệch, một phần ra ngoài khung hình."""
-    rows = np.flatnonzero(_height_map(xyz)[0].any(axis=1))
+    rows = np.flatnonzero(_height_map(xyz, limits)[0].any(axis=1))
     return xyz[int(rows.mean()) :].copy()
 
 

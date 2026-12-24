@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from scenes import SIZE, make_scene
-from visionqc.baseline3d import make_template
+from visionqc.baseline3d import Limits, make_template
 from visionqc.inspection import Verdict, find_defects, inspect
 
 THRESHOLD = 0.5
@@ -114,6 +114,44 @@ def test_lost_patch_at_part_end_is_unmeasurable_not_ng(templates) -> None:
 
     assert result.verdict is Verdict.UNMEASURABLE
     assert result.reason == "missing_points"
+
+
+def test_speckled_tray_is_not_a_lost_patch(templates) -> None:
+    # Khay tối làm cảm biến mất điểm lấm tấm; các đốm chạm nhau không phải một mảng.
+    xyz = make_scene()
+    lost = np.random.default_rng(0).random(xyz.shape[:2]) < 0.4
+    lost[60:140, 35:165] = False  # vật và viền quanh vật vẫn đủ điểm
+    xyz[lost] = 0.0
+
+    assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.OK
+
+
+def _wing_apart(height, u, v):
+    height[(np.abs(u + 5) < 3) & (v >= 5) & (v < 8)] = 0.0
+    height[(np.abs(u + 5) < 3) & (v >= 7) & (v < 10)] = 5.0  # khe 2 mm
+
+
+def test_limits_belong_to_the_product(templates) -> None:
+    split = make_scene(edit=_wing_apart)
+    holed = make_scene()
+    holed[92:108, 55:75] = 0.0
+    loose = Limits(cluster_radius_mm=3.0, max_missing_share=0.5)
+
+    assert inspect(split, templates, THRESHOLD).reason == "extra_object"
+    assert inspect(holed, templates, THRESHOLD).reason == "missing_points"
+    assert inspect(split, templates, THRESHOLD, loose).score_mm is not None
+    assert inspect(holed, templates, THRESHOLD, loose).score_mm is not None
+
+
+def _ripple_beside_part(height, u, v):
+    height[(np.abs(u) < 10) & (v > -9) & (v <= -5)] = 3.0
+
+
+def test_tray_ripple_beside_the_part_is_not_part_of_it(templates) -> None:
+    xyz = make_scene(edit=_ripple_beside_part)
+
+    assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.NG
+    assert inspect(xyz, templates, THRESHOLD, Limits(min_height_mm=3.5)).verdict is Verdict.OK
 
 
 def test_few_flying_points_do_not_block_inspection(templates) -> None:

@@ -9,7 +9,7 @@ import tifffile
 
 from scenes import make_scene
 from visionqc import cpp_engine
-from visionqc.baseline3d import NEAREST_TEMPLATES, make_template
+from visionqc.baseline3d import NEAREST_TEMPLATES, Limits, make_template
 from visionqc.inspection import inspect
 
 pytestmark = pytest.mark.skipif(
@@ -72,6 +72,24 @@ def test_default_template_count_is_the_same_as_python(parts, tmp_path) -> None:
     )
 
     assert f"nearest: {NEAREST_TEMPLATES}\n" in model.read_text(encoding="utf-8")
+
+
+def test_model_carries_the_limits_of_its_product(parts, tmp_path) -> None:
+    xyz = make_scene()
+    xyz[92:108, 55:75] = 0.0
+    xyz[70:78, 60:140, 2] -= 0.003  # khay gợn 3 mm sát vật
+    holed, references = tmp_path / "holed.tiff", [parts / "ref0.tiff", parts / "ref5.tiff"]
+    tifffile.imwrite(holed, xyz, photometric="rgb")
+    loose = Limits(cluster_radius_mm=3.0, max_missing_share=0.5, min_height_mm=3.5)
+    cpp_engine.build_model(tmp_path / "loose.yml.gz", references, 7, limits=loose)
+
+    [strict] = cpp_engine.inspect_files([holed], parts / "model.yml.gz", THRESHOLD, 1)
+    [measured] = cpp_engine.inspect_files([holed], tmp_path / "loose.yml.gz", THRESHOLD, 1)
+
+    assert strict["reason"] == "missing_points"
+    templates = [make_template(make_scene(angle)) for angle in (0, 5)]
+    expected = inspect(xyz, templates, THRESHOLD, loose).score_mm
+    assert measured["score"] == pytest.approx(expected, abs=0.01)
 
 
 def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:

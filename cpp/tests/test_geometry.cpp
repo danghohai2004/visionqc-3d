@@ -16,6 +16,15 @@ TEST(ReadScene, MeasuresHeightAboveTiltedGround) {
     EXPECT_NEAR(scene.points(2, 0), 0.0, 0.1);
 }
 
+TEST(ReadScene, TallPartDoesNotLiftTheGround) {
+    const Scene scene = read_scene(make_scene(0, [](double& height, double u, double v) {
+        if (std::abs(u) < 11 && std::abs(v + 4) < 11) height = 40.0;
+    }));
+
+    EXPECT_LT(scene.points.row(2).head(kSize).cwiseAbs().maxCoeff(), 0.1);  // mặt khay
+    EXPECT_NEAR(scene.points.row(2).maxCoeff(), 40.0, 0.3);
+}
+
 TEST(ReadScene, ListsClustersLargestFirst) {
     const Scene scene = read_scene(make_scene(0, [](double& h, double u, double v) {
         if (std::abs(u - 20) < 1 && std::abs(v - 20) < 1) h = 5.0;

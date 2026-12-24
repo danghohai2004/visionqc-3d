@@ -10,5 +10,10 @@ dataset:
 baseline3d:
   templates: 48             # số mẫu tốt của train làm tham chiếu; phần còn lại để chọn ngưỡng
 
+inspection:                 # đo trên mẫu tốt của sản phẩm này
+  cluster_radius_mm: 1.0    # hai cụm cách nhau dưới mức này là một vật
+  max_missing_share: 0.05   # mẫu tốt mất tối đa 2,6 % điểm
+  min_height_mm: 2.0        # thấp hơn mức này là gợn của khay
+
 threshold:
   good_keep: 0.95           # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt không dùng làm tham chiếu
