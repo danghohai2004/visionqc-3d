@@ -106,6 +106,16 @@ def test_lost_points_are_unmeasurable_not_ng(templates, lost_share) -> None:
     assert result.reason == "missing_points"
 
 
+def test_lost_patch_at_part_end_is_unmeasurable_not_ng(templates) -> None:
+    xyz = make_scene()
+    xyz[80:120, 130:165] = 0.0  # cảm biến mất trọn một đầu vật
+
+    result = inspect(xyz, templates, THRESHOLD)
+
+    assert result.verdict is Verdict.UNMEASURABLE
+    assert result.reason == "missing_points"
+
+
 def test_few_flying_points_do_not_block_inspection(templates) -> None:
     xyz = make_scene()
     xyz[20:23, 20:23, 2] -= 0.025  # 9 pixel bay cao 25 mm, có thật trong dữ liệu

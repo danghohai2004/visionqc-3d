@@ -19,7 +19,7 @@ from visionqc.mvtec3d import valid_mask
 MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
 MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
-MAX_MISSING_SHARE = 0.05  # mẫu tốt: ≤ 0,012
+MAX_MISSING_SHARE = 0.05  # mẫu tốt: ≤ 0,012 rải rác, ≤ 0,026 cho một mảng liền
 
 
 class Verdict(str, Enum):
@@ -57,12 +57,30 @@ def _is_object(scene: Scene, cluster: np.ndarray) -> bool:
     return np.percentile(scene.points[cluster, 2], 95) > MIN_OBJECT_HEIGHT
 
 
+def _regions(pixels: np.ndarray) -> np.ndarray:
+    """Nhãn vùng liên thông 8 hướng của từng pixel (N, 2)."""
+    # DBSCAN bán kính 1,5 pixel, mọi điểm đều là lõi, chính là phép gom này.
+    cloud = o3d.geometry.PointCloud(
+        o3d.utility.Vector3dVector(np.column_stack([pixels, np.zeros(len(pixels))]))
+    )
+    return np.array(cloud.cluster_dbscan(1.5, 1), dtype=int)
+
+
 def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
-    """Tỉ lệ pixel mất điểm nằm giữa các pixel của vật trên cùng một hàng."""
+    """Phần điểm bị mất so với vật, lấy giá trị lớn hơn của hai cách đo.
+
+    Mất rải rác: pixel trống nằm giữa các pixel của vật trên cùng một hàng.
+    Mất cả mảng: mảng trống lớn nhất trong ảnh, vì nó có thể che một đầu vật
+    hoặc một vật lạ mà cách đầu không thấy.
+    """
     from_left = np.maximum.accumulate(mask, axis=1)
     from_right = np.maximum.accumulate(mask[:, ::-1], axis=1)[:, ::-1]
     span = from_left & from_right
-    return float((span & ~valid).sum() / span.sum())
+    scattered = (span & ~valid).sum() / span.sum()
+    if valid.all():
+        return float(scattered)
+    largest = np.bincount(_regions(np.argwhere(~valid))).max()
+    return float(max(scattered, largest / mask.sum()))
 
 
 def input_problem(scene: Scene) -> str | None:
@@ -87,11 +105,7 @@ def find_defects(
     pixels = np.argwhere(heat > threshold)
     if not len(pixels):
         return []
-    # DBSCAN bán kính 1,5 pixel chính là gom thành phần liên thông 8 hướng.
-    cloud = o3d.geometry.PointCloud(
-        o3d.utility.Vector3dVector(np.column_stack([pixels, np.zeros(len(pixels))]))
-    )
-    labels = np.array(cloud.cluster_dbscan(1.5, 1), dtype=int)
+    labels = _regions(pixels)
     defects = []
     for label in range(labels.max() + 1):
         region = pixels[labels == label]

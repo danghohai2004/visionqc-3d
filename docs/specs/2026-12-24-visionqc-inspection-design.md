@@ -44,7 +44,7 @@ Lý do của `UNMEASURABLE`:
 | `no_part` | Không có cụm nào đủ lớn và đủ cao | Mặt khay gợn tới 2,9 mm → vật phải cao hơn 4 mm |
 | `extra_object` | Có từ hai vật trở lên | Điểm bay tối đa 12 pixel → vật phải có ≥ 50 pixel |
 | `part_out_of_view` | Vật chạm mép ảnh | Mẫu tốt cách mép ≥ 41 pixel |
-| `missing_points` | Mất > 5% điểm trên vật, hoặc > 50% cả ảnh | Mẫu tốt mất tối đa 1,2% |
+| `missing_points` | Mất rải rác > 5% điểm trên vật, một mảng trống liền > 5% diện tích vật, hoặc > 50% cả ảnh | Mẫu tốt: rải rác tối đa 1,2%, mảng liền tối đa 2,6% |
 
 Hệ quả cần ghi rõ: vật lạ thấp hơn 4 mm nằm trên khay sẽ **không** được phát hiện.
 
