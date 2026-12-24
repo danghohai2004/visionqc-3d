@@ -17,6 +17,7 @@ FINE_VOXEL, COARSE_VOXEL = 0.5, 1.5
 NEAREST_TEMPLATES = 20  # số mẫu gần nhất được khớp tinh; chọn trên train
 MAX_DISTANCE = 3.0  # chặn trên để vài điểm nhiễu xa không chi phối điểm số
 SMOOTH_PIXELS = 15
+CUT_PIXELS = 9  # phần thiếu nhìn thấy được ít nhiễu hơn nên dùng cửa sổ nhỏ
 SPLAT_RADIUS = 2  # lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)
 
 
@@ -210,10 +211,22 @@ def _box_mean(image: np.ndarray, size: int) -> np.ndarray:
     return np.maximum(window + total[:-size, :-size], 0.0) / size**2
 
 
+def _split_missing(distance: np.ndarray, gap: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Tách sai lệch mẫu → vật thành phần bị khuyết và phần cảm biến không thấy.
+
+    ``gap`` là chiều cao điểm mẫu trừ chiều cao đo được tại pixel của nó, NaN nếu
+    pixel trống. Đo được cao hơn điểm mẫu nghĩa là điểm mẫu bị che, không phải thiếu.
+    """
+    empty = np.isnan(gap)
+    cut = np.where(empty, 0.0, np.minimum(distance, np.maximum(gap, 0.0)))
+    return cut, np.where(empty, distance, 0.0)
+
+
 def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
     """Bản đồ sai lệch (H, W) tính bằng mm; điểm số của ảnh là giá trị lớn nhất.
 
-    Đo hai chiều: vật → mẫu bắt phần thừa/biến dạng, mẫu → vật bắt phần bị thiếu.
+    Đo hai chiều: vật → mẫu bắt phần thừa/biến dạng, mẫu → vật bắt phần bị thiếu
+    (xem ``_split_missing``).
     Mỗi vị trí lấy sai lệch nhỏ nhất trong các mẫu gần nhất, vì chỉ cần giống
     một mẫu tốt là đủ.
     """
@@ -231,24 +244,30 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
         np.column_stack([points, np.ones(len(points))]), pixels, rcond=None
     )[0]
 
-    extra, missing = [], []
+    height = np.full(valid.shape, np.nan)
+    height[valid] = points[:, 2]
+
+    extra, cuts, losses = [], [], []
     for template, initial in _nearest_templates(part, templates):
         aligned = _icp(fine, template.fine, 1.0, initial)
         moved = _transform(aligned, part)
         extra.append(_distance(moved, template.fine))
         back = _transform(np.linalg.inv(aligned), template.fine)
-        missing.append(
-            _splat(
-                np.column_stack([back, np.ones(len(back))]) @ to_pixel,
-                _distance(template.fine, moved),
-                valid.shape,
-            )
+        projected = np.column_stack([back, np.ones(len(back))]) @ to_pixel
+        row, col = np.clip(np.round(projected).astype(int), 0, np.array(valid.shape) - 1).T
+        cut, lost = _split_missing(
+            _distance(template.fine, moved), back[:, 2] - height[row, col]
         )
+        cuts.append(_splat(projected, cut, valid.shape))
+        losses.append(_splat(projected, lost, valid.shape))
     extra_map = np.zeros(valid.shape)
     extra_map[tuple(pixels[index].T)] = np.min(extra, axis=0)
-    return np.maximum(
-        _box_mean(extra_map, SMOOTH_PIXELS),
-        _box_mean(np.min(missing, axis=0), SMOOTH_PIXELS),
+    return np.maximum.reduce(
+        [
+            _box_mean(extra_map, SMOOTH_PIXELS),
+            _box_mean(np.min(cuts, axis=0), CUT_PIXELS),
+            _box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
+        ]
     )
 
 

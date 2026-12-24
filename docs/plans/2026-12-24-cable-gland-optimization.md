@@ -116,7 +116,7 @@ Lõm và lồi hiện có dời điểm đúng theo trục camera, cùng hướn
 
 - [ ] Viết test, chạy, thấy đỏ:
   - `test_hidden_point_is_not_missing_material`: `_split_missing([.5, .5, .5, .5], [0, -2, .3, nan])` trả về `cut = [0, 0, .3, 0]`, `lost = [0, 0, 0, .5]`
-  - `test_part_hidden_in_this_view_is_ok`: dựng `Template` trực tiếp, thêm vào `fine` một mảng 4×4 mm nằm dưới bề mặt vật 2 mm (ảnh quét không thể chứa hai độ cao ở một pixel); vật là khối chuẩn → điểm dưới 0,1 mm (bản cũ cho điểm cao hơn 0,5)
+  - `test_part_hidden_in_this_view_is_ok`: dựng `Template` trực tiếp, thêm vào `fine` một mảng 4×4 mm nằm dưới bề mặt vật 2 mm (ảnh quét không thể chứa hai độ cao ở một pixel); vật là khối chuẩn → bản đồ giống hệt khi không có mảng đó, lệch ≤ 0,02 mm (bản cũ cho điểm 1,96). *Sửa khi làm: plan đầu ghi "dưới 0,1 mm", nhưng vật bình thường đã có sẵn 0,162 mm nhiễu ở chiều vật → mẫu.*
 - [ ] Viết test giữ an toàn, phải xanh cả trước và sau:
   - `test_hole_without_returned_points_is_ng`: khối chuẩn, xoá điểm trong hình tròn Ø 6 mm giữa vật, `Limits(max_missing_share=0.35)` → `NG`, đỉnh cách tâm ≤ 10 pixel
   - `test_scores_are_finite_with_empty_pixels`: bản đồ không có NaN khi vật có pixel trống

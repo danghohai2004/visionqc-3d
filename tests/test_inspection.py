@@ -159,3 +159,16 @@ def test_few_flying_points_do_not_block_inspection(templates) -> None:
     xyz[20:23, 20:23, 2] -= 0.025  # 9 pixel bay cao 25 mm, có thật trong dữ liệu
 
     assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.OK
+
+
+def test_hole_without_returned_points_is_ng(templates) -> None:
+    # Lỗ thủng làm cảm biến không trả về điểm nào: thiếu điểm cũng là thiếu vật liệu.
+    xyz = make_scene()
+    row, col = np.mgrid[:200, :200]
+    xyz[np.hypot(row - 100, col - 100) < 12] = 0.0  # Ø 6 mm giữa vật
+
+    result = inspect(xyz, templates, THRESHOLD, Limits(max_missing_share=0.35))
+
+    assert result.verdict is Verdict.NG
+    peak = result.defects[0]
+    assert np.hypot(peak.row - 100, peak.col - 100) <= 10
