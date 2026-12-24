@@ -4,7 +4,7 @@ Finds shape defects on manufactured parts from a 3D scan. It compares each part 
 
 The inspector is a standalone C++17 program. Python is used offline to choose thresholds, simulate defects and evaluate the results.
 
-This is a prototype measured on a public benchmark. It has not been used in a factory.
+This is a prototype measured on a public benchmark. It has not been used in a factory; see [what is missing](#what-is-missing-before-factory-use).
 
 [Tiếng Việt](README.vi.md)
 
@@ -179,6 +179,29 @@ cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --lo
 The exit code is 0 for OK, 1 for NG, 2 for UNMEASURABLE and 3 for an error. With several files it is the highest one, so 0 always means that every part is OK. The program refuses to run without a valid threshold.
 
 For a new product, collect scans of good parts and set the limits in a new file in `configs/`.
+
+## What is missing before factory use
+
+This prototype judges scans that are already saved as files. These parts would carry over to a real station:
+
+- A bad scan is reported as UNMEASURABLE instead of being passed as good.
+- It runs on a CPU, without a graphics card, and uses under 200 MB of memory.
+- Setting up a product needs good parts only. Factories usually have few defective ones.
+- Every part can leave a line in a CSV log and a heat map, so a decision can be checked later.
+
+What still has to be done, roughly in this order:
+
+| Missing | Why it matters | First step |
+|---|---|---|
+| Real scanner and real parts | All scans come from one public dataset. A different scanner has different noise and blind spots | Scan about 50 good parts and the known defects of one product, then repeat the measurements above |
+| Repeatability on real parts | So far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
+| An agreed defect list | "Good enough" depends on what each miss costs. `cable_gland` still misses 35 of 85 defects | Agree with quality control on the smallest defect that must be caught, then test exactly that |
+| A plan for false alarms | The threshold rejects about 5% of good parts, so about 50 of every 1,000 would need a second look | Agree on who checks them, or accept more misses for fewer alarms |
+| Line connection | The program reads files. It has no scanner trigger and no signal to a reject gate | Keep it running as a service. Today every start reloads the model, which adds 0.35 s (`dowel`) or 0.75 s (`cable_gland`) |
+| Speed for the station | On the laptop used here, computing alone allows about 3 `dowel` per second, or 50 `cable_gland` per minute. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
+| Watching for drift | Tool wear or a moved scanner slowly changes the scores | Check one reference part every shift and plot its score |
+
+With these numbers, the realistic first use is a sampling station or an extra check next to a human inspector, for parts like `dowel`. It is not ready to replace an inspector.
 
 ## Limitations
 

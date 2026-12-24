@@ -241,6 +241,29 @@ Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 | Lồi 1 mm | 4% (≥ 0%) | 52% (≥ 34%) | 74% (≥ 55%) | 74% (≥ 55%) |
 | Khuyết | 78% (≥ 60%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
+### Muốn đưa vào nhà máy thì còn thiếu gì
+
+Bản này chấm các ảnh quét đã lưu thành file. Những phần dùng lại được cho trạm thật:
+
+- Ảnh quét hỏng được báo "không đo được", không bị coi là hàng tốt.
+- Chạy bằng CPU, không cần card đồ họa, dùng dưới 200 MB bộ nhớ.
+- Cài đặt sản phẩm mới chỉ cần mẫu tốt. Nhà máy thường có rất ít mẫu lỗi.
+- Mỗi sản phẩm có thể lưu một dòng log CSV và ảnh khoanh lỗi để tra lại.
+
+Những việc còn phải làm, gần đúng theo thứ tự:
+
+| Còn thiếu | Vì sao cần | Bước đầu tiên |
+|---|---|---|
+| Máy quét và sản phẩm thật | Mọi ảnh đều từ một bộ dữ liệu công khai. Máy quét khác thì nhiễu và điểm mù cũng khác | Quét khoảng 50 mẫu tốt và các lỗi đã biết của một sản phẩm, rồi đo lại như ở trên |
+| Độ lặp lại trên vật thật | Hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
+| Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót. `cable_gland` vẫn sót 35/85 lỗi | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
+| Cách xử lý loại nhầm | Ngưỡng loại khoảng 5% hàng tốt, tức cứ 1.000 cái có khoảng 50 cái phải xem lại | Chọn người xem lại, hoặc chấp nhận sót nhiều hơn để báo nhầm ít đi |
+| Kết nối dây chuyền | Chương trình đọc file, chưa có tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực. Hiện mỗi lần gọi phải nạp lại mô hình, thêm 0,35 giây (`dowel`) hoặc 0,75 giây (`cable_gland`) |
+| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 3 `dowel` mỗi giây, hoặc 50 `cable_gland` mỗi phút, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
+| Theo dõi trôi lệch | Khuôn mòn hoặc máy quét bị xê dịch làm điểm đổi dần | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
+
+Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng, cho sản phẩm như `dowel`. Chưa đủ để thay người kiểm hàng.
+
 ### Giới hạn
 
 - Dữ liệu phòng thí nghiệm, không phải dữ liệu nhà máy. Sự cố và lỗi theo cỡ là giả lập.
@@ -253,7 +276,7 @@ Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 
 ### Tốc độ
 
-Ryzen 7 5800H, mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,3 giây):
+Ryzen 7 5800H, mẫu `validation`, gồm đọc file, không gồm lúc nạp mô hình (khoảng 0,35 giây với `dowel`, 0,75 giây với `cable_gland`):
 
 | | Một nhân: trung vị (p95) | Mọi nhân: trung vị (p95) |
 |---|---|---|
