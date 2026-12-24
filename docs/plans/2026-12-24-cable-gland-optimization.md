@@ -169,3 +169,20 @@ Phép thử bỏ đi, không commit code. Chỉ làm sau khi xem kết quả Tas
 - **5/199 mẫu tốt bị báo "không đo được".** Máy nghiêng về phía an toàn, chỉ tốn công xem lại 2,5 %.
 - **Tăng tốc.** 4,9 giây trên một nhân là chậm, nhưng chưa có yêu cầu nhịp sản xuất cụ thể.
 - **Huấn luyện mạng 3D hoặc 2D.** Chỉ có mẫu tốt, và phép thử ở Task 5 sẽ cho biết có cần đi xa hơn không.
+
+## Quyết định (ghi trước khi chấm `test`)
+
+**Nhận, dùng cho cả hai sản phẩm.** Đo bằng chương trình C++ trên nhóm `train` từ vị trí 120 trở đi:
+
+| Điều kiện | Kết quả | Đạt |
+|---|---|---|
+| 1. Trung bình 8 loại lỗi giả tăng ≥ 10 điểm | `cable_gland` 37,8 % → 49,4 % (+11,6), 40 mẫu mỗi loại | có, sát mức |
+| 2. "Mất điểm" giảm ≤ 10 điểm mỗi loại | Ø 4 mm 75 % → 75 %; Ø 6 mm 88 % → 85 % | có |
+| 3. `dowel` giảm ≤ 2 điểm, sự cố vẫn 100 % | 78,6 % → 89,9 % (17 loại, 70 mẫu mỗi loại); sự cố 280/280 | có |
+| 4. Chậm hơn ≤ 10 % | tối đa 3 % (`cable_gland` 1,07 → 1,10 giây mọi nhân; một nhân 5,35 → 5,32) | có |
+
+Mức tăng ở phép thử lúc viết plan là 20 điểm; trên mẫu chưa dùng chỉ còn 11,6. Đúng như đã lo: phép thử ban đầu lạc quan.
+
+Có chỗ kém đi: trên `dowel`, chỏm cầu lõm Ø 4 mm 84 % → 81 % và lồi 81 % → 77 %.
+
+Ngưỡng mới: `dowel` 0,262 mm (cũ 0,339), `cable_gland` 0,362 mm (cũ 0,537).
