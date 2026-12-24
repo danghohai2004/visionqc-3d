@@ -1,0 +1,158 @@
+# VisionQC 3D — Thiết kế bộ kiểm tra sản phẩm
+
+Ngày: 2026-12-24 · Trạng thái: chờ duyệt bản viết
+
+## 1. Mục tiêu
+
+Xây một bộ kiểm tra ngoại quan 3D gần với cách nhà máy dùng thật: đưa vào point
+cloud của một sản phẩm, trả về kết luận kèm vị trí và kích thước lỗi, và nói rõ
+giới hạn của phép đo.
+
+Mọi thành phần phải có lý do từ chính bài toán kiểm tra: một nhu cầu QC có thật,
+hoặc một giới hạn đã đo được. Không thêm công nghệ chỉ để khớp mô tả tuyển dụng.
+
+**Người dùng**
+
+- *Người vận hành* cần biết: đạt, lỗi, hay phải đo lại; nếu lỗi thì ở đâu.
+- *Kỹ sư chất lượng* cần biết: bắt được lỗi từ cỡ nào, bỏ sót và loại nhầm bao
+  nhiêu, đổi sang sản phẩm mới cần gì.
+
+## 2. Phạm vi
+
+| Làm | Không làm |
+|---|---|
+| Kết luận OK / NG / không đo được, kèm lý do | ROS 2: không có robot trong bài toán |
+| Vị trí, kích thước lỗi (mm), log CSV | Giao diện, SQLite: CSV là đủ |
+| Đo khả năng phát hiện theo cỡ lỗi, độ lặp lại | Deep learning 2D, ONNX: chưa có số đo nào đòi hỏi |
+| Bộ kiểm tra bằng C++ | FPFH: chỉ xét lại nếu ICP không đủ ở sản phẩm thứ hai |
+| Thử một sản phẩm thứ hai (`cable_gland`) | Chỉ số PRO: thay bằng "điểm nóng nhất có trúng lỗi không" và đường cong theo cỡ lỗi |
+
+## 3. Kết luận của một lần kiểm tra
+
+Nguyên tắc: **chỉ báo OK khi phép đo đáng tin.**
+
+| Kết luận | Khi nào | Người vận hành làm gì |
+|---|---|---|
+| `OK` | Đo được, mọi sai lệch ≤ ngưỡng | Cho qua |
+| `NG` | Đo được, có vùng sai lệch > ngưỡng | Loại hoặc xem lại vùng được đánh dấu |
+| `UNMEASURABLE` | Đầu vào bất thường | Xử lý theo lý do rồi đo lại |
+
+Lý do của `UNMEASURABLE`:
+
+| Lý do | Điều kiện | Căn cứ (322 mẫu tốt của train + validation) |
+|---|---|---|
+| `no_part` | Không có cụm nào đủ lớn và đủ cao | Mặt khay gợn tới 2,9 mm → vật phải cao hơn 4 mm |
+| `extra_object` | Có từ hai vật trở lên | Điểm bay tối đa 12 pixel → vật phải có ≥ 50 pixel |
+| `part_out_of_view` | Vật chạm mép ảnh | Mẫu tốt cách mép ≥ 41 pixel |
+| `missing_points` | Mất > 5% điểm trên vật, hoặc > 50% cả ảnh | Mẫu tốt mất tối đa 1,2% |
+
+Hệ quả cần ghi rõ: vật lạ thấp hơn 4 mm nằm trên khay sẽ **không** được phát hiện.
+
+## 4. Cách đo
+
+1. Fit mặt nền, đưa điểm về hệ có z là chiều cao.
+2. Gom các điểm cao hơn 2 mm thành cụm; kiểm tra đầu vào theo mục 3.
+3. Khớp ICP với các mẫu tốt, giữ 7 mẫu giống nhất.
+4. Đo khoảng cách hai chiều vật ↔ mẫu, lấy sai lệch nhỏ nhất trong 7 mẫu, làm mượt.
+5. Mỗi vùng vượt ngưỡng là một lỗi: vị trí, sai lệch lớn nhất, đường kính tương đương.
+
+**Mẫu tham chiếu:** 48 mẫu, lấy đều từ `train`. Đo trên 60 mẫu tốt giữ riêng, mức
+99% của điểm mẫu tốt là 1,06 mm với 3 mẫu, 0,82 với 12, 0,70 với 24 và 0,63 với 48.
+
+**Ngưỡng:** lấy từ 274 mẫu tốt không dùng làm tham chiếu (240 `train` + 34
+`validation`), thay vì chỉ 34 mẫu như trước. Mặc định giữ lại 95% mẫu tốt. Báo cáo
+luôn kèm bảng đánh đổi ở các mức 90–100% vì chi phí bỏ sót và loại nhầm khác nhau
+giữa các nhà máy.
+
+## 5. Kiến trúc
+
+```
+C++ (chạy trên dây chuyền)            Python (làm ngoài dây chuyền)
+  đọc XYZ → kiểm tra đầu vào            tạo lỗi và sự cố giả
+  → khớp mẫu → kết luận                 chọn ngưỡng, AUROC, FN/FP
+  → CSV, ảnh sai lệch                   đo khả năng, làm báo cáo
+        ▲                                      │
+        └────── gọi chương trình C++ ──────────┘   (từ giai đoạn 2)
+```
+
+Dùng C++ vì khi triển khai, bộ kiểm tra thường nằm trên máy tính công nghiệp cạnh
+SDK camera và PLC, và cài một chương trình dễ hơn một môi trường Python 1,3 GB.
+Tốc độ là lợi ích có thể có, chưa phải lời hứa.
+
+Thuật toán được chốt bằng Python trước rồi mới chuyển sang C++. Sau khi hai bản
+khớp nhau, C++ là bản chính: script đánh giá gọi chương trình C++, để số liệu công
+bố đo đúng thứ sẽ triển khai.
+
+## 6. Ba giai đoạn
+
+### Giai đoạn 1 — Chốt thuật toán bằng Python
+
+Kết luận ba trạng thái, kích thước lỗi, ngưỡng từ nhiều mẫu hơn, bộ tạo lỗi giả,
+script đo khả năng. Plan: `docs/plans/2026-12-24-phase-1-inspection-core.md`.
+
+**Xong khi:**
+
+- Bốn loại sự cố giả đều cho `UNMEASURABLE`, không trường hợp nào ra `OK`.
+- Không mẫu tốt nào bị `UNMEASURABLE`.
+- Có bảng tỉ lệ phát hiện theo cỡ lỗi kèm cận tin cậy, và độ lặp lại tính bằng mm.
+- Có số liệu trên `test`, chạy một lần sau khi đã chốt tham số.
+
+### Giai đoạn 2 — Bộ kiểm tra C++
+
+- Thư viện `visionqc_core` và chương trình `visionqc`:
+  - `visionqc build-model --out <model> <xyz...>` tạo mô hình từ các mẫu tốt.
+  - `visionqc inspect --model <model> [--log <csv>] [--heatmap-dir <dir>] <xyz...>`.
+  - Mã thoát khi kiểm tra một file: 0 OK, 1 NG, 2 không đo được, 3 lỗi chương trình.
+- OpenCV đọc TIFF (lưu ý: trả về thứ tự Z, Y, X), PCL cho kd-tree, Eigen cho phép
+  biến đổi, GTest cho test. Vòng lặp ICP tự viết để cùng quy tắc với bản Python.
+- Script đánh giá Python chuyển sang gọi `visionqc`.
+
+**Xong khi:**
+
+- So với Python trên `validation` + `test`: cùng kết luận ở mọi mẫu có điểm cách
+  ngưỡng hơn 0,05 mm (độ lặp lại đo được khoảng 0,03 mm); image AUROC lệch ≤ 0,005.
+- Có số đo thời gian mỗi sản phẩm (trung vị và p95, gồm cả đọc file) của cả hai bản,
+  trên cùng máy, ở hai chế độ một nhân và mọi nhân. Công bố đúng số đo được.
+
+### Giai đoạn 3 — Sản phẩm thứ hai và công bố
+
+- Loader báo lỗi khi thiếu hoặc thừa file, đọc nhãn từ `class_ids.json`.
+- Chạy `cable_gland` với nguyên tham số; ghi lại phần nào phải chỉnh và vì sao.
+- README tiếng Anh có mục Limitations, ảnh minh hoạ, CI build và chạy test.
+
+**Xong khi:** người lạ clone về, làm theo README và ra cùng số liệu.
+
+Nếu thiếu thời gian, cắt sản phẩm thứ hai trước. Không cắt xử lý đầu vào bất thường.
+
+Plan chi tiết của giai đoạn 2 và 3 được viết khi giai đoạn trước xong, vì kết quả đo
+có thể làm thay đổi thuật toán cần chuyển sang C++.
+
+## 7. Kiểm thử
+
+- Test đơn vị dùng cảnh tổng hợp nhỏ, không cần dataset, chạy trong vài giây.
+- Mỗi sự cố ở mục 3 có một test riêng; mỗi lỗi sửa về sau kèm test tái hiện.
+- Số liệu trên dữ liệu thật do script tạo ra và lưu trong `results/`.
+- Không chọn tham số bằng tập `test`.
+
+## 8. Giải thích và ôn tập
+
+Cuối mỗi giai đoạn có một tài liệu tiếng Việt trong `docs/giai-thich/`: vì sao chọn
+cách này, đã thử gì, câu hỏi thường gặp và cách trả lời.
+
+## 9. Giới hạn đã biết
+
+- Dữ liệu là bộ phòng thí nghiệm MVTec 3D-AD, không phải dữ liệu nhà máy. Sự cố và
+  lỗi theo cỡ là giả lập. Giấy phép CC BY-NC-SA 4.0: phi thương mại, không phân phối
+  lại dataset.
+- Tập `test` chỉ có 26 mẫu tốt: 0/26 loại nhầm vẫn phù hợp với tỉ lệ thật tới 10,9%.
+- Tập `test` đã được dùng để đánh giá bản baseline trước, nên không còn hoàn toàn
+  "chưa từng thấy"; tham số mới vẫn chỉ chọn trên `train` và `validation`.
+- Phương pháp so hình dạng cần vật tương đối cứng.
+
+## 10. Rủi ro
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| Hai bản Python và C++ lệch nhau | Tiêu chí khớp ở giai đoạn 2, sau đó chỉ công bố số đo từ C++ |
+| Vết lõm nông khó phát hiện | Đo và công bố; chỉ đổi thuật toán khi có yêu cầu cỡ lỗi cụ thể |
+| ICP kém trên sản phẩm thứ hai | Ghi nhận là kết quả, xét FPFH lúc đó |
