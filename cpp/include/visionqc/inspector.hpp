@@ -18,7 +18,7 @@ struct Template {
 
 struct Model {
     std::vector<Template> templates;
-    int nearest = 7;  // số mẫu giống nhất được khớp tinh
+    int nearest = 20;  // số mẫu giống nhất được khớp tinh, như bản Python
     std::optional<double> threshold_mm;
 };
 

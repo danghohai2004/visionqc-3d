@@ -11,7 +11,7 @@ Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ th�
 - [x] Script kiểm tra toàn bộ dataset và xuất point cloud mẫu.
 - [x] Kiểm tra một sản phẩm: OK / NG / không đo được, kèm vị trí và kích thước lỗi.
 - [x] Đánh giá: AUROC, FN/FP, bảng đánh đổi ngưỡng, cỡ lỗi phát hiện được, độ lặp lại.
-- [x] Bộ kiểm tra bằng C++, cho cùng kết quả với bản Python trên cả 404 mẫu đối chiếu.
+- [x] Bộ kiểm tra bằng C++, cho cùng kết luận với bản Python trên cả 404 mẫu đối chiếu.
 - [ ] Sản phẩm thứ hai (`cable_gland`), README tiếng Anh, CI.
 
 ## Cấu trúc
@@ -113,7 +113,7 @@ Kết quả lần chạy đầu: 452 mẫu hợp lệ; invalid pixel 0,86%–1,5
 Cách đo:
 
 1. Fit mặt nền, gom các điểm cao hơn 2 mm thành cụm, kiểm tra đầu vào.
-2. Khớp ICP với 48 mẫu tốt của `train`, giữ 7 mẫu giống nhất.
+2. Khớp ICP với 48 mẫu tốt của `train`, giữ 20 mẫu giống nhất (chọn trên `train`, xem bên dưới).
 3. Đo khoảng cách hai chiều vật ↔ mẫu; mỗi vùng vượt ngưỡng là một lỗi.
 4. Ngưỡng giữ lại 95% trong 274 mẫu tốt không dùng làm tham chiếu (`threshold.good_keep`).
 
@@ -132,27 +132,42 @@ cpp/build/visionqc inspect --model results/inspector_cpp/model.yml.gz --log resu
 
 ### Kết quả trên `test` của `dowel`
 
-Mọi số liệu dưới đây đo từ chính chương trình C++. Bản Python cho cùng điểm số tới 4 chữ số thập phân trên 404 mẫu (`compare_engines.py`).
+Mọi số liệu dưới đây đo từ chính chương trình C++. Bản Python cho cùng kết luận trên 404 mẫu, điểm lệch tối đa 0,0001 mm (`compare_engines.py`).
 
 | Image AUROC | Bỏ sót | Loại nhầm | Điểm nóng nhất trúng vùng lỗi |
 |---|---|---|---|
-| 0,993 | 3/104 (tỉ lệ thật ≤ 7,3%) | 3/26 (tỉ lệ thật ≤ 27,2%) | 97% |
+| 1,000 | 0/104 (tỉ lệ thật ≤ 2,8%) | 0/26 (tỉ lệ thật ≤ 10,9%) | 97% |
 
-Khi đọc số liệu:
+Đọc số liệu này cần dè dặt:
 
-- Ngưỡng được đặt để chấp nhận khoảng 5% loại nhầm; `test` ra 3/26. Với ít mẫu như vậy, con số này dao động mạnh.
-- Bản baseline trước (24 mẫu tham chiếu, ngưỡng từ 34 mẫu) ra bỏ sót 2, loại nhầm 0. Điểm của cùng một mẫu tốt lệch khoảng 0,08 mm giữa hai bộ tham chiếu, nên kết quả tốt hơn đó một phần là may mắn. Không tham số nào được chỉnh theo `test`.
-- Ba lỗi bị sót: `combined/023`, `contamination/021`, `cut/021`.
+- **`test` đã được dùng nhiều lần.** Bản trước so kỹ với 7 mẫu ra bỏ sót 3, loại nhầm 3. Số 20 được chọn chỉ bằng `train`, nhưng quyết định chọn lại được đưa ra sau khi đã xem kết quả `test` của bản trước, nên `test` không còn hoàn toàn khách quan. Con số đáng tin hơn sẽ đến từ một sản phẩm khác, chưa ai xem.
+- **Khoảng cách tới ngưỡng rất hẹp.** Ngưỡng là 0,339 mm; lỗi nhẹ nhất đạt 0,349 mm (`bent/018`), mẫu tốt cao nhất 0,330 mm (`good/012`). Đo lại có thể lệch 0,01–0,02 mm, nên hai mẫu này có thể đổi kết luận.
+- **Loại nhầm thật vẫn khoảng 5%**, vì ngưỡng được đặt như vậy: trên các mẫu tốt dùng để chọn ngưỡng là 13/274. Với tỉ lệ đó, xác suất gặp 0/26 là 26%.
 
 Đổi ngưỡng thì đánh đổi giữa bỏ sót và loại nhầm:
 
 | Giữ lại mẫu tốt | Ngưỡng (mm) | Bỏ sót | Loại nhầm |
 |---|---|---|---|
-| 90% | 0,462 | 2/104 | 4/26 |
-| 95% | 0,511 | 3/104 | 3/26 |
-| 98% | 0,586 | 8/104 | 0/26 |
-| 99% | 0,613 | 10/104 | 0/26 |
-| 100% | 0,649 | 11/104 | 0/26 |
+| 90% | 0,299 | 0/104 | 1/26 |
+| 95% | 0,339 | 0/104 | 0/26 |
+| 98% | 0,398 | 4/104 | 0/26 |
+| 99% | 0,438 | 8/104 | 0/26 |
+| 100% | 0,548 | 17/104 | 0/26 |
+
+### Chọn số mẫu so kỹ
+
+Đo trên phần `train` không làm tham chiếu: 80 mẫu tốt, và 40 mẫu khác cho mỗi loại lỗi giả (lõm 1 mm Ø 3 và Ø 4 mm, khuyết Ø 2,5 mm). Mỗi dòng dùng ngưỡng 95% của chính nó.
+
+| Số mẫu | Ngưỡng (mm) | Bắt được | Điểm đổi nhiều nhất khi xoay sản phẩm 180° |
+|---|---|---|---|
+| 7 (bản trước) | 0,503 | 79/120 | 0,168 mm |
+| 12 | 0,377 | 110/120 | 0,306 mm |
+| 16 | 0,341 | 109/120 | 0,072 mm |
+| **20** | 0,307 | 111/120 | 0,060 mm |
+| 30 | 0,297 | 109/120 | 0,068 mm |
+| 48 | 0,274 | 104/120 | 0,030 mm |
+
+Nếu chỉ xét số lỗi bắt được thì từ 12 đến 30 gần như nhau. Chọn 20 vì điểm ổn định hơn mức 12, và nhanh hơn các mức trên.
 
 ### Lỗi nhỏ đến đâu thì bắt được
 
@@ -160,21 +175,21 @@ Lỗi giả có kích thước biết trước, đặt ngẫu nhiên lên 34 m�
 
 | Loại lỗi giả | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Lõm 1 mm | 9% (≥ 2%) | 41% (≥ 27%) | 82% (≥ 68%) | 91% (≥ 79%) |
-| Lồi 1 mm | 9% (≥ 2%) | 47% (≥ 32%) | 88% (≥ 75%) | 94% (≥ 83%) |
-| Khuyết | 21% (≥ 10%) | 97% (≥ 87%) | 100% (≥ 92%) | 100% (≥ 92%) |
+| Lõm 1 mm | 24% (≥ 12%) | 82% (≥ 68%) | 91% (≥ 79%) | 100% (≥ 92%) |
+| Lồi 1 mm | 29% (≥ 17%) | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Khuyết | 41% (≥ 27%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
 
-Khoảng 5% mẫu tốt vốn đã vượt ngưỡng, nên 9% ở cỡ 2 mm gần như không phải do thấy lỗi.
+Khoảng 5% mẫu tốt vốn đã vượt ngưỡng, nên một phần nhỏ của tỉ lệ ở cỡ 2 mm không phải do thấy lỗi. So với bản dùng 7 mẫu, lõm và lồi Ø 3 mm tăng từ 41–47% lên 82–88%; khuyết Ø 3 và 4 mm giảm nhẹ, mỗi cỡ một mẫu.
 
 ### Đầu vào bất thường và đo lại (giả lập)
 
 - Khay trống, vật lạ bên cạnh, mất 40% điểm, lệch khung: 136/136 lần ra `UNMEASURABLE`, không lần nào ra `OK`. Không mẫu tốt nào trong 300 mẫu đo bị báo `UNMEASURABLE`.
-- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,025 mm (mẫu tốt) và 0,030 mm (khuyết 4 mm); 0/20 trường hợp đổi kết luận.
+- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,007 mm (mẫu tốt) và 0,019 mm (khuyết 4 mm); 0/20 trường hợp đổi kết luận.
 
 ### Giới hạn
 
 - Dữ liệu phòng thí nghiệm, không phải dữ liệu nhà máy. Sự cố và lỗi theo cỡ là giả lập.
-- Vết lõm hoặc lồi nông (1 mm) vẫn có thể bị sót dù rộng 6 mm.
+- Vết lõm hoặc lồi nông (1 mm) rộng từ 4 mm trở xuống vẫn có thể bị sót.
 - Vật lạ thấp hơn 4 mm trên khay không được phát hiện, vì bản thân mặt khay gợn tới 2,9 mm.
 - Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
 - Mới thử trên một loại sản phẩm.
@@ -185,8 +200,8 @@ Ryzen 7 5800H, 34 mẫu `validation`, gồm đọc file, không gồm lúc nạp
 
 | | Một nhân: trung vị (p95) | Mọi nhân: trung vị (p95) |
 |---|---|---|
-| C++ | 0,44 s (0,52) | 0,15 s (0,17) |
-| Python + Open3D | 0,75 s (0,86) | 0,50 s (0,54) |
+| C++ | 0,87 s (1,08) | 0,21 s (0,24) |
+| Python + Open3D | 1,43 s (1,72) | 0,73 s (0,79) |
 
 "Một nhân" là ghim tiến trình bằng `taskset`; chỉ đặt `OMP_NUM_THREADS=1` thì Open3D vẫn dùng thêm luồng.
 

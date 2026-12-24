@@ -7,7 +7,7 @@ Số liệu chính thức nằm trong README. Tài liệu này giải thích lý
 Giai đoạn 1 chứng minh cách đo hoạt động, bằng Python. Giai đoạn 2 biến nó thành một
 chương trình chạy độc lập, viết bằng C++: đưa file 3D vào, nhận về OK, NG hoặc "không
 đo được" kèm vị trí lỗi. Máy kiểm hàng không cần cài Python hay Open3D. Tôi đối chiếu
-hai bản trên 404 sản phẩm: điểm số giống nhau tới 4 chữ số thập phân.
+hai bản trên 404 sản phẩm: cùng kết luận, điểm lệch tối đa 0,0001 mm.
 
 ## Mỗi bên làm gì
 
@@ -20,8 +20,8 @@ hai bản trên 404 sản phẩm: điểm số giống nhau tới 4 chữ số t
 
 **Vì sao viết lại bằng C++, có phải vì Python chậm?**
 Lý do chính là triển khai: một file chạy cùng vài thư viện hệ thống dễ đặt lên máy
-trong xưởng hơn cả môi trường Python. Về tốc độ, trên một nhân nó nhanh hơn 1,7 lần
-(0,44 so với 0,75 giây), trên mọi nhân nhanh hơn 3,4 lần (0,15 so với 0,50 giây). Trên
+trong xưởng hơn cả môi trường Python. Về tốc độ, trên một nhân nó nhanh hơn 1,6 lần
+(0,87 so với 1,43 giây), trên mọi nhân nhanh hơn 3,5 lần (0,21 so với 0,73 giây). Trên
 một nhân không chênh nhiều vì phần nặng của bản Python vốn là C++ bên trong Open3D.
 
 **Làm sao biết bản C++ đúng?**
@@ -35,11 +35,14 @@ Python tự chọn chiều cho trục, và tôi đã đoán sai quy tắc đó t
 cả 452 mẫu thì tìm ra quy tắc đúng; tôi viết test tái hiện rồi mới sửa.
 
 **Chỉ lật trục mà điểm đổi tới 0,43 mm, vậy phép đo có đáng tin không?**
-Đó là một điểm yếu có thật. Trục lật làm lưới giảm điểm dịch đi, nên máy chọn 7 mẫu
-tham chiếu khác. Với `cut/018`, điểm đổi từ 0,85 xuống 0,46 mm, tức là từ bắt được
-thành bỏ sót. Phần lớn mẫu gần như không đổi (trung vị 0,003 mm), nhưng việc chỉ so kỹ với 7
-mẫu khiến kết quả phụ thuộc vào 7 mẫu nào được chọn. So với nhiều mẫu hơn có khả năng
-giảm điều này; tôi chưa đo.
+Đó là một điểm yếu có thật của bản dùng 7 mẫu. Trục lật làm lưới giảm điểm dịch đi, nên
+máy chọn 7 mẫu tham chiếu khác. Với `cut/018`, điểm đổi từ 0,85 xuống 0,46 mm, tức là
+từ bắt được thành bỏ sót.
+
+Tôi đo lại bằng cách xoay 80 sản phẩm tốt đúng 180°. Với 7 mẫu, điểm đổi tối đa 0,17 mm;
+với 20 mẫu còn 0,06 mm, nên tôi chuyển sang 20. Ngưỡng cũng thấp đi theo, nên những sản
+phẩm nằm sát ngưỡng vẫn có thể đổi kết luận: 4 trên 80 sản phẩm, không ít hơn bản cũ (3
+trên 80). Nói cách khác, máy bắt lỗi nhỏ tốt hơn, còn vùng "sát ngưỡng" thì vẫn còn đó.
 
 **Vì sao ban đầu C++ lại chậm hơn Python?**
 Bản đầu tìm điểm gần nhất qua thư viện PCL, hỏi từng điểm một. Mỗi lần hỏi có chi phí

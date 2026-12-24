@@ -16,7 +16,7 @@ from visionqc.mvtec3d import valid_mask
 MIN_HEIGHT = 2.0  # nền gợn khoảng 1 mm nên vật phải cao hơn mức này
 CLUSTER_RADIUS = 1.0
 FINE_VOXEL, COARSE_VOXEL = 0.5, 1.5
-NEAREST_TEMPLATES = 7  # số mẫu gần nhất được khớp tinh
+NEAREST_TEMPLATES = 20  # số mẫu gần nhất được khớp tinh; chọn trên train
 MAX_DISTANCE = 3.0  # chặn trên để vài điểm nhiễu xa không chi phối điểm số
 SMOOTH_PIXELS = 15
 SPLAT_RADIUS = 2  # lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)

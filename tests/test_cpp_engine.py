@@ -9,7 +9,7 @@ import tifffile
 
 from scenes import make_scene
 from visionqc import cpp_engine
-from visionqc.baseline3d import make_template
+from visionqc.baseline3d import NEAREST_TEMPLATES, make_template
 from visionqc.inspection import inspect
 
 pytestmark = pytest.mark.skipif(
@@ -63,6 +63,15 @@ def test_exit_code_tells_the_worst_verdict(parts) -> None:
 @pytest.mark.parametrize("threshold", ["", "0", "-1", "nan", "inf", "0,5", "0.5mm"])
 def test_refuses_to_judge_without_a_valid_threshold(parts, threshold) -> None:
     assert _exit_code(parts, "good", threshold=threshold) == 3
+
+
+def test_default_template_count_is_the_same_as_python(parts, tmp_path) -> None:
+    model = tmp_path / "model.yml"
+    subprocess.run(
+        [cpp_engine.BINARY, "build-model", "--out", model, parts / "ref0.tiff"], check=True
+    )
+
+    assert f"nearest: {NEAREST_TEMPLATES}\n" in model.read_text(encoding="utf-8")
 
 
 def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:
