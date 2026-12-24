@@ -1,0 +1,85 @@
+#include "visionqc/model.hpp"
+
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
+#include <stdexcept>
+
+namespace visionqc {
+namespace {
+
+// Eigen 3×N theo cột trùng bố cục bộ nhớ với cv::Mat N×3 theo hàng.
+cv::Mat to_mat(const Points& points) {
+    return cv::Mat(int(points.cols()), 3, CV_64F, const_cast<double*>(points.data())).clone();
+}
+
+Points to_points(const cv::FileNode& node) {
+    cv::Mat mat;
+    node >> mat;
+    if (mat.empty() || mat.type() != CV_64FC1 || mat.cols != 3 || !cv::checkRange(mat)) {
+        throw std::runtime_error("đám mây điểm không hợp lệ");
+    }
+    return Eigen::Map<const Points>(mat.ptr<double>(), 3, mat.rows);
+}
+
+Model read_model(const cv::FileStorage& file) {
+    // Khóa cuối cùng: thiếu nó nghĩa là file bị cắt cụt.
+    if (!file.isOpened() || int(file["complete"]) != 1) {
+        throw std::runtime_error("không phải file mô hình hoặc file không trọn vẹn");
+    }
+    Model model;
+    model.nearest = int(file["nearest"]);
+    if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
+    for (const cv::FileNode& node : file["templates"]) {
+        model.templates.push_back(
+            {Surface(to_points(node["fine"])), Surface(to_points(node["coarse"]))});
+    }
+    if (model.templates.empty()) throw std::runtime_error("không có mẫu tham chiếu");
+    return model;
+}
+
+}  // namespace
+
+cv::Mat3f load_xyz(const std::string& path) {
+    cv::Mat image;
+    try {
+        image = cv::imread(path, cv::IMREAD_UNCHANGED);
+    } catch (const cv::Exception& error) {
+        throw std::runtime_error("Không đọc được ảnh " + path + ": " + error.what());
+    }
+    if (image.empty()) throw std::runtime_error("Không đọc được ảnh " + path);
+    if (image.type() != CV_32FC3) {
+        throw std::runtime_error("Ảnh XYZ phải là float32 ba kênh: " + path);
+    }
+    cv::Mat3f xyz;
+    cv::cvtColor(image, xyz, cv::COLOR_BGR2RGB);  // imread trả về Z, Y, X
+    return xyz;
+}
+
+void save_model(const std::string& path, const Model& model) {
+    try {
+        cv::FileStorage file(path, cv::FileStorage::WRITE);
+        if (!file.isOpened()) throw std::runtime_error("không mở được để ghi");
+        file << "nearest" << model.nearest;
+        if (model.threshold_mm) file << "threshold_mm" << *model.threshold_mm;
+        file << "templates" << "[";
+        for (const Template& item : model.templates) {
+            file << "{" << "fine" << to_mat(item.fine.points) << "coarse"
+                 << to_mat(item.coarse.points) << "}";
+        }
+        file << "]" << "complete" << 1;
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Không ghi được mô hình " + path + ": " + error.what());
+    }
+    load_model(path);  // đọc lại: đĩa đầy không làm FileStorage báo lỗi
+}
+
+Model load_model(const std::string& path) {
+    try {
+        return read_model(cv::FileStorage(path, cv::FileStorage::READ));
+    } catch (const std::exception& error) {
+        throw std::runtime_error("Không đọc được mô hình " + path + ": " + error.what());
+    }
+}
+
+}  // namespace visionqc

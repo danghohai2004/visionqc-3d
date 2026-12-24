@@ -1,0 +1,84 @@
+#include "scenes.hpp"
+#include "visionqc/model.hpp"
+
+#include <gtest/gtest.h>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
+#include <filesystem>
+#include <fstream>
+
+using namespace visionqc;
+namespace fs = std::filesystem;
+
+namespace {
+
+class ModelFile : public testing::Test {
+protected:
+    void SetUp() override {
+        dir_ = fs::temp_directory_path() /
+               (std::string("visionqc_") +
+                testing::UnitTest::GetInstance()->current_test_info()->name());
+        fs::remove_all(dir_);
+        fs::create_directories(dir_);
+    }
+    void TearDown() override { fs::remove_all(dir_); }
+    std::string path(const std::string& name) const { return (dir_ / name).string(); }
+
+private:
+    fs::path dir_;
+};
+
+}  // namespace
+
+TEST_F(ModelFile, RoundTripKeepsEverything) {
+    Model model{{make_template(make_scene(0)), make_template(make_scene(5))}, 9, 0.625};
+    save_model(path("m.yml.gz"), model);
+    const Model loaded = load_model(path("m.yml.gz"));
+    EXPECT_EQ(loaded.nearest, 9);
+    EXPECT_EQ(loaded.threshold_mm, 0.625);
+    ASSERT_EQ(loaded.templates.size(), 2u);
+    for (int i : {0, 1}) {
+        EXPECT_EQ(loaded.templates[i].fine.points, model.templates[i].fine.points);
+        EXPECT_EQ(loaded.templates[i].coarse.points, model.templates[i].coarse.points);
+    }
+    model.threshold_mm.reset();
+    save_model(path("n.yml.gz"), model);
+    EXPECT_FALSE(load_model(path("n.yml.gz")).threshold_mm.has_value());
+}
+
+TEST_F(ModelFile, RejectsMissingOrBrokenModel) {
+    EXPECT_THROW(load_model(path("none.yml.gz")), std::runtime_error);
+    std::ofstream(path("text.yml.gz")) << "không phải mô hình";
+    EXPECT_THROW(load_model(path("text.yml.gz")), std::runtime_error);
+    std::ofstream(path("other.yml")) << "%YAML:1.0\n---\nname: khác\n";
+    EXPECT_THROW(load_model(path("other.yml")), std::runtime_error);
+
+    save_model(path("m.yml.gz"), {{make_template(make_scene())}, 7, 0.5});
+    fs::resize_file(path("m.yml.gz"), fs::file_size(path("m.yml.gz")) / 2);
+    EXPECT_THROW(load_model(path("m.yml.gz")), std::runtime_error);
+}
+
+TEST_F(ModelFile, ReportsUnwritableModel) {
+    EXPECT_THROW(save_model(path("no/such/dir/m.yml.gz"), {{make_template(make_scene())}, 7, 0.5}),
+                 std::runtime_error);
+}
+
+TEST_F(ModelFile, LoadsXyzInChannelOrder) {
+    const cv::Mat3f xyz = make_scene();
+    cv::Mat3f stored;
+    cv::cvtColor(xyz, stored, cv::COLOR_RGB2BGR);  // imwrite đảo lại khi ghi TIFF
+    // Mặc định OpenCV nén LogLuv (mất mát) cho float ba kênh; 1 là không nén.
+    cv::imwrite(path("a.tiff"), stored, {cv::IMWRITE_TIFF_COMPRESSION, 1});
+    EXPECT_EQ(cv::norm(load_xyz(path("a.tiff")), xyz, cv::NORM_INF), 0.0);
+}
+
+TEST_F(ModelFile, RejectsBadXyz) {
+    EXPECT_THROW(load_xyz(path("none.tiff")), std::runtime_error);
+    std::ofstream(path("text.tiff")) << "hỏng";
+    EXPECT_THROW(load_xyz(path("text.tiff")), std::runtime_error);
+    cv::imwrite(path("rgb.tiff"), cv::Mat3b(20, 20, cv::Vec3b(1, 2, 3)));
+    EXPECT_THROW(load_xyz(path("rgb.tiff")), std::runtime_error);
+    cv::imwrite(path("depth.tiff"), cv::Mat1f(20, 20, 1.0f));
+    EXPECT_THROW(load_xyz(path("depth.tiff")), std::runtime_error);
+}

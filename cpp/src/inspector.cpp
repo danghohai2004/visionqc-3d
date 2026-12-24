@@ -93,13 +93,6 @@ Eigen::Matrix4d canonical_pose(const Points& points) {
     return pose;
 }
 
-const std::vector<int>& part_index(const Scene& scene) {
-    if (scene.clusters.empty()) {
-        throw std::invalid_argument("Không tìm thấy vật thể trên mặt nền");
-    }
-    return scene.clusters.front();
-}
-
 Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
     Eigen::VectorXd out(source.cols());
     int index = 0;
@@ -185,7 +178,7 @@ cv::Mat1d smooth(const cv::Mat1d& image) {
 // mẫu → vật bắt phần bị thiếu. Mỗi vị trí lấy sai lệch nhỏ nhất trong các mẫu
 // gần nhất, vì chỉ cần giống một mẫu tốt là đủ.
 cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
-    const std::vector<int>& index = part_index(scene);
+    const std::vector<int>& index = scene.clusters.front();
     const Points points =
         transform(canonical_pose(select(scene.points, index)), scene.points);
     const Points part = select(points, index);
@@ -241,7 +234,11 @@ const char* to_string(Verdict verdict) {
 
 Template make_template(const cv::Mat3f& xyz_m) {
     const Scene scene = read_scene(xyz_m);
-    Points part = select(scene.points, part_index(scene));
+    // Mẫu tham chiếu hỏng sẽ khiến sản phẩm hỏng giống nó được báo OK.
+    if (const std::string problem = input_problem(scene); !problem.empty()) {
+        throw std::invalid_argument("Không dùng làm mẫu tham chiếu được: " + problem);
+    }
+    Points part = select(scene.points, scene.clusters.front());
     part = transform(canonical_pose(part), part);
     return {Surface(downsample(part, kFineVoxel)), Surface(downsample(part, kCoarseVoxel))};
 }

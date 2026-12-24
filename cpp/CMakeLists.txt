@@ -15,6 +15,7 @@ find_package(OpenMP REQUIRED)
 add_library(visionqc_core STATIC
     src/geometry.cpp
     src/inspector.cpp
+    src/model.cpp
 )
 target_include_directories(visionqc_core PUBLIC include)
 target_include_directories(visionqc_core SYSTEM PUBLIC ${PCL_INCLUDE_DIRS} ${OpenCV_INCLUDE_DIRS})
@@ -23,12 +24,17 @@ target_link_libraries(visionqc_core PUBLIC
     Eigen3::Eigen ${OpenCV_LIBS} ${PCL_LIBRARIES} OpenMP::OpenMP_CXX
 )
 
+add_executable(visionqc src/main.cpp)
+target_compile_options(visionqc PRIVATE -Wall -Wextra)
+target_link_libraries(visionqc PRIVATE visionqc_core)
+
 enable_testing()
 find_package(GTest REQUIRED)
 include(GoogleTest)
 add_executable(visionqc_tests
     tests/test_geometry.cpp
     tests/test_inspector.cpp
+    tests/test_model.cpp
 )
 target_link_libraries(visionqc_tests PRIVATE visionqc_core GTest::gtest_main)
 gtest_discover_tests(visionqc_tests)

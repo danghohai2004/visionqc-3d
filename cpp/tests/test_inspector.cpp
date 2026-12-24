@@ -150,3 +150,12 @@ TEST(Inspect, ResultDoesNotDependOnThreadCount) {
     cv::setNumThreads(cv_threads);
     EXPECT_EQ(cv::norm(one, many, cv::NORM_INF), 0.0);
 }
+
+TEST(MakeTemplate, RefusesReferenceThatCannotBeMeasured) {
+    // Một mẫu tham chiếu bị thủng sẽ làm sản phẩm thủng giống nó được báo OK.
+    cv::Mat3f xyz = make_scene();
+    xyz(cv::Rect(130, 80, 35, 40)) = cv::Vec3f(0, 0, 0);
+    EXPECT_THROW(make_template(xyz), std::invalid_argument);
+    EXPECT_THROW(make_template(make_scene(0, [](double& h, double, double) { h = 0; })),
+                 std::invalid_argument);
+}
