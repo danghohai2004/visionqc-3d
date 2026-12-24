@@ -20,9 +20,10 @@ Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ th�
 ## Cấu trúc
 
 ```
-vision-qc-inspection/
+visionqc-3d/
 ├── README.md                    # tiếng Anh
 ├── README.vi.md
+├── LICENSE                      # MIT, chỉ cho phần code
 ├── .github/workflows/ci.yml     # build và chạy test
 ├── requirements.txt
 ├── .gitignore
@@ -59,9 +60,8 @@ vision-qc-inspection/
 │   ├── test_scripts.py
 │   └── test_inspect_dataset.py
 ├── datasets/                    # MVTec 3D-AD (không đưa lên GitHub)
-├── models/
 ├── results/                     # PLY/PNG, heatmap, log
-└── docs/                        # thiết kế, plan, bản giải thích
+└── docs/                        # thiết kế, bản ghi thử nghiệm, giải thích
 ```
 
 ## Dữ liệu
@@ -203,7 +203,7 @@ Lỗi giả có kích thước biết trước, đặt ngẫu nhiên lên 34 m�
 
 **Lần chạy đầu, giữ nguyên tham số của `dowel`: không đo được mẫu tốt nào.** Nguyên nhân tìm trên `train` và `validation`: vật cao gần 40 mm kéo lệch mặt khay, khay tối mất điểm lấm tấm, vật tự che khuất và khay gợn cao hơn. Tham số mới được commit trước khi chấm `test`: bắt 43/85 lỗi.
 
-**Lần chạy thứ hai: chỗ bị che khuất không phải là thiếu vật liệu.** Xem [kế hoạch](docs/plans/2026-12-24-cable-gland-optimization.md) và [giải thích](docs/giai-thich/giai-doan-4.md).
+**Lần chạy thứ hai: chỗ bị che khuất không phải là thiếu vật liệu.** Xem [cách thử và số đo](docs/thu-nghiem/cable-gland.md) và [giải thích](docs/giai-thich/giai-doan-4.md).
 
 | | Lần đầu | Lần hai |
 |---|---|---|
@@ -231,7 +231,7 @@ Hai mẫu lỗi khác ra `UNMEASURABLE`, không phải `OK`. Trong 199 mẫu t�
 
 Lỗi thủng và hỏng ren bị sót vì chúng nông: một nửa số mẫu này có điểm dưới 0,32 mm, trong khi ngưỡng là 0,362 mm vì các mẫu tốt vốn đã khác nhau. Ảnh màu nhìn rõ các lỗi này, nên sản phẩm này có lẽ cần dùng thêm màu.
 
-**Đã thử ảnh màu, chưa đưa vào.** PatchCore (anomalib, ResNet-18), vết giả trên mẫu tốt, không dùng ảnh `test`. Trên 24 mẫu để riêng: bắt 75% vết sẫm Ø 3 mm và 58% vết xước Ø 7 mm (mức đặt trước: 60% cả hai). Ghép với 3D ở cùng mức loại nhầm 5% thì tỉ lệ bắt lỗi 3D giảm từ 55% xuống 50% (mức cho phép: 5 điểm). Chi tiết trong [kế hoạch](docs/plans/2026-12-24-cable-gland-optimization.md).
+**Đã thử ảnh màu, chưa đưa vào.** PatchCore (anomalib, ResNet-18), vết giả trên mẫu tốt, không dùng ảnh `test`. Trên 24 mẫu để riêng: bắt 75% vết sẫm Ø 3 mm và 58% vết xước Ø 7 mm (mức đặt trước: 60% cả hai). Ghép với 3D ở cùng mức loại nhầm 5% thì tỉ lệ bắt lỗi 3D giảm từ 55% xuống 50% (mức cho phép: 5 điểm). Chi tiết trong [bản ghi thử nghiệm](docs/thu-nghiem/cable-gland.md).
 
 Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 
@@ -316,6 +316,10 @@ Nếu môi trường đã source ROS 2 và pytest báo lỗi plugin `launch_test
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -q
 ```
 
-## Thiết kế và giai đoạn tiếp theo
+## Tài liệu
 
-[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md) · [Giải thích giai đoạn 3](docs/giai-thich/giai-doan-3.md) · [Giải thích giai đoạn 4](docs/giai-thich/giai-doan-4.md)
+[Bản thiết kế](docs/specs/2026-12-24-visionqc-inspection-design.md) · [Thử nghiệm trên cable_gland](docs/thu-nghiem/cable-gland.md) · [Giải thích giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [Giải thích giai đoạn 2](docs/giai-thich/giai-doan-2.md) · [Giải thích giai đoạn 3](docs/giai-thich/giai-doan-3.md) · [Giải thích giai đoạn 4](docs/giai-thich/giai-doan-4.md)
+
+## Giấy phép
+
+Code dùng [giấy phép MIT](LICENSE). Giấy phép này không áp dụng cho bộ dữ liệu và các ảnh trong `docs/images/`: chúng theo [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), chỉ dùng phi thương mại.

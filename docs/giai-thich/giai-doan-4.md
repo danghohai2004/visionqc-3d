@@ -21,7 +21,7 @@ chân ghế". Vì vậy ốc tốt cũng bị điểm xấu, ngưỡng phải n�
 phải thiếu. Còn chỗ cảm biến không trả về gì thì vẫn tính là thiếu, vì lỗ thủng thật cũng có
 thể trông như vậy.
 
-## Câu hỏi hay gặp
+## Câu hỏi thường gặp
 
 **Vì sao tắc kê kém đi?**
 Hai trong ba lỗi mới bị sót là vết bẩn nhô lên. Vết bẩn che bề mặt bên dưới, và máy cũ đếm
@@ -38,7 +38,7 @@ thì gần như không khác. Tôi cũng định bỏ qua mọi chỗ trống; t
 gần như mù với lỗ thủng, nên phải giữ lại phần đó.
 
 **Con số có đáng tin không?**
-Phép thử lúc viết kế hoạch cho mức tăng 20 điểm, đo lại trên mẫu chưa dùng chỉ còn gần 12.
+Phép thử ban đầu cho mức tăng 20 điểm, đo lại trên mẫu chưa dùng chỉ còn gần 12.
 Chọn cách tốt nhất trong nhiều cách trên ít mẫu thì luôn bị lạc quan như vậy. Ngoài ra bài thi
 của ốc siết cáp đã chấm hai lần, nên lần sau kém khách quan hơn lần đầu.
 

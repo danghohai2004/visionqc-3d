@@ -15,7 +15,6 @@ from visionqc.mvtec3d import (
     load_label_names,
     load_rgb,
     load_xyz,
-    points_from_xyz,
     valid_mask,
 )
 
@@ -157,7 +156,7 @@ def test_load_rgb_xyz_gt(mini_dataset: Path) -> None:
     assert gt[4:8, 4:8].tolist() == [[255] * 4] * 4
 
 
-def test_valid_mask_and_points_from_xyz() -> None:
+def test_valid_mask() -> None:
     xyz = np.array(
         [
             [[1.0, 2.0, 3.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
@@ -168,13 +167,6 @@ def test_valid_mask_and_points_from_xyz() -> None:
 
     mask = valid_mask(xyz)
     assert mask.tolist() == [[True, False, False], [True, True, False]]
-
-    pts = points_from_xyz(xyz)
-    assert pts.shape == (3, 3)
-    assert pts.dtype == np.float32
-    np.testing.assert_allclose(
-        pts, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
-    )
 
 
 def test_binary_mask() -> None:

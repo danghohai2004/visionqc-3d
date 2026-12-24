@@ -14,3 +14,6 @@ models/
 # Build
 build/
 cmake-build-*/
+
+# Thiết lập riêng của trình soạn thảo
+.vscode/

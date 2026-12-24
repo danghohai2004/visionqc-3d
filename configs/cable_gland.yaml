@@ -1,11 +1,6 @@
 # Sản phẩm thứ hai: ốc siết cáp, cao gần 40 mm nên tự che khuất nhiều.
-category: cable_gland
 dataset:
-  name: mvtec_3d_ad
   root: datasets/mvtec_3d_ad/cable_gland
-  image_size: [400, 400]
-  depth_unit: m
-  invalid_value: 0.0
 
 baseline3d:
   templates: 48

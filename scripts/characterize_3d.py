@@ -28,9 +28,9 @@ import yaml  # noqa: E402
 from evaluate_3d import (  # noqa: E402
     MODEL_NAME,
     OUT_DIRS,
-    output_dir,
     build_templates,
     choose_references,
+    output_dir,
     split_train,
 )
 from inspect_dataset import (  # noqa: E402

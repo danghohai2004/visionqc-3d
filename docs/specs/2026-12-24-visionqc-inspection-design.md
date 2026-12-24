@@ -1,6 +1,7 @@
 # VisionQC 3D — Thiết kế bộ kiểm tra sản phẩm
 
-Ngày: 2026-12-24 · Trạng thái: đã làm xong ba giai đoạn
+Ngày: 2026-12-24 · Trạng thái: đã làm xong ba giai đoạn, sau đó sửa cách đo phần bị che khuất
+([bản ghi thử nghiệm](../thu-nghiem/cable-gland.md))
 
 ## 1. Mục tiêu
 
@@ -97,12 +98,25 @@ Thuật toán được chốt bằng Python trước rồi mới chuyển sang C
 khớp nhau, C++ là bản chính: script đánh giá gọi chương trình C++, để số liệu công
 bố đo đúng thứ sẽ triển khai.
 
+Để hai bản cho cùng kết quả, các quy tắc sau phải giống nhau:
+
+| Bước | Quy tắc |
+|---|---|
+| Đọc TIFF | `cv::imread(IMREAD_UNCHANGED)` trả về Z, Y, X nên phải đảo kênh. Chỉ nhận `CV_32FC3` |
+| Điểm hợp lệ | Hữu hạn và khác (0, 0, 0) |
+| Gom cụm | DBSCAN như Open3D: đếm cả chính nó, từ 8 điểm; điểm biên thuộc cụm chạm tới trước |
+| Tư thế chuẩn | Trục dài nghiêng về x thì lấy chiều x âm, nghiêng về y thì lấy chiều y dương, như LAPACK trả về |
+| Giảm điểm | Lưới voxel bắt đầu từ `min − voxel/2`, lấy trung bình mỗi ô |
+| ICP | Điểm–điểm, tối đa 30 vòng, dừng khi fitness và RMSE đổi dưới 1e-6 |
+| Làm tròn pixel | Nửa về số chẵn (`std::nearbyint`), như `numpy.round` |
+| Kích thước lỗi | Vùng liên thông 8 hướng, đường kính tương đương |
+
 ## 6. Ba giai đoạn
 
 ### Giai đoạn 1 — Chốt thuật toán bằng Python
 
 Kết luận ba trạng thái, kích thước lỗi, ngưỡng từ nhiều mẫu hơn, bộ tạo lỗi giả,
-script đo khả năng. Plan: `docs/plans/2026-12-24-phase-1-inspection-core.md`.
+script đo khả năng.
 
 **Xong khi:**
 
@@ -140,9 +154,6 @@ script đo khả năng. Plan: `docs/plans/2026-12-24-phase-1-inspection-core.md`
 
 Nếu thiếu thời gian, cắt sản phẩm thứ hai trước. Không cắt xử lý đầu vào bất thường.
 
-Plan chi tiết của giai đoạn 2 và 3 được viết khi giai đoạn trước xong, vì kết quả đo
-có thể làm thay đổi thuật toán cần chuyển sang C++.
-
 ## 7. Kiểm thử
 
 - Test đơn vị dùng cảnh tổng hợp nhỏ, không cần dataset, chạy trong vài giây.
@@ -150,10 +161,10 @@ có thể làm thay đổi thuật toán cần chuyển sang C++.
 - Số liệu trên dữ liệu thật do script tạo ra và lưu trong `results/`.
 - Không chọn tham số bằng tập `test`.
 
-## 8. Giải thích và ôn tập
+## 8. Tài liệu giải thích
 
-Cuối mỗi giai đoạn có một tài liệu tiếng Việt trong `docs/giai-thich/`: vì sao chọn
-cách này, đã thử gì, câu hỏi thường gặp và cách trả lời.
+Cuối mỗi giai đoạn có một tài liệu trong `docs/giai-thich/`: vì sao chọn cách này, đã
+thử gì và kết quả ra sao.
 
 ## 9. Giới hạn đã biết
 

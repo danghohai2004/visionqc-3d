@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 import numpy as np
-from numpy.lib.stride_tricks import sliding_window_view
 import open3d as o3d
+from numpy.lib.stride_tricks import sliding_window_view
 
 from visionqc.baseline3d import Limits, Scene, Template, deviation_map, read_scene
 from visionqc.mvtec3d import valid_mask
