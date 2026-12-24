@@ -28,12 +28,12 @@ import yaml  # noqa: E402
 from evaluate_3d import (  # noqa: E402
     MODEL_NAME,
     OUT_DIRS,
+    output_dir,
     build_templates,
     split_train,
 )
 from inspect_dataset import (  # noqa: E402
     DEFAULT_CONFIG,
-    DEFAULT_OUT_DIR,
     resolve_dataset_root,
 )
 from visionqc import cpp_engine  # noqa: E402
@@ -90,13 +90,13 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
 
-    args.out_dir = args.out_dir or DEFAULT_OUT_DIR / OUT_DIRS[args.engine]
+    root = resolve_dataset_root(args)
+    args.out_dir = args.out_dir or output_dir(root, args.engine)
     metrics_path = args.out_dir / "metrics.json"
     if not metrics_path.exists():
         raise SystemExit(f"Chưa có {metrics_path}; hãy chạy scripts/evaluate_3d.py trước.")
     threshold = json.loads(metrics_path.read_text())["threshold_mm"]
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    root = resolve_dataset_root(args)
     references, _ = split_train(
         list_samples(root, "train"), config["baseline3d"]["templates"]
     )

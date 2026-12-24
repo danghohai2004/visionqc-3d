@@ -14,8 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from evaluate_3d import OUT_DIRS
-from inspect_dataset import DEFAULT_OUT_DIR
+from evaluate_3d import output_dir
 from visionqc.evaluate import auroc
 
 MARGIN_MM, AUROC_GAP = 0.05, 0.005
@@ -62,15 +61,16 @@ def compare(python: dict[tuple, dict], cpp: dict[tuple, dict], threshold: float)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    folders = {name: DEFAULT_OUT_DIR / folder for name, folder in OUT_DIRS.items()}
-    parser.add_argument("python", nargs="?", type=Path, default=folders["python"] / "scores.csv")
-    parser.add_argument("cpp", nargs="?", type=Path, default=folders["cpp"] / "scores.csv")
+    parser.add_argument("--product", default="dowel", help="tên thư mục dữ liệu")
     parser.add_argument("--threshold", type=float, default=None, help="mặc định: ngưỡng bản Python")
     args = parser.parse_args()
+    python, cpp = (output_dir(Path(args.product), e) for e in ("python", "cpp"))
     threshold = args.threshold
     if threshold is None:
-        threshold = json.loads((args.python.parent / "metrics.json").read_text())["threshold_mm"]
-    report = compare(read_scores(args.python), read_scores(args.cpp), threshold)
+        threshold = json.loads((python / "metrics.json").read_text())["threshold_mm"]
+    report = compare(
+        read_scores(python / "scores.csv"), read_scores(cpp / "scores.csv"), threshold
+    )
     print(json.dumps(report, indent=2, ensure_ascii=False))
     raise SystemExit(1 if report["problems"] else 0)
 

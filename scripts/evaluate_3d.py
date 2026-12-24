@@ -49,12 +49,16 @@ from visionqc.mvtec3d import (  # noqa: E402
     load_xyz,
 )
 
-# Hai bản ghi vào hai thư mục để đối chiếu được bằng compare_engines.py.
 OUT_DIRS = {"cpp": "inspector_cpp", "python": "baseline3d"}
 MODEL_NAME = "model.yml.gz"
 _NO_THRESHOLD = 1e9  # chỉ lấy điểm số, chưa kết luận
 
 _templates: list[Template] = []
+
+
+def output_dir(root: Path, engine: str) -> Path:
+    """Mỗi sản phẩm và mỗi bản một thư mục, để lần chạy này không đè lần khác."""
+    return DEFAULT_OUT_DIR / root.name / OUT_DIRS[engine]
 
 
 def _set_templates(templates: list[Template]) -> None:
@@ -148,9 +152,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    args.out_dir = args.out_dir or DEFAULT_OUT_DIR / OUT_DIRS[args.engine]
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     root = resolve_dataset_root(args)
+    args.out_dir = args.out_dir or output_dir(root, args.engine)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     keep = config["threshold"]["good_keep"]
 

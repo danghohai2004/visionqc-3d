@@ -8,11 +8,11 @@ import tifffile
 from PIL import Image
 
 from visionqc.mvtec3d import (
-    LABEL_NAMES,
     binary_mask,
     dataset_summary,
     list_samples,
     load_gt,
+    load_label_names,
     load_rgb,
     load_xyz,
     points_from_xyz,
@@ -177,16 +177,32 @@ def test_valid_mask_and_points_from_xyz() -> None:
     )
 
 
-def test_binary_mask_and_label_names() -> None:
+def test_binary_mask() -> None:
     gt = np.array([[0, 253, 254, 255]], dtype=np.uint8)
 
     assert binary_mask(gt).tolist() == [[False, True, True, True]]
-    assert LABEL_NAMES == {
-        0: "good",
-        253: "cut",
-        254: "contamination",
-        255: "bent",
-    }
+
+
+def test_label_names_come_from_class_ids(tmp_path: Path) -> None:
+    (tmp_path / "class_ids.json").write_text('{"255": "thread", "0": "good"}')
+
+    assert load_label_names(tmp_path) == {0: "good", 255: "thread"}
+
+
+@pytest.mark.parametrize("extra", ["xyz/007.tiff", "gt/007.png"])
+def test_file_without_rgb_is_an_error(mini_dataset: Path, extra: str) -> None:
+    (mini_dataset / "test" / "bent" / extra).touch()
+
+    with pytest.raises(FileNotFoundError, match="007"):
+        list_samples(mini_dataset, "test")
+
+
+def test_empty_folder_is_an_error(mini_dataset: Path) -> None:
+    for path in (mini_dataset / "validation" / "good").rglob("*.*"):
+        path.unlink()
+
+    with pytest.raises(FileNotFoundError, match="validation"):
+        list_samples(mini_dataset, "validation")
 
 
 def test_load_xyz_rejects_wrong_shape(tmp_path: Path) -> None:

@@ -122,7 +122,7 @@ Cách đo:
 `evaluate_3d.py` tạo sẵn mô hình kèm ngưỡng. Kiểm tra một sản phẩm:
 
 ```bash
-cpp/build/visionqc inspect --model results/inspector_cpp/model.yml.gz --log results/log.csv --heatmap-dir results/heatmap datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff
+cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --log results/log.csv --heatmap-dir results/heatmap datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff
 ```
 
 - Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi. Nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
@@ -212,14 +212,14 @@ Chạy lại:
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-Thêm `--engine python` để chạy bản tham chiếu (lưu vào `results/baseline3d/`), rồi đối chiếu:
+Thêm `--engine python` để chạy bản tham chiếu (lưu vào `results/dowel/baseline3d/`), rồi đối chiếu:
 
 ```bash
 .venv/bin/python scripts/evaluate_3d.py --engine python
 .venv/bin/python scripts/compare_engines.py
 ```
 
-Điểm từng mẫu, `metrics.json`, `characterization.json` và ảnh các ca sai nằm trong `results/inspector_cpp/`.
+Điểm từng mẫu, `metrics.json`, `characterization.json` và ảnh các ca sai nằm trong `results/dowel/inspector_cpp/`.
 
 ## Kiểm thử
 
