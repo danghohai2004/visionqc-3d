@@ -14,6 +14,7 @@ constexpr double kFineVoxel = 0.5, kCoarseVoxel = 1.5;
 constexpr double kFineRadius = 1.0, kCoarseRadius = 3.0;  // bán kính ghép cặp ICP
 constexpr double kMaxDistance = 3.0;  // để vài điểm nhiễu xa không chi phối điểm số
 constexpr int kSmoothPixels = 15;
+constexpr int kCutPixels = 9;  // phần thiếu nhìn thấy được ít nhiễu hơn nên dùng cửa sổ nhỏ
 constexpr int kSplatRadius = 2;  // lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)
 
 // Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
@@ -169,16 +170,19 @@ cv::Mat1d splat(const Eigen::Matrix2Xd& pixels, const Eigen::VectorXd& values, c
     return image;
 }
 
-cv::Mat1d smooth(const cv::Mat1d& image) {
+cv::Mat1d smooth(const cv::Mat1d& image, int size) {
     cv::Mat1d out;
-    cv::boxFilter(image, out, CV_64F, {kSmoothPixels, kSmoothPixels}, {-1, -1}, true,
-                  cv::BORDER_CONSTANT);
+    cv::boxFilter(image, out, CV_64F, {size, size}, {-1, -1}, true, cv::BORDER_CONSTANT);
     return cv::max(out, 0.0);  // sai số cộng dồn có thể cho giá trị âm cực nhỏ
 }
 
 // Bản đồ sai lệch (mm), đo hai chiều: vật → mẫu bắt phần thừa hoặc biến dạng,
 // mẫu → vật bắt phần bị thiếu. Mỗi vị trí lấy sai lệch nhỏ nhất trong các mẫu
 // gần nhất, vì chỉ cần giống một mẫu tốt là đủ.
+//
+// Phần thiếu tách làm hai: "khuyết" là chỗ đo được thấp hơn mẫu, "mất" là chỗ
+// cảm biến không trả về điểm. Chỗ đo được cao hơn điểm mẫu nghĩa là điểm mẫu
+// bị che trong lần chụp này, không phải thiếu vật liệu.
 cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     const std::vector<int>& index = scene.clusters.front();
     const Points points =
@@ -187,9 +191,14 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     const Points fine = downsample(part, kFineVoxel);
     const Eigen::Matrix<double, 2, 4> to_pixel = fit_pixels(points, scene.pixels);
 
+    cv::Mat1d height(scene.valid.size(), std::numeric_limits<double>::quiet_NaN());
+    for (std::size_t i = 0; i < scene.pixels.size(); ++i) {
+        height(scene.pixels[i]) = points(2, Eigen::Index(i));
+    }
+
     const std::vector<Fit> fits = nearest_templates(part, model);
     std::vector<Eigen::VectorXd> extra(fits.size());
-    std::vector<cv::Mat1d> missing(fits.size());
+    std::vector<cv::Mat1d> cuts(fits.size()), losses(fits.size());
 #pragma omp parallel for schedule(dynamic)
     for (std::size_t i = 0; i < fits.size(); ++i) {
         const NearestNeighbor& reference = fits[i].reference->fine;
@@ -197,19 +206,33 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
         const Points moved = transform(pose, part);
         extra[i] = distances(moved, reference);
         const Points back = transform(pose.inverse(), reference.points());
-        missing[i] = splat(to_pixel * back.colwise().homogeneous(),
-                           distances(reference.points(), NearestNeighbor(moved)),
-                           scene.valid.size());
+        const Eigen::Matrix2Xd pixels = to_pixel * back.colwise().homogeneous();
+        Eigen::VectorXd cut = distances(reference.points(), NearestNeighbor(moved));
+        Eigen::VectorXd lost = Eigen::VectorXd::Zero(cut.size());
+        for (Eigen::Index k = 0; k < cut.size(); ++k) {
+            const double row = std::clamp(std::nearbyint(pixels(0, k)), 0.0, height.rows - 1.0);
+            const double col = std::clamp(std::nearbyint(pixels(1, k)), 0.0, height.cols - 1.0);
+            const double measured = height(int(row), int(col));
+            if (std::isnan(measured)) {
+                std::swap(cut[k], lost[k]);
+            } else {
+                cut[k] = std::min(cut[k], std::max(back(2, k) - measured, 0.0));
+            }
+        }
+        cuts[i] = splat(pixels, cut, scene.valid.size());
+        losses[i] = splat(pixels, lost, scene.valid.size());
     }
     for (std::size_t i = 1; i < fits.size(); ++i) {
         extra[0] = extra[0].cwiseMin(extra[i]);
-        missing[0] = cv::min(missing[0], missing[i]);
+        cuts[0] = cv::min(cuts[0], cuts[i]);
+        losses[0] = cv::min(losses[0], losses[i]);
     }
     cv::Mat1d extra_map = cv::Mat1d::zeros(scene.valid.size());
     for (std::size_t i = 0; i < index.size(); ++i) {
         extra_map(scene.pixels[index[i]]) = extra[0][Eigen::Index(i)];
     }
-    return cv::max(smooth(extra_map), smooth(missing[0]));
+    cv::Mat1d heat = cv::max(smooth(extra_map, kSmoothPixels), smooth(cuts[0], kCutPixels));
+    return cv::max(heat, smooth(losses[0], kSmoothPixels));
 }
 
 // Khoảng cách trung vị giữa hai pixel kề nhau trên mặt nền.

@@ -63,6 +63,26 @@ TEST_F(ModelFile, RejectsMissingOrBrokenModel) {
     EXPECT_THROW(load_model(path("m.yml.gz")), std::runtime_error);
 }
 
+TEST_F(ModelFile, RejectsModelFromAnOlderMethod) {
+    // Ngưỡng của cách đo cũ cao hơn nên dùng lại sẽ bỏ sót lỗi mà không báo gì.
+    save_model(path("m.yml"), {{make_template(make_scene())}, 7, 0.5});
+    std::ifstream in(path("m.yml"));
+    std::ofstream out(path("old.yml"));
+    bool found = false;
+    for (std::string line; std::getline(in, line);) {
+        if (line.rfind("method:", 0) == 0) found = true;
+        else out << line << "\n";
+    }
+    out.close();
+    EXPECT_TRUE(found);
+    try {
+        load_model(path("old.yml"));
+        FAIL() << "phải từ chối mô hình cũ";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("hãy tạo lại mô hình"), std::string::npos);
+    }
+}
+
 TEST_F(ModelFile, ReportsUnwritableModel) {
     EXPECT_THROW(save_model(path("no/such/dir/m.yml.gz"), {{make_template(make_scene())}, 7, 0.5}),
                  std::runtime_error);

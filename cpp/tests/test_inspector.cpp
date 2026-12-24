@@ -207,3 +207,37 @@ TEST(MakeTemplate, RefusesReferenceThatCannotBeMeasured) {
     EXPECT_THROW(make_template(make_scene(0, [](double& h, double, double) { h = 0; })),
                  std::invalid_argument);
 }
+
+TEST(Inspect, PartHiddenInThisViewIsOk) {
+    // Ảnh quét không chứa được hai độ cao ở một pixel nên thêm thẳng vào mẫu
+    // một mảng 4×4 mm nằm dưới bề mặt vật 2 mm.
+    Model seen_more = model();
+    for (Template& item : seen_more.templates) {
+        Points points(3, item.fine.points().cols() + 81);
+        points.leftCols(item.fine.points().cols()) = item.fine.points();
+        for (int i = 0; i < 81; ++i) {
+            points.col(points.cols() - 81 + i) << (i % 9) * 0.5 - 2, (i / 9) * 0.5 - 2, 6;
+        }
+        item.fine = NearestNeighbor(points);
+    }
+    const Inspection plain = inspect(make_scene(), model());
+    const Inspection result = inspect(make_scene(), seen_more);
+    EXPECT_EQ(result.verdict, Verdict::OK);
+    EXPECT_LE(cv::norm(result.heat, plain.heat, cv::NORM_INF), 0.02);
+}
+
+TEST(Inspect, HoleWithoutReturnedPointsIsNg) {
+    // Lỗ thủng làm cảm biến không trả về điểm nào: thiếu điểm cũng là thiếu vật liệu.
+    cv::Mat3f xyz = make_scene();
+    for (int row = 0; row < kSize; ++row) {
+        for (int col = 0; col < kSize; ++col) {
+            if (std::hypot(row - 100, col - 100) < 12) xyz(row, col) = cv::Vec3f();  // Ø 6 mm
+        }
+    }
+    Model loose = model();
+    loose.limits.max_missing_share = 0.35;
+    const Inspection result = inspect(xyz, loose);
+    ASSERT_EQ(result.verdict, Verdict::NG);
+    EXPECT_LE(std::hypot(result.defects[0].row - 100, result.defects[0].col - 100), 10);
+    EXPECT_TRUE(cv::checkRange(result.heat));
+}
