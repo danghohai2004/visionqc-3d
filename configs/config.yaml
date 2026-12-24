@@ -1,11 +1,6 @@
-# Cấu hình VisionQC 3D
-category: dowel
+# Sản phẩm thứ nhất: tắc kê nhựa.
 dataset:
-  name: mvtec_3d_ad
   root: datasets/mvtec_3d_ad/dowel
-  image_size: [400, 400]    # RGB và XYZ cùng kích thước (rộng, cao)
-  depth_unit: m             # tọa độ XYZ tính bằng mét
-  invalid_value: 0.0        # pixel XYZ = (0, 0, 0) là điểm không hợp lệ
 
 baseline3d:
   templates: 48             # số mẫu tốt của train làm tham chiếu; phần còn lại để chọn ngưỡng

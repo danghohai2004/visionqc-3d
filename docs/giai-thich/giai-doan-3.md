@@ -1,8 +1,8 @@
-# Giai đoạn 3: giải thích để tự trình bày được
+# Giai đoạn 3: thử trên sản phẩm thứ hai
 
-Số liệu chính thức nằm trong README. Tài liệu này giải thích lý do.
+Số liệu chính thức nằm trong README; con số ở đây là của lúc xong giai đoạn 3. Tài liệu này giải thích lý do.
 
-## Tóm tắt trong 30 giây
+## Tóm tắt
 
 Hai giai đoạn trước chỉ làm với một sản phẩm: con tắc kê nhựa. Câu hỏi của giai đoạn này
 là: đem máy sang sản phẩm khác thì còn dùng được không? Câu trả lời thật là **một nửa**.
@@ -29,7 +29,7 @@ khay, còn ốc siết cáp cao gần 40 mm. Ba điều máy đang ngầm tin đ
    của nó, nên nhìn từ trên bị tách rời; còn khay thì gợn cao hơn. Cách sửa: ba con số này
    đặt riêng cho từng sản phẩm.
 
-## Câu hỏi hay gặp
+## Câu hỏi thường gặp
 
 **Vì sao công bố kết quả 43/85, trông có xấu không?**
 Vì đó là kết quả. Con số tuyệt đối của tắc kê (104/104) một mình thì khó tin và cũng không
@@ -46,7 +46,7 @@ loại nhầm. Lỗ thủng và ren mòn chỉ lệch khoảng 0,3 mm, nằm dư
 **Vậy làm sao bắt được chúng?**
 Mắt người thấy rõ trên ảnh màu, nên hướng hợp lý là dùng thêm ảnh màu. Một hướng khác là đặt
 ngưỡng riêng cho từng vùng: ở ảnh "thread" phía trên, chỗ ren mòn có sáng lên một chút trong
-vùng vốn rất tối. Cả hai đều chưa thử, nên chỉ nên nói là ý tưởng.
+vùng vốn rất tối. Lúc đó cả hai mới là ý tưởng; ảnh màu đã được thử ở [giai đoạn 4](giai-doan-4.md).
 
 **Có chỉnh máy cho khớp với bài thi không?**
 Không. Tôi tìm nguyên nhân và chọn con số chỉ trên ảnh `train` và `validation`, commit vào

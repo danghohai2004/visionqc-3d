@@ -165,11 +165,6 @@ def valid_mask(xyz: np.ndarray) -> np.ndarray:
     return finite & non_zero
 
 
-def points_from_xyz(xyz: np.ndarray) -> np.ndarray:
-    """Chuyển ảnh XYZ thành mảng điểm (N, 3) chỉ gồm pixel hợp lệ."""
-    return xyz[valid_mask(xyz)].astype(np.float32, copy=False)
-
-
 def load_gt(path: str | Path) -> np.ndarray:
     """Đọc ground-truth mask thành mảng uint8 (H, W)."""
     with Image.open(path) as image:

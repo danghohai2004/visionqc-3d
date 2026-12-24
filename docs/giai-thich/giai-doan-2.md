@@ -1,8 +1,8 @@
-# Giai đoạn 2: giải thích để tự trình bày được
+# Giai đoạn 2: chương trình kiểm tra bằng C++
 
 Số liệu chính thức nằm trong README; con số ở đây là của lúc xong giai đoạn 2. Tài liệu này giải thích lý do.
 
-## Tóm tắt trong 30 giây
+## Tóm tắt
 
 Giai đoạn 1 chứng minh cách đo hoạt động, bằng Python. Giai đoạn 2 biến nó thành một
 chương trình chạy độc lập, viết bằng C++: đưa file 3D vào, nhận về OK, NG hoặc "không
@@ -16,7 +16,7 @@ hai bản trên 404 sản phẩm: cùng kết luận, điểm lệch tối đa 0
   thí nghiệm, và nó gọi chính chương trình C++ để đo. Nhờ vậy số liệu công bố là số
   liệu của đúng chương trình sẽ đem dùng.
 
-## Câu hỏi hay gặp
+## Câu hỏi thường gặp
 
 **Vì sao viết lại bằng C++, có phải vì Python chậm?**
 Lý do chính là triển khai: một file chạy cùng vài thư viện hệ thống dễ đặt lên máy

@@ -1,7 +1,8 @@
 """Tạo lỗi và sự cố giả từ mẫu tốt thật, để đo khả năng của hệ thống.
 
 ``dent``, ``bump`` và ``cut`` dời điểm dọc trục camera (z). ``hollow`` và ``bulge``
-dời theo pháp tuyến bề mặt, để lỗi giả không trùng hướng với phép đo. Đầu vào và đầu ra là ảnh XYZ tính bằng mét.
+dời theo pháp tuyến bề mặt, để lỗi giả không trùng hướng với phép đo. ``lost`` xoá
+điểm, như khi cảm biến không trả về gì. Đầu vào và đầu ra là ảnh XYZ tính bằng mét.
 """
 
 from __future__ import annotations
