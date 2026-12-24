@@ -30,6 +30,21 @@ class Template:
     coarse: np.ndarray
 
 
+@dataclass(frozen=True)
+class Scene:
+    """Các điểm hợp lệ trong hệ mặt nền và những cụm điểm nhô lên khỏi nền."""
+
+    points: np.ndarray  # (N, 3) mm, cột z là chiều cao
+    valid: np.ndarray  # (H, W) bool, thứ tự điểm theo argwhere(valid)
+    clusters: list[np.ndarray]  # chỉ số điểm của từng cụm, cụm lớn nhất trước
+
+    def mask(self, index: np.ndarray) -> np.ndarray:
+        """Mask (H, W) của các điểm được chọn."""
+        mask = np.zeros(self.valid.shape, dtype=bool)
+        mask[tuple(np.argwhere(self.valid)[index].T)] = True
+        return mask
+
+
 def _cloud(points: np.ndarray) -> o3d.geometry.PointCloud:
     return o3d.geometry.PointCloud(
         o3d.utility.Vector3dVector(np.asarray(points, dtype=np.float64))
@@ -78,23 +93,29 @@ def plane_frame(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return frame, mask
 
 
-def _object_indices(points: np.ndarray) -> np.ndarray:
-    """Chỉ số các điểm thuộc cụm lớn nhất nằm trên mặt nền."""
+def read_scene(xyz: np.ndarray) -> Scene:
+    """Tách mặt nền và gom các điểm nhô lên thành từng cụm."""
+    points, valid = plane_frame(xyz)
     raised = np.flatnonzero(points[:, 2] > MIN_HEIGHT)
+    if not len(raised):
+        return Scene(points, valid, [])
     # Gom cụm theo hình chiếu để thành đứng không tách vật làm đôi.
     footprint = points[raised] * [1.0, 1.0, 0.0]
     labels = np.array(_cloud(footprint).cluster_dbscan(CLUSTER_RADIUS, 8), dtype=int)
-    if not (labels >= 0).any():
+    clusters = [raised[labels == label] for label in range(labels.max() + 1)]
+    return Scene(points, valid, sorted(clusters, key=len, reverse=True))
+
+
+def _part_index(scene: Scene) -> np.ndarray:
+    if not scene.clusters:
         raise ValueError("Không tìm thấy vật thể trên mặt nền")
-    return raised[labels == np.bincount(labels[labels >= 0]).argmax()]
+    return scene.clusters[0]
 
 
 def object_mask(xyz: np.ndarray) -> np.ndarray:
     """Mask (H, W) các pixel thuộc vật thể."""
-    points, valid = plane_frame(xyz)
-    mask = np.zeros(valid.shape, dtype=bool)
-    mask[tuple(np.argwhere(valid)[_object_indices(points)].T)] = True
-    return mask
+    scene = read_scene(xyz)
+    return scene.mask(_part_index(scene))
 
 
 def _canonical_pose(points: np.ndarray) -> np.ndarray:
@@ -109,8 +130,8 @@ def _canonical_pose(points: np.ndarray) -> np.ndarray:
 
 def make_template(xyz: np.ndarray) -> Template:
     """Tạo mẫu tham chiếu từ ảnh XYZ của một sản phẩm tốt."""
-    points, _ = plane_frame(xyz)
-    part = points[_object_indices(points)]
+    scene = read_scene(xyz)
+    part = scene.points[_part_index(scene)]
     part = _transform(_canonical_pose(part), part)
     return Template(_downsample(part, FINE_VOXEL), _downsample(part, COARSE_VOXEL))
 
@@ -173,7 +194,7 @@ def _box_mean(image: np.ndarray, size: int) -> np.ndarray:
     return np.maximum(window + total[:-size, :-size], 0.0) / size**2
 
 
-def anomaly_map(xyz: np.ndarray, templates: list[Template]) -> np.ndarray:
+def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
     """Bản đồ sai lệch (H, W) tính bằng mm; điểm số của ảnh là giá trị lớn nhất.
 
     Đo hai chiều: vật → mẫu bắt phần thừa/biến dạng, mẫu → vật bắt phần bị thiếu.
@@ -182,8 +203,7 @@ def anomaly_map(xyz: np.ndarray, templates: list[Template]) -> np.ndarray:
     """
     if not templates:
         raise ValueError("Cần ít nhất một mẫu tham chiếu")
-    points, valid = plane_frame(xyz)
-    index = _object_indices(points)
+    points, valid, index = scene.points, scene.valid, _part_index(scene)
     pose = _canonical_pose(points[index])
     points = _transform(pose, points)
     part = points[index]
@@ -214,3 +234,8 @@ def anomaly_map(xyz: np.ndarray, templates: list[Template]) -> np.ndarray:
         _box_mean(extra_map, SMOOTH_PIXELS),
         _box_mean(np.min(missing, axis=0), SMOOTH_PIXELS),
     )
+
+
+def anomaly_map(xyz: np.ndarray, templates: list[Template]) -> np.ndarray:
+    """Bản đồ sai lệch tính thẳng từ ảnh XYZ."""
+    return deviation_map(read_scene(xyz), templates)
