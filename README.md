@@ -18,16 +18,15 @@ Measured with the C++ program on the MVTec 3D-AD test images.
 
 | Product | Defects found | Good parts rejected | Image AUROC |
 |---|---|---|---|
-| `dowel` (wall plug) | 104 / 104 | 0 / 26 | 1.000 |
-| `cable_gland` | **43 / 85** | 0 / 21 | 0.793 |
+| `dowel` (wall plug) | 101 / 104 | 1 / 26 | 0.995 |
+| `cable_gland` | **50 / 85** | 0 / 21 | 0.866 |
 
-The method works on the first product and only partly on the second. Both results are explained below.
+The method works on the first product and only partly on the second. Both results are explained below, together with what earlier versions scored.
 
 ### `dowel`
 
-- The true miss rate may be up to 2.8% and the true false-reject rate up to 10.9% (95% upper bounds). The threshold is set to reject about 5% of good parts; it rejected 13 of the 274 used to set it.
-- The margin is thin. The threshold is 0.339 mm, the weakest defect scores 0.349 mm and the highest good part 0.330 mm.
-- These test images were scored several times during development, so this number is optimistic. An earlier version missed 3 defects and rejected 3 good parts.
+- The true miss rate may be up to 7.3% and the true false-reject rate up to 17.0% (95% upper bounds). The threshold is set to reject about 5% of good parts; it rejected 14 of the 274 used to set it.
+- These test images were scored several times during development. The previous version found all 104 and rejected none, with a thin margin; the change that helps `cable_gland` costs three detections here (see below).
 
 ### `cable_gland`, the second product
 
@@ -36,9 +35,9 @@ The method works on the first product and only partly on the second. Both result
 | Defect | Found |
 |---|---|
 | Bent | 20 / 20 |
-| Cut | 16 / 22 |
-| Hole | 3 / 21 |
-| Thread | 4 / 22 |
+| Cut | 17 / 22 |
+| Hole | 5 / 21 |
+| Thread | 8 / 22 |
 
 Two more defective parts were reported as UNMEASURABLE, not OK.
 
@@ -50,9 +49,23 @@ Two more defective parts were reported as UNMEASURABLE, not OK.
 | Missing pixels on the dark tray joined up into one large "lost patch" | Ignore gaps narrower than 3 pixels |
 | The part hides some of itself from the camera, and the tray ripples higher | Three input limits are now set per product, in `configs/` |
 
-The `dowel` results did not change. The `cable_gland` parameters were committed before its test images were scored, and not tuned afterwards.
+With these changes it found 43 of 85 defects. The parameters were committed before the test images were scored.
 
-**Why holes and thread damage are missed.** Good cable glands already differ from each other: their median score is 0.41 mm, against 0.24 mm for dowels. The threshold therefore ends up at 0.537 mm. The holes and thread damage are shallow, with a median deviation of 0.26 mm and 0.34 mm, so they disappear in that variation. The photos show them clearly, so this product probably needs colour as well as shape. That has not been tried.
+**Second run: hidden surface is not missing material.** The tall part hides some of itself, and the program counted the hidden surface as missing. Good parts got high scores, which pushed the threshold up to 0.537 mm and buried the shallow defects. Now a surface that lies *below* what the camera measured is treated as hidden. Places where the sensor returned nothing still count as missing, because a real hole can look like that.
+
+| | First run | Second run |
+|---|---|---|
+| `cable_gland`: defects found, good rejected, AUROC | 43 / 85, 0 / 21, 0.793 | 50 / 85, 0 / 21, 0.866 |
+| `dowel`: defects found, good rejected, AUROC | 104 / 104, 0 / 26, 1.000 | 101 / 104, 1 / 26, 0.995 |
+| Simulated defects found on `cable_gland` parts not used to design the fix (8 kinds) | 38% | 49% |
+| Simulated defects found on `dowel` (17 kinds) | 79% | 90% |
+
+- The acceptance rules were written down before coding, and the decision was committed before the test images were scored. Both products use the same method.
+- **The fix has a cost on `dowel`.** Two of the three missed parts carry dirt that sticks out. The old version also counted the surface under the dirt as missing, which helped by accident. Keeping the old method for `dowel` only would now mean choosing by test results, so I did not.
+- The `cable_gland` test images have now been scored twice, and the first run influenced which defect sizes I simulated. The second number is therefore less objective than the first.
+- The net gain of 7 defects is 12 newly found and 5 newly missed.
+
+**Why holes and thread damage are missed.** The threshold is 0.362 mm, because good parts differ from each other. Half of the parts with a hole or thread damage score below 0.32 mm, so they disappear in that variation. The photos show them clearly, so this product probably needs colour as well as shape. That has not been tried.
 
 ### Smallest detectable defect
 
@@ -60,23 +73,25 @@ Simulated round defects of known size on validation parts. The share found, with
 
 | `dowel` (34 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Dent, 1 mm deep | 24% (≥ 12%) | 82% (≥ 68%) | 91% (≥ 79%) | 100% (≥ 92%) |
-| Bump, 1 mm high | 29% (≥ 17%) | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) |
-| Missing material | 41% (≥ 27%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Dent, 1 mm deep | 79% (≥ 65%) | 97% (≥ 87%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Bump, 1 mm high | 56% (≥ 40%) | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) |
+| Missing material | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
 
 | `cable_gland` (23 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Dent, 1 mm deep | 0% | 4% (≥ 0%) | 52% (≥ 34%) | 65% (≥ 46%) |
-| Bump, 1 mm high | 4% (≥ 0%) | 0% | 57% (≥ 38%) | 70% (≥ 50%) |
-| Missing material | 4% (≥ 0%) | 74% (≥ 55%) | 91% (≥ 75%) | 96% (≥ 81%) |
+| Dent, 1 mm deep | 35% (≥ 19%) | 61% (≥ 42%) | 70% (≥ 50%) | 78% (≥ 60%) |
+| Bump, 1 mm high | 4% (≥ 0%) | 52% (≥ 34%) | 74% (≥ 55%) | 74% (≥ 55%) |
+| Missing material | 78% (≥ 60%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
-3 of the 34 `dowel` parts were already rejected before any defect was added, so up to 9 points of the small-defect `dowel` figures are not real detections. None of the 23 `cable_gland` parts were.
+Good parts rejected before any defect was added: 2 of the 34 `dowel` parts and 1 of the 23 `cable_gland` parts, so up to 6 and 4 points of these figures are not real detections.
+
+Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was found in 79% of `dowel` and 4% of `cable_gland` trials.
 
 ### Bad scans and repeatability
 
 - Empty tray, foreign object, 40% of points lost, part out of view (simulated): UNMEASURABLE in all 136 `dowel` and 92 `cable_gland` trials.
 - Good parts wrongly reported as UNMEASURABLE: 0 of 300 for `dowel`. For `cable_gland`, 5 of 199 training and validation parts and 0 of 21 test parts.
-- Same part turned, tilted and measured again with added noise (simulated): the score varies by 0.007 to 0.019 mm (standard deviation). The verdict changed in 0 of 40 cases.
+- Same part turned, tilted and measured again with added noise (simulated): the score varies by 0.012 to 0.022 mm (standard deviation). The verdict changed in 1 of 40 cases.
 
 ### Speed
 
@@ -84,9 +99,10 @@ Ryzen 7 5800H, per part, including reading the file. Median (95th percentile):
 
 | | One core | All cores |
 |---|---|---|
-| `dowel`, C++ | 0.88 s (1.09) | 0.22 s (0.25) |
-| `dowel`, Python + Open3D | 1.46 s (1.74) | 0.82 s (0.88) |
-| `cable_gland`, C++ | 4.88 s (5.12) | 0.96 s (1.10) |
+| `dowel` | 1.01 s (1.24) | 0.26 s (0.31) |
+| `cable_gland` | 5.32 s (5.59) | 1.10 s (1.19) |
+
+The occlusion fix itself costs at most 3%, measured against the previous version in the same session.
 
 The Python reference and the C++ program give the same verdict on all 711 parts compared, with scores within 0.0001 mm.
 
@@ -95,7 +111,7 @@ The Python reference and the C++ program give the same verdict on all 711 parts 
 1. Fit the tray surface and keep what rises above it.
 2. Check the scan. An empty tray, a second object, a part touching the image border or too many missing points gives UNMEASURABLE.
 3. Align the part (ICP) with 48 good parts and keep the 20 closest. For `cable_gland` 47 are used, because one of the chosen scans was unusable.
-4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material. At each position the closest of the 20 counts.
+4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material, ignoring surface that is only hidden from the camera. At each position the closest of the 20 counts.
 5. Every region above the threshold is a defect. The threshold keeps 95% of the good parts that are not used as references.
 
 ## Run it
@@ -166,7 +182,7 @@ For a new product, collect scans of good parts and set the limits in a new file 
 
 - Laboratory data, not factory data. The bad scans and the defects of known size are simulated.
 - Only shape is used. Shallow damage, scratches and colour defects are missed.
-- Each new product needs its own good parts and its own input limits. On the second product, half of the defects were still missed.
+- Each new product needs its own good parts and its own input limits. On the second product, 35 of 85 defects are still missed.
 - The tray must cover more than half of the measured points.
 - Foreign objects lower than 4 mm are not reported, because the tray itself is uneven.
 - The reported defect size is an estimate, usually too small for shallow defects.

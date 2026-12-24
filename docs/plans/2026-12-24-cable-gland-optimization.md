@@ -93,14 +93,14 @@ Lõm và lồi hiện có dời điểm đúng theo trục camera, cùng hướn
 - `evaluate_3d.py --skip-test`: tạo mô hình, ngưỡng và `metrics.json` chỉ có `threshold_mm`, không mở file nào trong `test/`.
 - `SHAPES` thành danh sách `(loại, độ sâu mm, đường kính mm)`: 12 mục cũ, thêm `dent 0,5 Ø7`, `hollow 1 Ø4`, `bulge 1 Ø4`, `lost Ø4`, `lost Ø6`.
 
-- [ ] Viết test, chạy, thấy đỏ:
+- [x] Viết test, chạy, thấy đỏ:
   - `test_hollow_and_bulge_follow_the_surface_normal`: trên mặt nghiêng 45°, điểm giữa vùng lỗi dời 1,0 ± 0,05 mm, và phần dời theo pháp tuyến chiếm hơn 95 %
   - `test_hollow_fades_to_nothing_at_its_edge`: điểm ngoài đường kính không đổi; điểm sát mép dời dưới 0,1 mm
   - `test_lost_defect_has_no_valid_points`: `valid_mask` sai ở mọi pixel của mask, đúng như cũ ở ngoài
   - `test_skip_test_never_reads_the_test_split`: chạy trên bộ dữ liệu nhỏ không có thư mục `test` vẫn ra ngưỡng
-- [ ] Viết code, chạy lại, xanh.
-- [ ] Ghi mốc "trước khi sửa" bằng bản C++ hiện tại, cả hai sản phẩm, cả hai nhóm mẫu; chép bốn file JSON sang `results/before-occlusion/`.
-- [ ] Commit `feat: simulate faults along the surface normal and lost patches`
+- [x] Viết code, chạy lại, xanh.
+- [x] Ghi mốc "trước khi sửa" bằng bản C++ hiện tại, cả hai sản phẩm, cả hai nhóm mẫu; chép bốn file JSON sang `results/before-occlusion/`.
+- [x] Commit `feat: simulate faults along the surface normal and lost patches`
 
 ### Task 2: Sửa phép đo ở bản Python
 
@@ -114,14 +114,14 @@ Lõm và lồi hiện có dời điểm đúng theo trục camera, cùng hướn
 - Pixel của điểm mẫu: làm tròn rồi giới hạn trong khung ảnh.
 - Bản đồ sai lệch = max của `extra` (cửa sổ 15), `cut` (cửa sổ 9), `lost` (cửa sổ 15); cả ba tính bằng mm, vẫn một ngưỡng.
 
-- [ ] Viết test, chạy, thấy đỏ:
+- [x] Viết test, chạy, thấy đỏ:
   - `test_hidden_point_is_not_missing_material`: `_split_missing([.5, .5, .5, .5], [0, -2, .3, nan])` trả về `cut = [0, 0, .3, 0]`, `lost = [0, 0, 0, .5]`
   - `test_part_hidden_in_this_view_is_ok`: dựng `Template` trực tiếp, thêm vào `fine` một mảng 4×4 mm nằm dưới bề mặt vật 2 mm (ảnh quét không thể chứa hai độ cao ở một pixel); vật là khối chuẩn → bản đồ giống hệt khi không có mảng đó, lệch ≤ 0,02 mm (bản cũ cho điểm 1,96). *Sửa khi làm: plan đầu ghi "dưới 0,1 mm", nhưng vật bình thường đã có sẵn 0,162 mm nhiễu ở chiều vật → mẫu.*
-- [ ] Viết test giữ an toàn, phải xanh cả trước và sau:
+- [x] Viết test giữ an toàn, phải xanh cả trước và sau:
   - `test_hole_without_returned_points_is_ng`: khối chuẩn, xoá điểm trong hình tròn Ø 6 mm giữa vật, `Limits(max_missing_share=0.35)` → `NG`, đỉnh cách tâm ≤ 10 pixel
   - `test_scores_are_finite_with_empty_pixels`: bản đồ không có NaN khi vật có pixel trống
-- [ ] Viết code, chạy toàn bộ `pytest`, xanh. Thử đổi `lost` thành 0 ở mọi nơi: `test_hole_without_returned_points_is_ng` phải đỏ, rồi hoàn lại.
-- [ ] Commit `feat: do not count hidden surface as missing material`
+- [x] Viết code, chạy toàn bộ `pytest`, xanh. Thử đổi `lost` thành 0 ở mọi nơi: `test_hole_without_returned_points_is_ng` phải đỏ, rồi hoàn lại.
+- [x] Commit `feat: do not count hidden surface as missing material`
 
 ### Task 3: Sửa phép đo ở bản C++
 
@@ -132,23 +132,23 @@ Lõm và lồi hiện có dời điểm đúng theo trục camera, cùng hướn
 - Cùng quy tắc `cut` / `lost` như Task 2.
 - File mô hình có thêm `method: 2`. `load_model` ném lỗi nếu thiếu hoặc khác 2, thông báo có chữ "hãy tạo lại mô hình".
 
-- [ ] Viết test, chạy, thấy đỏ:
+- [x] Viết test, chạy, thấy đỏ:
   - `Inspect.PartHiddenInThisViewIsOk`, `Inspect.HoleWithoutReturnedPointsIsNg`: cùng cảnh và cùng con số với Task 2
   - `ModelFile.RejectsModelFromAnOlderMethod`: xoá dòng `method` khỏi file mô hình → `std::runtime_error`
-- [ ] Viết code. `ctest` xanh, kể cả `ResultDoesNotDependOnThreadCount` và `MissingWingIsNg`.
-- [ ] Commit `feat(cpp): do not count hidden surface as missing material`
+- [x] Viết code. `ctest` xanh, kể cả `ResultDoesNotDependOnThreadCount` và `MissingWingIsNg`.
+- [x] Commit `feat(cpp): do not count hidden surface as missing material`
 
 ### Task 4: Đo lại và quyết định
 
 **Files:** `README.md`, `README.vi.md`, `docs/images/cable_gland.jpg`, `docs/giai-thich/giai-doan-4.md`, spec mục 4
 
-- [ ] Với cả hai sản phẩm: tạo mô hình và ngưỡng mới chỉ từ `train` + `validation`, chạy `characterize_3d.py` với cả hai nhóm mẫu. Dùng `--skip-test`, chưa chấm `test`.
-- [ ] So với `results/before-occlusion/` theo bốn điều kiện nhận hay bỏ, trên nhóm `train`. Ghi quyết định vào cuối plan này và commit **trước khi** chấm `test`.
-- [ ] Chạy `test` của cả hai sản phẩm **một lần**, cả hai bản, rồi `compare_engines.py`: không có vấn đề nào.
-- [ ] Đo thời gian lúc máy rảnh: một nhân và mọi nhân, cả hai sản phẩm.
-- [ ] README ghi ba lần chạy `cable_gland` cạnh nhau (tham số `dowel`; sau giai đoạn 3; sau plan này), nói rõ `test` đã xem hai lần. Cập nhật bảng lỗi giả, tốc độ, hình.
-- [ ] Viết giải thích bằng lời thường: vì sao sản phẩm tự che mình lại làm máy bỏ sót lỗi; giả thuyết nào sai.
-- [ ] Commit `docs: cable_gland results after the occlusion fix`
+- [x] Với cả hai sản phẩm: tạo mô hình và ngưỡng mới chỉ từ `train` + `validation`, chạy `characterize_3d.py` với cả hai nhóm mẫu. Dùng `--skip-test`, chưa chấm `test`.
+- [x] So với `results/before-occlusion/` theo bốn điều kiện nhận hay bỏ, trên nhóm `train`. Ghi quyết định vào cuối plan này và commit **trước khi** chấm `test`.
+- [x] Chạy `test` của cả hai sản phẩm **một lần**, cả hai bản, rồi `compare_engines.py`: không có vấn đề nào.
+- [x] Đo thời gian lúc máy rảnh: một nhân và mọi nhân, cả hai sản phẩm.
+- [x] README ghi ba lần chạy `cable_gland` cạnh nhau (tham số `dowel`; sau giai đoạn 3; sau plan này), nói rõ `test` đã xem hai lần. Cập nhật bảng lỗi giả, tốc độ, hình.
+- [x] Viết giải thích bằng lời thường: vì sao sản phẩm tự che mình lại làm máy bỏ sót lỗi; giả thuyết nào sai.
+- [x] Commit `docs: cable_gland results after the occlusion fix`
 
 **Dừng ở đây, xem lại kết quả trước khi đi tiếp.**
 
@@ -186,3 +186,12 @@ Mức tăng ở phép thử lúc viết plan là 20 điểm; trên mẫu chưa d
 Có chỗ kém đi: trên `dowel`, chỏm cầu lõm Ø 4 mm 84 % → 81 % và lồi 81 % → 77 %.
 
 Ngưỡng mới: `dowel` 0,262 mm (cũ 0,339), `cable_gland` 0,362 mm (cũ 0,537).
+
+## Kết quả trên `test` (chấm một lần, sau khi commit quyết định)
+
+| | Trước | Sau |
+|---|---|---|
+| `cable_gland` | 43/85, loại nhầm 0/21, AUROC 0,793 | 50/85, 0/21, 0,866 (thêm 12 lỗi, mất 5) |
+| `dowel` | 104/104, loại nhầm 0/26, AUROC 1,000 | 101/104, 1/26, 0,995 |
+
+Bản Python và C++ cùng kết luận trên cả 711 mẫu, điểm lệch tối đa 0,0001 mm. Không chỉnh gì sau khi thấy kết quả.

@@ -66,6 +66,8 @@ Hệ quả cần ghi rõ: vật lạ thấp hơn 4 mm nằm trên khay sẽ **kh
 2. Gom các điểm cao hơn `min_height_mm` thành cụm; kiểm tra đầu vào theo mục 3.
 3. Khớp ICP với các mẫu tốt, giữ 20 mẫu giống nhất (bản đầu 7, chọn lại trên `train`).
 4. Đo khoảng cách hai chiều vật ↔ mẫu, lấy sai lệch nhỏ nhất trong 20 mẫu, làm mượt.
+   Chiều mẫu → vật chỉ tính chỗ đo được thấp hơn mẫu và chỗ cảm biến không trả về điểm;
+   điểm mẫu nằm dưới bề mặt đo được là bị che khuất, không phải thiếu.
 5. Mỗi vùng vượt ngưỡng là một lỗi: vị trí, sai lệch lớn nhất, đường kính tương đương.
 
 **Mẫu tham chiếu:** 48 mẫu, lấy đều từ `train`. Đo trên 60 mẫu tốt giữ riêng, mức
