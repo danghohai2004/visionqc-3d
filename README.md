@@ -29,18 +29,11 @@ vision-qc-inspection/
 │   ├── __init__.py
 │   ├── mvtec3d.py               # đọc RGB/XYZ/GT, list sample, thống kê
 │   ├── baseline3d.py            # tách nền, so khớp mẫu, bản đồ sai lệch
-│   ├── train.py                 # huấn luyện PatchCore (sẽ làm)
-│   ├── infer.py                 # 1 ảnh → OK/NG + heatmap (sẽ làm)
-│   ├── evaluate.py              # AUROC, chọn ngưỡng, FN/FP
-│   ├── robustness.py            # thử ảnh tối, mờ, xoay, mất điểm
-│   ├── export_onnx.py           # xuất ONNX
-│   ├── database.py              # lịch sử SQLite
-│   └── measure.py               # đo kích thước (để sau)
+│   └── evaluate.py              # AUROC, chọn ngưỡng, FN/FP
 ├── scripts/
 │   ├── inspect_dataset.py       # kiểm tra dataset + visualize point cloud
 │   └── evaluate_3d.py           # chạy và đánh giá baseline 3D
 ├── cpp/                         # suy luận C++ (sẽ làm)
-├── app/                         # giao diện PySide6 (sẽ làm)
 ├── tests/
 │   ├── test_mvtec3d.py
 │   ├── test_baseline3d.py
