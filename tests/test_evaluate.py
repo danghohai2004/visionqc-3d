@@ -1,0 +1,36 @@
+"""Kiểm thử các chỉ số đánh giá."""
+
+import numpy as np
+import pytest
+
+from visionqc.evaluate import auroc, confusion, threshold_from_good
+
+
+def test_auroc_perfect_reversed_and_tied() -> None:
+    assert auroc([3, 4], [1, 2]) == 1.0
+    assert auroc([1, 2], [3, 4]) == 0.0
+    assert auroc([1, 1], [1, 1]) == 0.5
+
+
+def test_auroc_partial_order() -> None:
+    # cặp (lỗi, tốt) xếp đúng: 3>1, 3>2, 1.5>1 → 3/4
+    assert auroc([3, 1.5], [1, 2]) == 0.75
+
+
+def test_auroc_rejects_empty_class() -> None:
+    with pytest.raises(ValueError):
+        auroc([], [1.0])
+
+
+def test_threshold_keeps_requested_share_of_good_parts() -> None:
+    good = np.arange(1, 101, dtype=float)
+
+    assert (good > threshold_from_good(good, 0.95)).sum() == 5
+    assert (good > threshold_from_good(good, 1.0)).sum() == 0
+
+
+def test_confusion_counts_missed_defects_and_false_rejects() -> None:
+    result = confusion([0.1, 0.9, 0.2, 0.8, 0.5], [False, False, True, True, True], 0.5)
+
+    # đúng bằng ngưỡng vẫn là OK
+    assert result == {"TP": 1, "FN": 2, "FP": 1, "TN": 1}

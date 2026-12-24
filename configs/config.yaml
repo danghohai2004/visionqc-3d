@@ -7,5 +7,8 @@ dataset:
   depth_unit: m             # tọa độ XYZ tính bằng mét
   invalid_value: 0.0        # pixel XYZ = (0, 0, 0) là điểm không hợp lệ
 
+baseline3d:
+  templates: 24             # số mẫu tốt trong train dùng làm tham chiếu
+
 threshold:
-  ok_ng: 0.5                # ngưỡng tạm thời, sẽ chọn lại trên validation
+  validation_keep: 0.95     # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt của validation
