@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import tifffile
 from PIL import Image
-
-LABEL_NAMES: dict[int, str] = {
-    0: "good",
-    253: "cut",
-    254: "contamination",
-    255: "bent",
-}
 
 SPLITS = ("train", "validation", "test")
 
@@ -33,6 +27,12 @@ class Sample:
     @property
     def is_good(self) -> bool:
         return self.defect_type == "good"
+
+
+def load_label_names(root: str | Path) -> dict[int, str]:
+    """Tên của từng giá trị trong mask, mỗi sản phẩm một bộ khác nhau."""
+    names = json.loads((Path(root) / "class_ids.json").read_text(encoding="utf-8"))
+    return {int(value): name for value, name in names.items()}
 
 
 def _find_xyz(xyz_dir: Path, stem: str) -> Path:
@@ -79,6 +79,13 @@ def _samples_in_folder(
                 gt_path=gt_path,
             )
         )
+    if not samples:
+        raise FileNotFoundError(f"Không có ảnh RGB nào trong {rgb_dir}")
+    # File thừa nghĩa là thiếu ảnh RGB; bỏ qua thì số mẫu bị hụt mà không ai biết.
+    known = {sample.stem for sample in samples}
+    for path in [*xyz_dir.glob("*.tif*"), *gt_dir.glob("*.png")]:
+        if path.stem not in known:
+            raise FileNotFoundError(f"Không tìm thấy ảnh RGB cho {path}")
     return samples
 
 

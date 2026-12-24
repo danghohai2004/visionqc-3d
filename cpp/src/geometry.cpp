@@ -1,0 +1,249 @@
+#include "visionqc/geometry.hpp"
+
+#include <flann/flann.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <stdexcept>
+
+namespace visionqc {
+namespace {
+
+constexpr std::size_t kClusterMinPoints = 8;
+constexpr int kIcpIterations = 30;
+constexpr double kIcpTolerance = 1e-6;
+
+// Fit z = ax + by + c, loại dần điểm xa: nền chiếm đa số điểm nên là đủ.
+Eigen::Vector3d fit_ground(const Points& points) {
+    Eigen::Vector3d plane = Eigen::Vector3d::Zero();
+    std::vector<double> residual(points.cols(), 0.0);
+    const auto refit = [&](const auto& is_ground) {
+        Eigen::Matrix3d lhs = Eigen::Matrix3d::Zero();
+        Eigen::Vector3d rhs = Eigen::Vector3d::Zero();
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            if (!is_ground(residual[i])) continue;
+            const Eigen::Vector3d row(points(0, i), points(1, i), 1.0);
+            lhs += row * row.transpose();
+            rhs += row * points(2, i);
+        }
+        plane = lhs.ldlt().solve(rhs);
+        for (Eigen::Index i = 0; i < points.cols(); ++i) {
+            const Eigen::Vector3d row(points(0, i), points(1, i), 1.0);
+            residual[i] = std::abs(points(2, i) - plane.dot(row));
+        }
+    };
+    // Vật cao kéo lệch lần fit đầu tới cả chục mm, nên trước tiên chỉ giữ nửa số
+    // điểm gần mặt phẳng nhất, chưa dùng giới hạn tính bằng mm.
+    double half = 0.0;
+    for (int round = 0; round < 5; ++round) {
+        refit([&](double r) { return r <= half; });
+        std::vector<double> sorted = residual;
+        const auto middle = sorted.begin() + (sorted.size() - 1) / 2;
+        std::nth_element(sorted.begin(), middle, sorted.end());
+        half = *middle;
+    }
+    refit([&](double r) { return r <= half; });
+    for (const double limit : {5.0, 2.0, 1.0, 1.0}) {
+        refit([&](double r) { return r < limit; });
+    }
+    return plane;
+}
+
+// DBSCAN trên hình chiếu xuống nền, để thành đứng không tách vật làm đôi.
+std::vector<std::vector<int>> cluster_raised(const Points& points, const Limits& limits) {
+    std::vector<int> raised;
+    for (Eigen::Index i = 0; i < points.cols(); ++i) {
+        if (points(2, i) > limits.min_height_mm) raised.push_back(static_cast<int>(i));
+    }
+    if (raised.empty()) return {};
+    Points footprint = select(points, raised);
+    footprint.row(2).setZero();
+    const NearestNeighbor tree(footprint);
+
+    constexpr int kUnseen = -2, kNoise = -1;
+    std::vector<int> label(raised.size(), kUnseen);
+    std::vector<std::vector<int>> clusters;
+    for (std::size_t seed = 0; seed < raised.size(); ++seed) {
+        if (label[seed] != kUnseen) continue;
+        std::vector<int> queue = tree.within(footprint.col(seed), limits.cluster_radius_mm);
+        if (queue.size() < kClusterMinPoints) {
+            label[seed] = kNoise;
+            continue;
+        }
+        const int current = static_cast<int>(clusters.size());
+        label[seed] = current;
+        for (std::size_t next = 0; next < queue.size(); ++next) {
+            const int i = queue[next];
+            if (label[i] == kNoise) label[i] = current;
+            if (label[i] != kUnseen) continue;
+            label[i] = current;
+            const std::vector<int> around = tree.within(footprint.col(i), limits.cluster_radius_mm);
+            if (around.size() >= kClusterMinPoints) {
+                queue.insert(queue.end(), around.begin(), around.end());
+            }
+        }
+        clusters.emplace_back();
+    }
+    for (std::size_t i = 0; i < raised.size(); ++i) {
+        if (label[i] >= 0) clusters[label[i]].push_back(raised[i]);
+    }
+    std::stable_sort(clusters.begin(), clusters.end(),
+                     [](const auto& a, const auto& b) { return a.size() > b.size(); });
+    return clusters;
+}
+
+flann::SearchParams exact_search() {
+    flann::SearchParams params(flann::FLANN_CHECKS_UNLIMITED);
+    params.sorted = false;
+    params.cores = 1;  // song song hoá nằm ở inspector.cpp
+    return params;
+}
+
+// FLANN chỉ đọc dữ liệu nhưng nhận con trỏ không const; Eigen 3×N theo cột trùng
+// bố cục với ma trận N×3 theo hàng.
+flann::Matrix<double> view(const Points& points) {
+    return {const_cast<double*>(points.data()), std::size_t(points.cols()), 3};
+}
+
+}  // namespace
+
+cv::Mat1b Scene::mask(const std::vector<int>& index) const {
+    cv::Mat1b out(valid.size(), uchar{0});
+    for (const int i : index) out(pixels[i]) = 255;
+    return out;
+}
+
+struct NearestNeighbor::Tree {
+    explicit Tree(Points cloud) : points(std::move(cloud)), index(view(points), {}) {
+        index.buildIndex();
+    }
+
+    Points points;
+    flann::KDTreeSingleIndex<flann::L2_Simple<double>> index;
+};
+
+NearestNeighbor::NearestNeighbor(Points points) {
+    if (points.cols() == 0) throw std::invalid_argument("Đám mây điểm rỗng");
+    tree_ = std::make_shared<const Tree>(std::move(points));
+}
+
+const Points& NearestNeighbor::points() const { return tree_->points; }
+
+NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries) const {
+    const std::size_t count = queries.cols();
+    Matches out{std::vector<int>(count), std::vector<double>(count)};
+    if (count == 0) return out;
+    flann::Matrix<int> index(out.index.data(), count, 1);
+    flann::Matrix<double> squared(out.squared.data(), count, 1);
+    tree_->index.knnSearch(view(queries), index, squared, 1, exact_search());
+    return out;
+}
+
+std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double radius) const {
+    std::vector<std::vector<int>> index;
+    std::vector<std::vector<double>> squared;
+    tree_->index.radiusSearch(view(query), index, squared, float(radius * radius), exact_search());
+    return std::move(index[0]);
+}
+
+Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits) {
+    Scene scene;
+    scene.valid = cv::Mat1b(xyz_m.size(), uchar{0});
+    for (int row = 0; row < xyz_m.rows; ++row) {
+        for (int col = 0; col < xyz_m.cols; ++col) {
+            const cv::Vec3f& p = xyz_m(row, col);
+            const bool finite =
+                std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]);
+            if (!finite || (p[0] == 0 && p[1] == 0 && p[2] == 0)) continue;
+            scene.valid(row, col) = 255;
+            scene.pixels.emplace_back(col, row);
+        }
+    }
+    scene.points.resize(3, static_cast<Eigen::Index>(scene.pixels.size()));
+    if (scene.pixels.size() < 3) return scene;
+    for (std::size_t i = 0; i < scene.pixels.size(); ++i) {
+        const cv::Vec3f& p = xyz_m(scene.pixels[i]);
+        scene.points.col(i) = Eigen::Vector3d(p[0], p[1], p[2]) * 1000.0;
+    }
+
+    const Eigen::Vector3d plane = fit_ground(scene.points);
+    const double scale = std::sqrt(plane.x() * plane.x() + plane.y() * plane.y() + 1.0);
+    const Eigen::Vector3d normal = Eigen::Vector3d(plane.x(), plane.y(), -1.0) / scale;
+    const Eigen::Vector3d x_axis = Eigen::Vector3d::UnitY().cross(normal).normalized();
+    Eigen::Matrix3d axes;
+    axes << x_axis.transpose(), normal.cross(x_axis).transpose(), normal.transpose();
+    scene.points = axes * scene.points;
+    scene.points.row(2).array() += plane.z() / scale;
+    scene.clusters = cluster_raised(scene.points, limits);
+    return scene;
+}
+
+Points select(const Points& points, const std::vector<int>& index) {
+    Points out(3, static_cast<Eigen::Index>(index.size()));
+    for (std::size_t i = 0; i < index.size(); ++i) out.col(i) = points.col(index[i]);
+    return out;
+}
+
+Points transform(const Eigen::Matrix4d& pose, const Points& points) {
+    return (pose.topLeftCorner<3, 3>() * points).colwise() + pose.topRightCorner<3, 1>();
+}
+
+Points downsample(const Points& points, double voxel) {
+    if (points.cols() == 0) return points;
+    const Eigen::Vector3d origin = points.rowwise().minCoeff().array() - voxel / 2;
+    std::map<std::array<int, 3>, std::pair<Eigen::Vector3d, int>> cells;
+    for (Eigen::Index i = 0; i < points.cols(); ++i) {
+        const Eigen::Vector3d cell = ((points.col(i) - origin) / voxel).array().floor();
+        auto& [sum, count] =
+            cells.try_emplace({int(cell.x()), int(cell.y()), int(cell.z())},
+                              Eigen::Vector3d::Zero(), 0).first->second;
+        sum += points.col(i);
+        ++count;
+    }
+    Points out(3, static_cast<Eigen::Index>(cells.size()));
+    Eigen::Index next = 0;
+    for (const auto& [key, cell] : cells) out.col(next++) = cell.first / cell.second;
+    return out;
+}
+
+Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
+                    const Eigen::Matrix4d& initial) {
+    Eigen::Matrix4d pose = initial;
+    Points moved = transform(pose, source);
+    Points from(3, source.cols()), to(3, source.cols());
+    double fitness = 0, rmse = 0;
+    // Ghép mỗi điểm nguồn với điểm đích gần nhất trong bán kính cho phép.
+    const auto match = [&]() -> Eigen::Index {
+        const NearestNeighbor::Matches found = target.nearest(moved);
+        Eigen::Index count = 0;
+        double error = 0;
+        for (Eigen::Index i = 0; i < moved.cols(); ++i) {
+            if (found.squared[i] >= radius * radius) continue;
+            from.col(count) = moved.col(i);
+            to.col(count++) = target.points().col(found.index[i]);
+            error += found.squared[i];
+        }
+        fitness = double(count) / double(source.cols());
+        rmse = count ? std::sqrt(error / double(count)) : 0.0;
+        return count;
+    };
+    Eigen::Index count = match();
+    for (int i = 0; i < kIcpIterations && count > 0; ++i) {
+        const double fitness_before = fitness, rmse_before = rmse;
+        const Eigen::Matrix4d update =
+            Eigen::umeyama(from.leftCols(count), to.leftCols(count), false);
+        pose = update * pose;
+        moved = transform(update, moved);
+        count = match();
+        if (std::abs(fitness_before - fitness) < kIcpTolerance &&
+            std::abs(rmse_before - rmse) < kIcpTolerance) {
+            break;
+        }
+    }
+    return pose;
+}
+
+}  // namespace visionqc

@@ -1,0 +1,161 @@
+"""Kiểm thử kết luận OK / NG / không đo được."""
+
+import numpy as np
+import pytest
+
+from scenes import SIZE, make_scene
+from visionqc.baseline3d import Limits, make_template
+from visionqc.inspection import Verdict, find_defects, inspect
+
+THRESHOLD = 0.5
+
+
+@pytest.fixture(scope="module")
+def templates():
+    return [make_template(make_scene(angle)) for angle in (0, 5)]
+
+
+def test_find_defects_separates_regions_and_sorts_by_peak() -> None:
+    heat = np.zeros((50, 50))
+    heat[5:9, 5:9] = 1.0
+    heat[30:40, 30:40] = 2.0
+    heat[35, 36] = 3.0
+
+    defects = find_defects(heat, THRESHOLD, pixel_mm=0.2)
+
+    assert [defect.peak_mm for defect in defects] == [3.0, 1.0]
+    assert (defects[0].row, defects[0].col) == (35, 36)
+    # 100 pixel ↔ đường kính tương đương 11,28 pixel
+    assert defects[0].size_mm == pytest.approx(11.28 * 0.2, abs=0.01)
+
+
+def test_find_defects_joins_diagonal_neighbours() -> None:
+    heat = np.zeros((10, 10))
+    heat[2, 2] = heat[3, 3] = 1.0
+
+    assert len(find_defects(heat, THRESHOLD, pixel_mm=0.2)) == 1
+
+
+def test_find_defects_on_clean_map_is_empty() -> None:
+    assert find_defects(np.zeros((10, 10)), THRESHOLD, pixel_mm=0.2) == []
+
+
+def test_good_part_is_ok(templates) -> None:
+    result = inspect(make_scene(40), templates, THRESHOLD)
+
+    assert result.verdict is Verdict.OK
+    assert result.reason == ""
+    assert result.score_mm < THRESHOLD
+    assert result.defects == []
+
+
+def test_dented_part_is_ng_with_location_and_size(templates) -> None:
+    def dent(height, u, v):
+        height[np.hypot(u + 8, v) < 2.5] -= 2.0
+
+    result = inspect(make_scene(0, dent), templates, THRESHOLD)
+
+    assert result.verdict is Verdict.NG
+    defect = result.defects[0]
+    assert abs(defect.col - (SIZE / 2 - 32)) < 10
+    assert abs(defect.row - SIZE / 2) < 10
+    assert 3.0 < defect.size_mm < 8.0
+
+
+def _empty(height, u, v):
+    height[:] = 0.0
+
+
+def _ground_ripple_only(height, u, v):
+    height[:] = np.where(np.abs(u) < 10, 2.9, 0.0)
+
+
+def _foreign_block(height, u, v):
+    height[(np.abs(u) < 2) & (np.abs(v - 18) < 2)] = 6.0
+
+
+def _shifted_out(height, u, v):
+    height[:] = np.where((u > 5) & (np.abs(v) < 5), 8.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    ("edit", "reason"),
+    [
+        (_empty, "no_part"),
+        (_ground_ripple_only, "no_part"),
+        (_foreign_block, "extra_object"),
+        (_shifted_out, "part_out_of_view"),
+    ],
+)
+def test_abnormal_scene_is_unmeasurable(templates, edit, reason) -> None:
+    result = inspect(make_scene(edit=edit), templates, THRESHOLD)
+
+    assert result.verdict is Verdict.UNMEASURABLE
+    assert result.reason == reason
+    assert result.score_mm is None
+
+
+@pytest.mark.parametrize("lost_share", [0.4, 0.9, 1.0])
+def test_lost_points_are_unmeasurable_not_ng(templates, lost_share) -> None:
+    xyz = make_scene()
+    xyz[np.random.default_rng(0).random(xyz.shape[:2]) < lost_share] = 0.0
+
+    result = inspect(xyz, templates, THRESHOLD)
+
+    assert result.verdict is Verdict.UNMEASURABLE
+    assert result.reason == "missing_points"
+
+
+def test_lost_patch_at_part_end_is_unmeasurable_not_ng(templates) -> None:
+    xyz = make_scene()
+    xyz[80:120, 130:165] = 0.0  # cảm biến mất trọn một đầu vật
+
+    result = inspect(xyz, templates, THRESHOLD)
+
+    assert result.verdict is Verdict.UNMEASURABLE
+    assert result.reason == "missing_points"
+
+
+def test_speckled_tray_is_not_a_lost_patch(templates) -> None:
+    # Khay tối làm cảm biến mất điểm lấm tấm; các đốm chạm nhau không phải một mảng.
+    xyz = make_scene()
+    lost = np.random.default_rng(0).random(xyz.shape[:2]) < 0.4
+    lost[60:140, 35:165] = False  # vật và viền quanh vật vẫn đủ điểm
+    xyz[lost] = 0.0
+
+    assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.OK
+
+
+def _wing_apart(height, u, v):
+    height[(np.abs(u + 5) < 3) & (v >= 5) & (v < 8)] = 0.0
+    height[(np.abs(u + 5) < 3) & (v >= 7) & (v < 10)] = 5.0  # khe 2 mm
+
+
+def test_limits_belong_to_the_product(templates) -> None:
+    split = make_scene(edit=_wing_apart)
+    holed = make_scene()
+    holed[92:108, 55:75] = 0.0
+    loose = Limits(cluster_radius_mm=3.0, max_missing_share=0.5)
+
+    assert inspect(split, templates, THRESHOLD).reason == "extra_object"
+    assert inspect(holed, templates, THRESHOLD).reason == "missing_points"
+    assert inspect(split, templates, THRESHOLD, loose).score_mm is not None
+    assert inspect(holed, templates, THRESHOLD, loose).score_mm is not None
+
+
+def _ripple_beside_part(height, u, v):
+    height[(np.abs(u) < 10) & (v > -9) & (v <= -5)] = 3.0
+
+
+def test_tray_ripple_beside_the_part_is_not_part_of_it(templates) -> None:
+    xyz = make_scene(edit=_ripple_beside_part)
+
+    assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.NG
+    assert inspect(xyz, templates, THRESHOLD, Limits(min_height_mm=3.5)).verdict is Verdict.OK
+
+
+def test_few_flying_points_do_not_block_inspection(templates) -> None:
+    xyz = make_scene()
+    xyz[20:23, 20:23, 2] -= 0.025  # 9 pixel bay cao 25 mm, có thật trong dữ liệu
+
+    assert inspect(xyz, templates, THRESHOLD).verdict is Verdict.OK

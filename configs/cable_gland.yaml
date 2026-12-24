@@ -1,0 +1,19 @@
+# Sản phẩm thứ hai: ốc siết cáp, cao gần 40 mm nên tự che khuất nhiều.
+category: cable_gland
+dataset:
+  name: mvtec_3d_ad
+  root: datasets/mvtec_3d_ad/cable_gland
+  image_size: [400, 400]
+  depth_unit: m
+  invalid_value: 0.0
+
+baseline3d:
+  templates: 48
+
+inspection:                 # đo trên mẫu tốt của sản phẩm này
+  cluster_radius_mm: 2.0    # 1 mm: bóng che tách vành nhựa khỏi thân; 3 mm: hút điểm nhiễu
+  max_missing_share: 0.35   # mẫu tốt mất tối đa 28 % vì tự che khuất
+  min_height_mm: 4.0        # khay có chỗ gợn quá 3 mm sát sản phẩm
+
+threshold:
+  good_keep: 0.95
