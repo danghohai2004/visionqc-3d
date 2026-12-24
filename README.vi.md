@@ -15,7 +15,7 @@ Dự án đang ở giai đoạn prototype trên benchmark, chưa phải hệ th�
 - [x] Đánh giá: AUROC, FN/FP, bảng đánh đổi ngưỡng, cỡ lỗi phát hiện được, độ lặp lại.
 - [x] Bộ kiểm tra bằng C++, cho cùng kết luận với bản Python trên cả 711 mẫu đối chiếu.
 - [x] Sản phẩm thứ hai (`cable_gland`): đo được, còn sót 35/85 lỗi.
-- [x] README tiếng Anh. CI đã chạy thử trong Ubuntu 24.04 sạch, chưa chạy trên GitHub.
+- [x] README tiếng Anh. CI dựng chương trình và chạy test trên GitHub, đã đạt.
 
 ## Cấu trúc
 

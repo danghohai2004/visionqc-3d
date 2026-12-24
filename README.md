@@ -225,6 +225,10 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 
 Code comments and program messages are in Vietnamese.
 
+## Licence
+
+The code is under the [MIT licence](LICENSE). It does not cover the dataset or the images in `docs/images/`, which allow non-commercial use only; see below.
+
 ## Dataset
 
 Paul Bergmann, Xin Jin, David Sattlegger, Carsten Steger: *The MVTec 3D-AD Dataset for Unsupervised 3D Anomaly Detection and Localization*, VISAPP 2022. The dataset and the images in `docs/images/` are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

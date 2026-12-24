@@ -65,4 +65,4 @@ Không. Tắc kê vẫn cùng kết luận ở mọi mẫu. Hai bản Python và
 **CI là gì, để làm gì?**
 Mỗi lần đẩy code lên GitHub, một máy sạch sẽ tự build và chạy toàn bộ test, hỏng thì báo đỏ.
 Tôi đã chạy đúng các bước đó trong một Ubuntu mới tinh, và thử làm hỏng code để chắc là nó báo
-đỏ. Nó chưa chạy trên GitHub thật vì dự án chưa được đẩy lên.
+đỏ. Sau khi đẩy dự án lên GitHub, nó đã chạy thật và đạt.
