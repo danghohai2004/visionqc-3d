@@ -129,12 +129,6 @@ def _part_index(scene: Scene) -> np.ndarray:
     return scene.clusters[0]
 
 
-def object_mask(xyz: np.ndarray) -> np.ndarray:
-    """Mask (H, W) các pixel thuộc vật thể."""
-    scene = read_scene(xyz)
-    return scene.mask(_part_index(scene))
-
-
 def _canonical_pose(points: np.ndarray) -> np.ndarray:
     """Ma trận 4×4 đưa tâm vật về gốc và trục dài về trục x."""
     center = points[:, :2].mean(axis=0)
@@ -269,8 +263,3 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
             _box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
         ]
     )
-
-
-def anomaly_map(xyz: np.ndarray, templates: list[Template]) -> np.ndarray:
-    """Bản đồ sai lệch tính thẳng từ ảnh XYZ."""
-    return deviation_map(read_scene(xyz), templates)

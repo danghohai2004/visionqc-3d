@@ -7,9 +7,8 @@ from scenes import PITCH, SIZE, make_scene
 from visionqc.baseline3d import (
     Template,
     _split_missing,
-    anomaly_map,
+    deviation_map,
     make_template,
-    object_mask,
     plane_frame,
     read_scene,
 )
@@ -18,6 +17,10 @@ from visionqc.baseline3d import (
 @pytest.fixture(scope="module")
 def templates():
     return [make_template(make_scene(angle)) for angle in (0, 5)]
+
+
+def anomaly_map(xyz, templates):
+    return deviation_map(read_scene(xyz), templates)
 
 
 def test_plane_frame_measures_height_above_tilted_ground() -> None:
@@ -49,16 +52,6 @@ def test_plane_frame_is_repeatable_on_noisy_ground() -> None:
         np.testing.assert_array_equal(plane_frame(xyz)[0], first)
 
 
-def test_object_mask_ignores_small_separate_blob() -> None:
-    def add_blob(height, u, v):
-        height[(np.abs(u - 20) < 1) & (np.abs(v - 20) < 1)] = 5.0
-
-    mask = object_mask(make_scene(edit=add_blob))
-
-    assert mask[SIZE // 2, SIZE // 2]
-    assert not mask[SIZE // 2 + 80, SIZE // 2 + 80]
-
-
 def test_read_scene_lists_clusters_largest_first() -> None:
     def add_blob(height, u, v):
         height[(np.abs(u - 20) < 1) & (np.abs(v - 20) < 1)] = 5.0
@@ -66,7 +59,9 @@ def test_read_scene_lists_clusters_largest_first() -> None:
     scene = read_scene(make_scene(edit=add_blob))
 
     assert len(scene.clusters) == 2
-    assert len(scene.clusters[0]) > len(scene.clusters[1])
+    part = scene.mask(scene.clusters[0])
+    assert part[SIZE // 2, SIZE // 2]
+    assert not part[SIZE // 2 + 80, SIZE // 2 + 80]
     assert scene.mask(scene.clusters[1])[SIZE // 2 + 80, SIZE // 2 + 80]
 
 
@@ -77,12 +72,12 @@ def test_read_scene_of_empty_tray_has_no_clusters() -> None:
     assert read_scene(make_scene(edit=remove_all)).clusters == []
 
 
-def test_object_mask_raises_when_nothing_on_ground() -> None:
+def test_template_of_empty_tray_is_an_error() -> None:
     def remove_all(height, u, v):
         height[:] = 0.0
 
     with pytest.raises(ValueError, match="vật thể"):
-        object_mask(make_scene(edit=remove_all))
+        make_template(make_scene(edit=remove_all))
 
 
 @pytest.mark.parametrize("angle", [40, 175, 290])
@@ -114,7 +109,7 @@ def test_defect_is_detected_and_localized(templates, edit, center) -> None:
     assert np.hypot(peak[0] - x, peak[1] - y) < 4.0
 
 
-def test_anomaly_map_requires_templates() -> None:
+def test_deviation_map_requires_templates() -> None:
     with pytest.raises(ValueError, match="mẫu"):
         anomaly_map(make_scene(), [])
 

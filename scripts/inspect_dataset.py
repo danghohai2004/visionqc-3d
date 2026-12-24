@@ -136,7 +136,7 @@ def save_visualizations(sample, out_dir: Path, show: bool = False) -> tuple[Path
     xyz = load_xyz(sample.xyz_path)
     mask = valid_mask(xyz)
     # Nền của MVTec 3D-AD là mặt phẳng tối nhưng vẫn có điểm 3D hợp lệ;
-    # lọc theo độ sáng chỉ để hiển thị vật thể rõ hơn (không dùng khi train).
+    # lọc theo độ sáng chỉ để hiển thị vật thể rõ hơn.
     luma = rgb.mean(axis=-1)
     fg_mask = mask & (luma > 40)
     if int(fg_mask.sum()) >= 100:
