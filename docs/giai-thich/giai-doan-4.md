@@ -43,5 +43,15 @@ Chọn cách tốt nhất trong nhiều cách trên ít mẫu thì luôn bị l�
 của ốc siết cáp đã chấm hai lần, nên lần sau kém khách quan hơn lần đầu.
 
 **Vì sao vẫn sót ren mòn và lỗ thủng nhỏ?**
-Chúng quá nông so với chênh lệch giữa các ốc tốt. Mắt người thấy rõ trên ảnh màu, nên bước tiếp
-theo hợp lý là thử ảnh màu. Việc đó chưa làm.
+Chúng quá nông so với chênh lệch giữa các ốc tốt. Mắt người thấy rõ trên ảnh màu, nên tôi đã thử
+ảnh màu.
+
+**Thử ảnh màu ra sao?**
+Cho máy xem 47 ốc tốt, rồi tìm chỗ nào trên ốc mới trông không giống ốc nào đã xem. Trên vết giả,
+máy bắt được 75% vết sẫm nhưng chỉ 58% vết xước, trong khi mức đặt trước là 60% cho cả hai. Ghép
+với phần 3D thì mỗi bên phải nới ngưỡng để không loại nhầm nhiều hơn, nên phần 3D bắt lỗi kém đi
+khoảng 5 điểm. Vì vậy chưa đưa vào.
+
+**Vì sao chưa đạt?**
+Một phần vì chữ và logo dập nổi trên ốc tốt cũng bị coi là lạ: 47 ốc chưa đủ để máy thấy chữ đó ở
+mọi góc. Cho máy xem nhiều ốc tốt hơn có thể giúp, nhưng chưa thử.

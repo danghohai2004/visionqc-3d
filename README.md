@@ -65,7 +65,9 @@ With these changes it found 43 of 85 defects. The parameters were committed befo
 - The `cable_gland` test images have now been scored twice, and the first run influenced which defect sizes I simulated. The second number is therefore less objective than the first.
 - The net gain of 7 defects is 12 newly found and 5 newly missed.
 
-**Why holes and thread damage are missed.** The threshold is 0.362 mm, because good parts differ from each other. Half of the parts with a hole or thread damage score below 0.32 mm, so they disappear in that variation. The photos show them clearly, so this product probably needs colour as well as shape. That has not been tried.
+**Why holes and thread damage are missed.** The threshold is 0.362 mm, because good parts differ from each other. Half of the parts with a hole or thread damage score below 0.32 mm, so they disappear in that variation. The photos show them clearly, so this product probably needs colour as well as shape.
+
+**Colour trial: not adopted.** I ran PatchCore (anomalib, ResNet-18) on the colour images, with marks simulated on good parts and limits fixed beforehand. The test images were not used. On 24 parts kept for confirmation it found 75% of dark marks (Ø 3 mm) and 58% of scuffs (Ø 7 mm); the limit was 60% for both. Combined with the 3D score at the same 5% false-reject rate, the share of simulated 3D defects found fell from 55% to 50%, and the limit was 5 points. Both misses are narrow, but a second group of 24 parts gave the same verdict. Several of the highest scores on good parts came from the embossed lettering, so more reference parts may help; that has not been tried.
 
 ### Smallest detectable defect
 
@@ -181,7 +183,7 @@ For a new product, collect scans of good parts and set the limits in a new file 
 ## Limitations
 
 - Laboratory data, not factory data. The bad scans and the defects of known size are simulated.
-- Only shape is used. Shallow damage, scratches and colour defects are missed.
+- Only shape is used. Shallow damage, scratches and colour defects are missed. A first colour trial did not reach its limits.
 - Each new product needs its own good parts and its own input limits. On the second product, 35 of 85 defects are still missed.
 - The tray must cover more than half of the measured points.
 - Foreign objects lower than 4 mm are not reported, because the tray itself is uneven.

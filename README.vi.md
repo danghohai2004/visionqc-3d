@@ -229,7 +229,9 @@ Kết quả lần hai:
 
 Hai mẫu lỗi khác ra `UNMEASURABLE`, không phải `OK`. Trong 199 mẫu tốt giữ riêng của `train` và `validation` có 5 mẫu bị báo `UNMEASURABLE`.
 
-Lỗi thủng và hỏng ren bị sót vì chúng nông: một nửa số mẫu này có điểm dưới 0,32 mm, trong khi ngưỡng là 0,362 mm vì các mẫu tốt vốn đã khác nhau. Ảnh màu nhìn rõ các lỗi này, nên sản phẩm này có lẽ cần dùng thêm màu; việc đó chưa thử.
+Lỗi thủng và hỏng ren bị sót vì chúng nông: một nửa số mẫu này có điểm dưới 0,32 mm, trong khi ngưỡng là 0,362 mm vì các mẫu tốt vốn đã khác nhau. Ảnh màu nhìn rõ các lỗi này, nên sản phẩm này có lẽ cần dùng thêm màu.
+
+**Đã thử ảnh màu, chưa đưa vào.** PatchCore (anomalib, ResNet-18), vết giả trên mẫu tốt, không dùng ảnh `test`. Trên 24 mẫu để riêng: bắt 75% vết sẫm Ø 3 mm và 58% vết xước Ø 7 mm (mức đặt trước: 60% cả hai). Ghép với 3D ở cùng mức loại nhầm 5% thì tỉ lệ bắt lỗi 3D giảm từ 55% xuống 50% (mức cho phép: 5 điểm). Chi tiết trong [kế hoạch](docs/plans/2026-12-24-cable-gland-optimization.md).
 
 Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 
@@ -246,7 +248,7 @@ Lỗi giả trên 23 mẫu `validation` (cận dưới 95%):
 - Vật lạ thấp hơn 4 mm trên khay không được phát hiện, vì bản thân mặt khay gợn tới 2,9 mm.
 - Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
 - Mỗi sản phẩm mới cần bộ mẫu tốt và giới hạn đầu vào riêng. Trên sản phẩm thứ hai vẫn sót 35/85 lỗi.
-- Chỉ dùng hình dạng. Hư hại nông, vết xước, lỗi màu sẽ bị sót.
+- Chỉ dùng hình dạng. Hư hại nông, vết xước, lỗi màu sẽ bị sót. Lần thử ảnh màu đầu tiên chưa đạt mức đặt ra.
 - Mặt khay phải chiếm hơn nửa số điểm đo được.
 
 ### Tốc độ

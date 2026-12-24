@@ -158,11 +158,21 @@ Phép thử bỏ đi, không commit code. Chỉ làm sau khi xem kết quả Tas
 
 Ý tưởng: một mạng nhận dạng ảnh đã huấn luyện sẵn mô tả từng vùng nhỏ của ảnh màu; vùng nào không giống vùng nào của các mẫu tốt thì là lỗi. Không cần huấn luyện. OpenCV 4.6 đang dùng có sẵn phần chạy mạng (`dnn`), nên nếu đáng làm thì bản C++ không cần thư viện mới.
 
-- [ ] Tải hai thứ vào thư mục tạm: `opencv-python-headless`, và mạng ResNet-18 định dạng ONNX từ kho chính thức của ONNX. Xem nguồn, dung lượng và giấy phép trước khi tải.
-- [ ] Kiểm tra trước tiên: OpenCV 4.6 lấy được đầu ra của lớp giữa trong mạng. Không được thì dừng và báo.
-- [ ] Đo trên `train` + `validation`, 47 mẫu tham chiếu, ngưỡng 95 %: vết sẫm 40 % Ø 3 mm và vết xước ±20 % Ø 7 mm, 24 mẫu mỗi loại; thời gian mỗi ảnh trên một nhân.
-- [ ] **Đáng làm nếu:** cả hai loại đạt ít nhất 60 % (so sánh độ sáng đơn giản đạt 33 % và 7 %), và khi ghép với phép đo 3D ở cùng mức loại nhầm 5 %, trung bình 8 loại lỗi 3D giảm không quá 5 điểm.
-- [ ] Đáng làm → viết plan riêng cho bản C++. Không → ghi vào phần giới hạn của README, dừng.
+- [x] Tải hai thứ vào thư mục tạm: `opencv-python-headless`, và mạng ResNet-18 định dạng ONNX từ kho chính thức của ONNX. Xem nguồn, dung lượng và giấy phép trước khi tải.
+- [ ] (bỏ qua, chỉ cần khi đưa vào C++) Kiểm tra trước tiên: OpenCV 4.6 lấy được đầu ra của lớp giữa trong mạng. Không được thì dừng và báo.
+- [x] Đo trên `train` + `validation`, 47 mẫu tham chiếu, ngưỡng 95 %: vết sẫm 40 % Ø 3 mm và vết xước ±20 % Ø 7 mm, 24 mẫu mỗi loại; thời gian mỗi ảnh trên một nhân.
+- [x] **Đáng làm nếu:** cả hai loại đạt ít nhất 60 % (so sánh độ sáng đơn giản đạt 33 % và 7 %), và khi ghép với phép đo 3D ở cùng mức loại nhầm 5 %, trung bình 8 loại lỗi 3D giảm không quá 5 điểm.
+- [x] Đáng làm → viết plan riêng cho bản C++. Không → ghi vào phần giới hạn của README, dừng.
+
+**Kết quả: không đạt, không đưa vào.** Dùng anomalib 2.9.1 (PatchCore, `timm/resnet18.tv_in1k`) thay cho OpenCV + ONNX. Ngưỡng lấy từ 146 mẫu tốt. Thử năm cấu hình trên nhóm `dev` (23 mẫu `validation`, 1 mẫu `train`), chọn ảnh 800 px có thêm 6 góc xoay, rồi xác nhận trên 24 mẫu `train` khác.
+
+| | Mức cần | `dev` | xác nhận |
+|---|---|---|---|
+| Vết sẫm 40 % Ø 3 mm | ≥ 60 % | 71 % | 75 % |
+| Vết xước ±20 % Ø 7 mm | ≥ 60 % | 58 % | **58 %** |
+| Ghép ở mức loại nhầm 5 %: trung bình 8 lỗi 3D | giảm ≤ 5 điểm | 57,8 → 50,5 % (−7,3) | 54,7 → 49,5 % (**−5,2**) |
+
+Thời gian: 1,08 giây mỗi ảnh trên một nhân, 0,26 giây với 8 luồng. Chỗ điểm cao trên ốc tốt thường là chữ dập nổi trên vành lục giác và ánh lóe trên ren. Vết giả chưa chắc giống hỏng ren thật; `test` không được mở.
 
 ## Không làm trong plan này
 
