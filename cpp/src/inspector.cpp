@@ -21,6 +21,12 @@ constexpr int kSplatRadius = 2;  // lấp khe giữa các điểm mẫu (0,5 mm 
 constexpr double kMinValidShare = 0.5;    // mẫu tốt: ≥ 0,98
 constexpr double kMinObjectHeight = 4.0;  // mặt khay gợn tới 2,9 mm
 constexpr std::size_t kMinObjectPixels = 50;  // cụm nhỏ hơn là điểm bay
+constexpr double kMaxScaleError = 0.1;  // các cửa sổ làm mượt tính theo pixel
+
+// Nhiều vật trong một khung. Cỡ là số ô 0,5 mm so với mẫu tham chiếu; mẫu tốt nằm trong
+// 0,89–1,17, hai vật dính nhau khoảng 2.
+constexpr double kMinPartSize = 0.5, kMaxPartSize = 1.3;
+constexpr double kPartMargin = 5.0;  // mm nới quanh vật khi cắt riêng ra
 
 // Phân vị nội suy tuyến tính, như numpy.percentile.
 double quantile(std::vector<double> values, double q) {
@@ -40,6 +46,30 @@ bool is_object(const Scene& scene, const std::vector<int>& cluster) {
     return quantile(std::move(heights), 0.95) > kMinObjectHeight;
 }
 
+struct Patch {
+    cv::Rect box;
+    cv::Point center;
+    int area;
+};
+
+// Các mảng không có điểm nào. Bỏ các đốm hẹp hơn 3 pixel, nếu không khay lấm tấm sẽ nối
+// thành một mảng lớn.
+std::vector<Patch> lost_patches(const cv::Mat1b& valid) {
+    cv::Mat1b lost;
+    cv::morphologyEx(valid == 0, lost, cv::MORPH_OPEN, cv::Mat1b::ones(3, 3));
+    cv::Mat1i labels, stats;
+    cv::Mat1d centers;
+    const int count = cv::connectedComponentsWithStats(lost, labels, stats, centers, 8);
+    std::vector<Patch> patches;
+    for (int i = 1; i < count; ++i) {
+        patches.push_back({{stats(i, cv::CC_STAT_LEFT), stats(i, cv::CC_STAT_TOP),
+                            stats(i, cv::CC_STAT_WIDTH), stats(i, cv::CC_STAT_HEIGHT)},
+                           {cvRound(centers(i, 0)), cvRound(centers(i, 1))},
+                           stats(i, cv::CC_STAT_AREA)});
+    }
+    return patches;
+}
+
 // Phần điểm bị mất so với vật: mất rải rác giữa các pixel của vật trên cùng một
 // hàng, hoặc mảng trống lớn nhất trong ảnh (có thể che một đầu vật hay vật lạ).
 double missing_share(const cv::Mat1b& mask, const cv::Mat1b& valid) {
@@ -53,16 +83,14 @@ double missing_share(const cv::Mat1b& mask, const cv::Mat1b& valid) {
             holes += !valid(row, col);
         }
     }
-    // Bỏ các đốm hẹp hơn 3 pixel, nếu không khay lấm tấm sẽ nối thành một mảng lớn.
-    cv::Mat1b lost;
-    cv::morphologyEx(valid == 0, lost, cv::MORPH_OPEN, cv::Mat1b::ones(3, 3));
-    cv::Mat labels, stats, centers;
-    const int count = cv::connectedComponentsWithStats(lost, labels, stats, centers, 8);
     int largest = 0;
-    for (int i = 1; i < count; ++i) {
-        largest = std::max(largest, stats.at<int>(i, cv::CC_STAT_AREA));
-    }
+    for (const Patch& patch : lost_patches(valid)) largest = std::max(largest, patch.area);
     return std::max(double(holes) / span, double(largest) / cv::countNonZero(mask));
+}
+
+bool touches_border(const cv::Mat1b& mask) {
+    return cv::countNonZero(mask.row(0)) || cv::countNonZero(mask.row(mask.rows - 1)) ||
+           cv::countNonZero(mask.col(0)) || cv::countNonZero(mask.col(mask.cols - 1));
 }
 
 // Lý do không thể đo, rỗng nếu đầu vào bình thường.
@@ -75,10 +103,7 @@ std::string input_problem(const Scene& scene, const Limits& limits) {
     }
     if (!part) return "no_part";
     const cv::Mat1b mask = scene.mask(*part);
-    if (cv::countNonZero(mask.row(0)) || cv::countNonZero(mask.row(mask.rows - 1)) ||
-        cv::countNonZero(mask.col(0)) || cv::countNonZero(mask.col(mask.cols - 1))) {
-        return "part_out_of_view";
-    }
+    if (touches_border(mask)) return "part_out_of_view";
     return missing_share(mask, scene.valid) > limits.max_missing_share ? "missing_points"
                                                                 : "";
 }
@@ -235,7 +260,7 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     return cv::max(heat, smooth(losses[0], kSmoothPixels));
 }
 
-// Khoảng cách trung vị giữa hai pixel kề nhau trên mặt nền.
+// Khoảng cách trung vị giữa hai pixel kề nhau trên mặt nền; NaN nếu không có cặp nào.
 double pixel_mm(const Scene& scene) {
     std::vector<double> steps;
     for (std::size_t i = 1; i < scene.pixels.size(); ++i) {
@@ -243,7 +268,97 @@ double pixel_mm(const Scene& scene) {
             steps.push_back((scene.points.col(i) - scene.points.col(i - 1)).head<2>().norm());
         }
     }
+    if (steps.empty()) return std::numeric_limits<double>::quiet_NaN();
     return quantile(std::move(steps), 0.5);
+}
+
+// Trung vị của một con số trên các mẫu tham chiếu.
+template <typename Value>
+double typical(const Model& model, Value value) {
+    std::vector<double> values;
+    for (const Template& item : model.templates) values.push_back(value(item));
+    return quantile(std::move(values), 0.5);
+}
+
+Inspection unmeasurable(std::string reason) {
+    return {Verdict::UNMEASURABLE, std::move(reason), {}, {}, {}};
+}
+
+// Lý do cả ảnh không đo được, bất kể trong ảnh có gì; rỗng nếu bình thường.
+std::string image_problem(const Scene& scene, const Model& model) {
+    if (scene.pixels.empty() ||
+        double(scene.pixels.size()) < kMinValidShare * double(scene.valid.total())) {
+        return "missing_points";
+    }
+    const double expected = typical(model, [](const Template& item) { return item.pixel_mm; });
+    const bool same_scale = std::abs(pixel_mm(scene) / expected - 1) <= kMaxScaleError;
+    return same_scale ? "" : "wrong_scale";  // NaN cũng rơi vào đây
+}
+
+// Đo vật là cụm đầu tiên của cảnh và so với hai ngưỡng.
+Inspection measure(const Scene& scene, const Model& model) {
+    Inspection result{Verdict::OK, "", {}, {}, deviation_map(scene, model)};
+    double score = 0;
+    cv::minMaxLoc(result.heat, nullptr, &score);
+    result.score_mm = score;
+    result.defects = find_defects(
+        result.heat, model.review_mm.value_or(*model.threshold_mm), pixel_mm(scene));
+    if (score > *model.threshold_mm) {
+        result.verdict = Verdict::NG;
+        result.reason = "deviation";
+    } else if (!result.defects.empty()) {
+        result.verdict = Verdict::REVIEW;
+        result.reason = "near_limit";
+    }
+    return result;
+}
+
+// Cảnh chỉ gồm các điểm trong hộp, bỏ điểm của vật khác; `part` thành cụm duy nhất.
+// `owner` là số thứ tự vật tại từng pixel, −1 nếu không thuộc vật nào.
+Scene cut_out(const Scene& scene, const cv::Mat1i& owner, int part, const cv::Rect& box) {
+    std::vector<int> kept;
+    Scene out;
+    out.valid = cv::Mat1b(box.size(), uchar{0});
+    out.clusters.resize(1);
+    for (std::size_t i = 0; i < scene.pixels.size(); ++i) {
+        const cv::Point pixel = scene.pixels[i];
+        if (!box.contains(pixel) || (owner(pixel) >= 0 && owner(pixel) != part)) continue;
+        if (owner(pixel) == part) out.clusters[0].push_back(int(kept.size()));
+        kept.push_back(int(i));
+        out.pixels.push_back(pixel - box.tl());
+        out.valid(pixel - box.tl()) = 255;
+    }
+    out.points = select(scene.points, kept);
+    return out;
+}
+
+// Đo một vật của khung hình; bản đồ và vị trí lỗi trả về theo pixel của cả khung.
+Inspection inspect_part(const Scene& scene, const Model& model, const cv::Mat1i& owner,
+                        int part, const std::vector<int>& cluster, const cv::Rect& box) {
+    if (touches_border(scene.mask(cluster))) return unmeasurable("part_out_of_view");
+    const Points points = select(scene.points, cluster);
+    const Points fine = downsample(transform(canonical_pose(points), points), kFineVoxel);
+    const double size =
+        double(fine.cols()) /
+        typical(model, [](const Template& item) { return double(item.fine.points().cols()); });
+    if (size < kMinPartSize) return unmeasurable("extra_object");
+    if (size > kMaxPartSize) return unmeasurable("parts_touching");
+
+    const Scene alone = cut_out(scene, owner, part, box);
+    // Pixel của vật bên cạnh có điểm đo, nên không phải là chỗ mất điểm.
+    const cv::Mat1b mask = alone.mask(alone.clusters[0]);
+    if (missing_share(mask, scene.valid(box)) > model.limits.max_missing_share) {
+        return unmeasurable("missing_points");
+    }
+    Inspection result = measure(alone, model);
+    for (Defect& defect : result.defects) {
+        defect.row += box.y;
+        defect.col += box.x;
+    }
+    cv::Mat1d heat = cv::Mat1d::zeros(scene.valid.size());
+    result.heat.copyTo(heat(box));
+    result.heat = heat;
+    return result;
 }
 
 }  // namespace
@@ -266,7 +381,7 @@ Template make_template(const cv::Mat3f& xyz_m, const Limits& limits) {
     Points part = select(scene.points, scene.clusters.front());
     part = transform(canonical_pose(part), part);
     return {NearestNeighbor(downsample(part, kFineVoxel)),
-            NearestNeighbor(downsample(part, kCoarseVoxel))};
+            NearestNeighbor(downsample(part, kCoarseVoxel)), pixel_mm(scene)};
 }
 
 std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double pixel_mm) {
@@ -313,30 +428,67 @@ void check_model(const Model& model) {
 
 Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
     check_model(model);
-    const auto unmeasurable = [](std::string reason) {
-        return Inspection{Verdict::UNMEASURABLE, std::move(reason), {}, {}, {}};
-    };
     const Scene scene = read_scene(xyz_m, model.limits);
-    if (double(scene.pixels.size()) < kMinValidShare * double(xyz_m.total()) || xyz_m.empty()) {
-        return unmeasurable("missing_points");
+    if (std::string problem = image_problem(scene, model); !problem.empty()) {
+        return unmeasurable(std::move(problem));
     }
     if (std::string problem = input_problem(scene, model.limits); !problem.empty()) {
         return unmeasurable(std::move(problem));
     }
-    Inspection result{Verdict::OK, "", {}, {}, deviation_map(scene, model)};
-    double score = 0;
-    cv::minMaxLoc(result.heat, nullptr, &score);
-    result.score_mm = score;
-    result.defects = find_defects(
-        result.heat, model.review_mm.value_or(*model.threshold_mm), pixel_mm(scene));
-    if (score > *model.threshold_mm) {
-        result.verdict = Verdict::NG;
-        result.reason = "deviation";
-    } else if (!result.defects.empty()) {
-        result.verdict = Verdict::REVIEW;
-        result.reason = "near_limit";
+    return measure(scene, model);
+}
+
+std::vector<PartResult> inspect_frame(const cv::Mat3f& xyz_m, const Model& model) {
+    check_model(model);
+    const Scene scene = read_scene(xyz_m, model.limits);
+    if (std::string problem = image_problem(scene, model); !problem.empty()) {
+        return {{xyz_m.rows / 2, xyz_m.cols / 2, unmeasurable(std::move(problem))}};
     }
-    return result;
+    std::vector<const std::vector<int>*> objects;
+    for (const auto& cluster : scene.clusters) {
+        if (is_object(scene, cluster)) objects.push_back(&cluster);
+    }
+    if (objects.empty()) return {};
+
+    cv::Mat1i owner(scene.valid.size(), -1);
+    const cv::Rect frame({0, 0}, scene.valid.size());
+    const int margin = int(std::ceil(kPartMargin / pixel_mm(scene)));
+    std::vector<cv::Rect> boxes;
+    std::vector<cv::Point> centers;
+    std::vector<double> areas;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        std::vector<cv::Point> pixels;
+        cv::Point2d sum;
+        for (const int point : *objects[i]) {
+            pixels.push_back(scene.pixels[point]);
+            sum += cv::Point2d(pixels.back());
+            owner(pixels.back()) = int(i);
+        }
+        const cv::Rect tight = cv::boundingRect(pixels);
+        boxes.push_back((tight - cv::Point(margin, margin) + cv::Size(2 * margin, 2 * margin)) &
+                        frame);
+        centers.emplace_back(sum / double(pixels.size()));
+        areas.push_back(double(pixels.size()));
+    }
+    std::vector<PartResult> results;
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        results.push_back({centers[i].y, centers[i].x,
+                           inspect_part(scene, model, owner, int(i), *objects[i], boxes[i])});
+    }
+    // Mảng mất điểm nằm ngoài mọi hộp mà đủ lớn thì có thể đang che cả một vật.
+    const double large = model.limits.max_missing_share * quantile(areas, 0.5);
+    for (const Patch& patch : lost_patches(scene.valid)) {
+        const bool beside_a_part = std::any_of(boxes.begin(), boxes.end(), [&](const auto& box) {
+            return (box & patch.box).area() > 0;
+        });
+        if (!beside_a_part && patch.area > large) {
+            results.push_back({patch.center.y, patch.center.x, unmeasurable("missing_points")});
+        }
+    }
+    std::stable_sort(results.begin(), results.end(), [](const auto& a, const auto& b) {
+        return std::pair(a.col, a.row) < std::pair(b.col, b.row);
+    });
+    return results;
 }
 
 }  // namespace visionqc

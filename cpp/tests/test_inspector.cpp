@@ -287,3 +287,152 @@ TEST(Inspect, HoleWithoutReturnedPointsIsNg) {
     EXPECT_LE(std::hypot(result.defects[0].row - 100, result.defects[0].col - 100), 10);
     EXPECT_TRUE(cv::checkRange(result.heat));
 }
+
+namespace {
+
+// Sáu vật, hai hàng ba cột, mỗi ô 45×40 mm (180×160 pixel), xoay đủ hướng.
+std::vector<Placed> six_parts() {
+    return {{22.5, 20, 0},   {67.5, 20, 40},   {112.5, 20, 175},
+            {22.5, 60, 100}, {67.5, 60, 290},  {112.5, 60, 10}};
+}
+constexpr int kFrameWidth = 540, kFrameHeight = 320;
+
+std::vector<PartResult> inspect_parts(const std::vector<Placed>& parts) {
+    return inspect_frame(make_frame({kFrameWidth, kFrameHeight}, parts), model());
+}
+
+}  // namespace
+
+TEST(InspectFrame, EachPartGetsItsOwnVerdict) {
+    std::vector<Placed> parts = six_parts();
+    parts[1].edit = dent;
+    const auto results = inspect_parts(parts);
+    ASSERT_EQ(results.size(), 6u);
+    for (std::size_t i = 0; i + 1 < results.size(); ++i) {
+        EXPECT_LE(results[i].col, results[i + 1].col);  // từ trái sang phải
+    }
+    int bad = 0;
+    for (const PartResult& part : results) {
+        EXPECT_EQ(part.inspection.heat.size(), cv::Size(kFrameWidth, kFrameHeight));
+        if (part.inspection.verdict == Verdict::OK) continue;
+        ++bad;
+        EXPECT_EQ(part.inspection.verdict, Verdict::NG);
+        EXPECT_NEAR(part.col, 67.5 / kPitch, 12);  // tâm khối lượng lệch khỏi tâm hình
+        EXPECT_NEAR(part.row, 20 / kPitch, 12);
+        // vết lõm ở u = −8 mm, vật xoay 40°; vị trí tính theo pixel của cả khung
+        const double angle = 40 * CV_PI / 180;
+        EXPECT_NEAR(part.inspection.defects.at(0).col, (67.5 - 8 * std::cos(angle)) / kPitch, 10);
+        EXPECT_NEAR(part.inspection.defects.at(0).row, (20 - 8 * std::sin(angle)) / kPitch, 10);
+    }
+    EXPECT_EQ(bad, 1);
+}
+
+TEST(InspectFrame, PartScoresLikeItDoesAlone) {
+    const std::vector<Placed> parts = six_parts();
+    for (const PartResult& part : inspect_parts(parts)) {
+        double closest = 1e9, angle = 0;
+        for (const Placed& p : parts) {
+            const double d = std::hypot(p.x_mm / kPitch - part.col, p.y_mm / kPitch - part.row);
+            if (d < closest) closest = d, angle = p.angle_deg;
+        }
+        const Inspection alone = inspect(make_scene(angle), model());
+        EXPECT_NEAR(part.inspection.score_mm.value(), alone.score_mm.value(), 0.03) << angle;
+    }
+}
+
+TEST(InspectFrame, TouchingPartsAreNeverOk) {
+    std::vector<Placed> parts = six_parts();
+    parts[0] = {22.5, 20, 0};
+    parts[1] = {22.5 + 30, 20, 0};  // hai khối dài 30 mm chạm đầu nhau
+    const auto results = inspect_parts(parts);
+    ASSERT_EQ(results.size(), 5u);
+    int touching = 0;
+    for (const PartResult& part : results) {
+        if (part.inspection.reason == "parts_touching") {
+            ++touching;
+            EXPECT_EQ(part.inspection.verdict, Verdict::UNMEASURABLE);
+            EXPECT_NEAR(part.col, 37.5 / kPitch, 12);
+        } else {
+            EXPECT_EQ(part.inspection.verdict, Verdict::OK);
+        }
+    }
+    EXPECT_EQ(touching, 1);
+}
+
+TEST(InspectFrame, FragmentDoesNotBlockTheOthers) {
+    std::vector<Placed> parts = six_parts();
+    parts[4].edit = [](double& h, double u, double v) {
+        h = std::abs(u) < 4 && std::abs(v) < 4 ? 6 : 0;
+    };
+    int fragments = 0, good = 0;
+    for (const PartResult& part : inspect_parts(parts)) {
+        fragments += part.inspection.reason == "extra_object";
+        good += part.inspection.verdict == Verdict::OK;
+    }
+    EXPECT_EQ(fragments, 1);
+    EXPECT_EQ(good, 5);
+}
+
+TEST(InspectFrame, PartAtTheEdgeIsOutOfView) {
+    std::vector<Placed> parts = six_parts();
+    parts[0].x_mm = 3;  // chỉ còn hơn nửa vật trong khung
+    const auto results = inspect_parts(parts);
+    ASSERT_EQ(results.size(), 6u);
+    EXPECT_EQ(results[0].inspection.reason, "part_out_of_view");
+    for (std::size_t i = 1; i < 6; ++i) {
+        EXPECT_EQ(results[i].inspection.verdict, Verdict::OK) << i;
+    }
+}
+
+TEST(InspectFrame, NeighbourDoesNotCountAsMissing) {
+    // Hai khối song song, khe 3 mm: vật này nằm trong hộp cắt của vật kia.
+    const auto results = inspect_parts({{40, 30, 0}, {40, 44, 0}});
+    ASSERT_EQ(results.size(), 2u);
+    for (const PartResult& part : results) {
+        EXPECT_EQ(part.inspection.verdict, Verdict::OK) << part.inspection.reason;
+    }
+}
+
+TEST(InspectFrame, EmptyTrayHasNoParts) { EXPECT_TRUE(inspect_parts({}).empty()); }
+
+TEST(InspectFrame, LostPatchThatCouldHideAPartIsReported) {
+    cv::Mat3f xyz = make_frame({kFrameWidth, kFrameHeight}, {{22.5, 20, 0}, {22.5, 60, 0}});
+    xyz(cv::Rect(350, 60, 120, 120)) = cv::Vec3f(0, 0, 0);
+    const auto results = inspect_frame(xyz, model());
+    ASSERT_EQ(results.size(), 3u);
+    EXPECT_EQ(results[0].inspection.verdict, Verdict::OK);
+    EXPECT_EQ(results[1].inspection.verdict, Verdict::OK);
+    EXPECT_EQ(results[2].inspection.reason, "missing_points");
+    EXPECT_NEAR(results[2].col, 410, 2);
+    EXPECT_NEAR(results[2].row, 120, 2);
+}
+
+TEST(InspectFrame, FrameWithTooFewPointsIsNotAnEmptyTray) {
+    cv::Mat3f xyz = make_frame({kFrameWidth, kFrameHeight}, six_parts());
+    xyz.rowRange(0, 200) = cv::Vec3f(0, 0, 0);
+    const auto results = inspect_frame(xyz, model());
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].inspection.reason, "missing_points");
+}
+
+TEST(InspectFrame, HoleInOnePartDoesNotStopTheOthers) {
+    cv::Mat3f xyz = make_frame({kFrameWidth, kFrameHeight}, {{22.5, 20, 0}, {112.5, 60, 0}});
+    xyz(cv::Rect(35, 74, 50, 14)) = cv::Vec3f(0, 0, 0);  // giữa vật thứ nhất
+    const auto results = inspect_frame(xyz, model());
+    ASSERT_EQ(results.size(), 2u);
+    EXPECT_EQ(results[0].inspection.reason, "missing_points");
+    EXPECT_EQ(results[1].inspection.verdict, Verdict::OK);
+}
+
+TEST(Inspect, WrongScaleIsUnmeasurable) {
+    // Ảnh giãn 1,2 lần: cửa sổ làm mượt tính theo pixel nên không còn đúng số mm.
+    const std::vector<Placed> part = {{30, 30, 0}};
+    EXPECT_EQ(inspect(make_frame({240, 240}, part, kPitch), model()).verdict, Verdict::OK);
+    const cv::Mat3f fine = make_frame({288, 288}, part, kPitch / 1.2);
+    expect_unmeasurable(fine, "wrong_scale");
+    const auto results = inspect_frame(fine, model());
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].inspection.reason, "wrong_scale");
+    // Lệch dưới 10% thì vẫn đo.
+    EXPECT_EQ(inspect(make_frame({252, 252}, part, kPitch / 1.05), model()).reason, "");
+}

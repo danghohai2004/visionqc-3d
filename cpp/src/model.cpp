@@ -46,7 +46,7 @@ Model read_model(const cv::FileStorage& file) {
     for (const cv::FileNode& node : file["templates"]) {
         model.templates.push_back(
             {NearestNeighbor(to_points(node["fine"])),
-             NearestNeighbor(to_points(node["coarse"]))});
+             NearestNeighbor(to_points(node["coarse"])), double(node["pixel_mm"])});
     }
     if (model.templates.empty()) throw std::runtime_error("không có mẫu tham chiếu");
     return model;
@@ -83,7 +83,7 @@ void save_model(const std::string& path, const Model& model) {
         file << "min_height_mm" << model.limits.min_height_mm;
         file << "templates" << "[";
         for (const Template& item : model.templates) {
-            file << "{" << "fine" << to_mat(item.fine.points()) << "coarse"
+            file << "{" << "pixel_mm" << item.pixel_mm << "fine" << to_mat(item.fine.points()) << "coarse"
                  << to_mat(item.coarse.points()) << "}";
         }
         file << "]" << "complete" << 1;

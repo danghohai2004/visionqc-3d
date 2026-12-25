@@ -14,6 +14,7 @@ namespace visionqc {
 // Một mẫu tốt trong hệ tọa độ chuẩn, ở hai mật độ điểm.
 struct Template {
     NearestNeighbor fine, coarse;
+    double pixel_mm;  // khoảng cách giữa hai pixel kề nhau trong ảnh đã chụp mẫu
 };
 
 struct Model {
@@ -52,5 +53,16 @@ void check_model(const Model& model);
 
 // Gọi check_model trước khi đo.
 Inspection inspect(const cv::Mat3f& xyz_m, const Model& model);
+
+// Kết quả của một vật trong khung hình; row, col là tâm vật theo pixel của cả khung.
+struct PartResult {
+    int row, col;
+    Inspection inspection;
+};
+
+// Kiểm tra khung hình có nhiều sản phẩm cùng loại nằm rời nhau, mỗi vật một kết luận,
+// xếp từ trái sang phải; rỗng nghĩa là không có vật nào. Hai vật dính hoặc đè nhau là
+// "parts_touching". Khung không đo được thì trả về một kết quả ở giữa khung.
+std::vector<PartResult> inspect_frame(const cv::Mat3f& xyz_m, const Model& model);
 
 }  // namespace visionqc

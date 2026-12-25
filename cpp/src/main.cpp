@@ -22,13 +22,16 @@ using namespace visionqc;
 namespace {
 
 constexpr int kError = 4;
+constexpr const char* kLogHeader =
+    "file,part,row,col,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap";
 constexpr const char* kUsage =
     "Cách dùng:\n"
     "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
     "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
     "                       [--min-height <mm>] [--review-mm <mm>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
-    "                   [--heatmap-dir <thư mục>] <xyz.tiff...>\n"
+    "                   [--heatmap-dir <thư mục>] [--multi] <xyz.tiff...>\n"
+    "  --multi: ảnh có nhiều sản phẩm nằm rời nhau, mỗi sản phẩm một kết luận\n"
     "Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi\n"
     "          (nhiều file: lấy mã cao nhất)\n";
 
@@ -54,6 +57,8 @@ Arguments parse(int argc, char** argv, const std::vector<std::string>& allowed) 
             arguments.files.push_back(word);
         } else if (std::find(allowed.begin(), allowed.end(), word) == allowed.end()) {
             throw std::invalid_argument("Tham số lạ: " + word);
+        } else if (word == "--multi") {
+            arguments.options[word] = "1";
         } else if (++i == argc) {
             throw std::invalid_argument("Thiếu giá trị cho " + word);
         } else {
@@ -92,39 +97,71 @@ std::string format(const char* pattern, double value) {
 }
 
 // Lưu bản đồ sai lệch (.tiff, mm) và ảnh khoanh lỗi (.png); không ghi đè ảnh cũ,
-// vì các thư mục khác nhau thường có file trùng tên (000.tiff).
+// vì các thư mục khác nhau thường có file trùng tên (000.tiff). `parts` không rỗng và có
+// ít nhất một vật đo được; `multi` thì ghi số thứ tự và kết luận cạnh từng vật.
 std::string save_heatmap(const fs::path& dir, const std::string& source,
-                         const Inspection& result, double threshold) {
+                         const std::vector<PartResult>& parts, double threshold, bool multi) {
     const std::string stem = fs::path(source).stem().string();
     fs::path target = dir / (stem + ".tiff");
     for (int copy = 2; fs::exists(target); ++copy) {
         target = dir / (stem + "_" + std::to_string(copy) + ".tiff");
     }
+    cv::Mat1d whole;
+    for (const PartResult& part : parts) {
+        const cv::Mat1d& heat = part.inspection.heat;
+        if (!heat.empty()) whole = whole.empty() ? heat.clone() : cv::Mat1d(cv::max(whole, heat));
+    }
     cv::Mat1f heat;
-    result.heat.convertTo(heat, CV_32F);
+    whole.convertTo(heat, CV_32F);
 
     constexpr int kScale = 2;
     cv::Mat1b level;
-    result.heat.convertTo(level, CV_8U, 255.0 / (2.0 * threshold));
+    whole.convertTo(level, CV_8U, 255.0 / (2.0 * threshold));
     cv::Mat3b picture;
     cv::applyColorMap(level, picture, cv::COLORMAP_INFERNO);
     cv::resize(picture, picture, {}, kScale, kScale, cv::INTER_NEAREST);
     const cv::Scalar white(255, 255, 255);
-    for (const Defect& defect : result.defects) {
-        const cv::Point center(defect.col * kScale, defect.row * kScale);
-        cv::circle(picture, center, 24, white, 1, cv::LINE_AA);
-        cv::putText(picture, format("%.2f mm", defect.peak_mm), center + cv::Point(28, 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.5, white, 1, cv::LINE_AA);
+    const auto write = [&](const std::string& text, cv::Point at, double size) {
+        cv::putText(picture, text, at, cv::FONT_HERSHEY_SIMPLEX, size, white, 1, cv::LINE_AA);
+    };
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const Inspection& result = parts[i].inspection;
+        for (const Defect& defect : result.defects) {
+            const cv::Point center(defect.col * kScale, defect.row * kScale);
+            cv::circle(picture, center, 24, white, 1, cv::LINE_AA);
+            write(format("%.2f mm", defect.peak_mm), center + cv::Point(28, 5), 0.5);
+        }
+        std::string text = to_string(result.verdict);
+        text += result.score_mm ? format("  %.2f", *result.score_mm) + format(" / %.2f mm", threshold)
+                                : "  " + result.reason;
+        if (multi) {
+            const cv::Point center(parts[i].col * kScale, parts[i].row * kScale);
+            write(std::to_string(i + 1) + "  " + text, center + cv::Point(-90, 0), 0.5);
+        } else {
+            write(text, {10, 24}, 0.7);
+        }
     }
-    cv::putText(picture,
-                std::string(to_string(result.verdict)) + format("  %.2f", *result.score_mm) +
-                    format(" / %.2f mm", threshold),
-                {10, 24}, cv::FONT_HERSHEY_SIMPLEX, 0.7, white, 1, cv::LINE_AA);
     if (!cv::imwrite(target.string(), heat, {cv::IMWRITE_TIFF_COMPRESSION, 1}) ||
         !cv::imwrite(fs::path(target).replace_extension(".png").string(), picture)) {
         throw std::runtime_error("Không ghi được ảnh " + target.string());
     }
     return target.string();
+}
+
+// Mở log để ghi tiếp. File của bản cũ có cột khác thì báo lỗi, không trộn hai kiểu cột.
+std::ofstream open_log(const std::string& path) {
+    const bool is_new = !fs::exists(path) || fs::file_size(path) == 0;
+    if (!is_new) {
+        std::string header;
+        std::getline(std::ifstream(path), header);
+        if (header != kLogHeader) {
+            throw std::runtime_error("Log " + path + " có các cột khác; hãy dùng file mới");
+        }
+    }
+    std::ofstream log(path, std::ios::app);
+    if (is_new) log << kLogHeader << "\n";
+    if (!log.flush()) throw std::runtime_error("Không ghi được log " + path);
+    return log;
 }
 
 int build_model(const Arguments& arguments) {
@@ -178,50 +215,64 @@ int inspect_files(const Arguments& arguments) {
     check_model(model);
     const std::string heatmap_dir = arguments.get("--heatmap-dir");
     if (!heatmap_dir.empty()) fs::create_directories(heatmap_dir);
-
+    const bool multi = !arguments.get("--multi").empty();
     std::ofstream log;
-    if (const std::string path = arguments.get("--log"); !path.empty()) {
-        const bool is_new = !fs::exists(path) || fs::file_size(path) == 0;
-        log.open(path, std::ios::app);
-        if (is_new) {
-            log << "file,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap\n";
-        }
-        if (!log.flush()) throw std::runtime_error("Không ghi được log " + path);
-    }
+    if (const std::string path = arguments.get("--log"); !path.empty()) log = open_log(path);
 
     int worst = 0;
     for (const std::string& file : arguments.files) {
         const auto start = std::chrono::steady_clock::now();
-        std::string verdict = "ERROR", reason, score, heatmap;
-        std::ostringstream defects;
+        std::vector<PartResult> parts;
+        std::string error, heatmap;
         try {
-            const Inspection result = inspect(load_xyz(file), model);
-            verdict = to_string(result.verdict);
-            reason = result.reason;
-            if (result.score_mm) score = format("%.6f", *result.score_mm);
-            for (const Defect& d : result.defects) {
-                defects << (defects.tellp() ? ";" : "") << d.row << ":" << d.col << ":"
-                        << format("%.3f", d.peak_mm) << ":" << format("%.2f", d.size_mm);
+            const cv::Mat3f xyz = load_xyz(file);
+            if (multi) {
+                parts = inspect_frame(xyz, model);
+            } else {
+                parts.push_back({0, 0, inspect(xyz, model)});
             }
-            worst = std::max(worst, int(result.verdict));
-            if (!heatmap_dir.empty() && result.score_mm) {
-                heatmap = save_heatmap(heatmap_dir, file, result, *model.threshold_mm);
+            const bool measured = std::any_of(parts.begin(), parts.end(), [](const auto& part) {
+                return part.inspection.score_mm.has_value();
+            });
+            if (!heatmap_dir.empty() && measured) {
+                heatmap = save_heatmap(heatmap_dir, file, parts, *model.threshold_mm, multi);
             }
-        } catch (const std::exception& error) {
-            verdict = "ERROR";
-            reason = error.what();
+        } catch (const std::exception& problem) {
+            error = problem.what();
+            parts.clear();
             worst = kError;
         }
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        std::cout << verdict << "  " << file << (reason.empty() ? "" : "  " + reason)
-                  << (score.empty() ? "" : "  " + score + " mm") << "\n";
-        if (log.is_open()) {
-            log << quote(file) << "," << verdict << "," << quote(reason) << "," << score << ","
-                << format("%.6f", *model.threshold_mm) << "," << defects.str() << ","
-                << format("%.4f", seconds) << "," << quote(heatmap) << "\n";
-            if (!log.flush()) throw std::runtime_error("Không ghi được log");
+        // Mỗi vật một dòng; khung trống hoặc file hỏng vẫn có một dòng để không ai bỏ sót.
+        const bool numbered = multi && !parts.empty();
+        if (parts.empty()) {
+            const std::string reason = error.empty() ? "no_part" : error;
+            parts.push_back({0, 0, {Verdict::UNMEASURABLE, reason, {}, {}, {}}});
         }
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const Inspection& result = parts[i].inspection;
+            worst = std::max(worst, int(result.verdict));
+            const std::string verdict = error.empty() ? to_string(result.verdict) : "ERROR";
+            const std::string score = result.score_mm ? format("%.6f", *result.score_mm) : "";
+            std::ostringstream place, defects;
+            if (numbered) place << i + 1 << "," << parts[i].row << "," << parts[i].col;
+            else place << ",,";
+            for (const Defect& d : result.defects) {
+                defects << (defects.tellp() ? ";" : "") << d.row << ":" << d.col << ":"
+                        << format("%.3f", d.peak_mm) << ":" << format("%.2f", d.size_mm);
+            }
+            std::cout << verdict << "  " << file << (numbered ? " #" + std::to_string(i + 1) : "")
+                      << (result.reason.empty() ? "" : "  " + result.reason)
+                      << (score.empty() ? "" : "  " + score + " mm") << "\n";
+            if (log.is_open()) {
+                log << quote(file) << "," << place.str() << "," << verdict << ","
+                    << quote(result.reason) << "," << score << ","
+                    << format("%.6f", *model.threshold_mm) << "," << defects.str() << ","
+                    << format("%.4f", seconds) << "," << quote(heatmap) << "\n";
+            }
+        }
+        if (log.is_open() && !log.flush()) throw std::runtime_error("Không ghi được log");
     }
     return worst;
 }
@@ -238,7 +289,7 @@ int main(int argc, char** argv) {
         }
         if (command == "inspect") {
             return inspect_files(
-                parse(argc, argv, {"--model", "--threshold", "--log", "--heatmap-dir"}));
+                parse(argc, argv, {"--model", "--threshold", "--log", "--heatmap-dir", "--multi"}));
         }
         if (command == "--help" || command == "-h") {
             std::cout << kUsage;

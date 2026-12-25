@@ -46,6 +46,8 @@ TEST_F(ModelFile, RoundTripKeepsEverything) {
     for (int i : {0, 1}) {
         EXPECT_EQ(loaded.templates[i].fine.points(), model.templates[i].fine.points());
         EXPECT_EQ(loaded.templates[i].coarse.points(), model.templates[i].coarse.points());
+        EXPECT_NEAR(model.templates[i].pixel_mm, kPitch, 0.01);
+        EXPECT_EQ(loaded.templates[i].pixel_mm, model.templates[i].pixel_mm);
     }
     model.threshold_mm.reset();
     model.review_mm.reset();

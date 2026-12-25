@@ -144,6 +144,15 @@ def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:
     assert [row["verdict"] for row in rows] == ["OK", "ERROR"]
 
 
+def test_log_of_an_older_version_is_not_mixed(parts, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    old = "file,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap\n"
+    log.write_text(old)
+
+    assert _exit_code(parts, "good", extra=["--log", log]) == 4
+    assert log.read_text() == old
+
+
 def test_unwritable_log_is_an_error(parts, tmp_path) -> None:
     assert _exit_code(parts, "good", extra=["--log", tmp_path / "no" / "log.csv"]) == 4
 
