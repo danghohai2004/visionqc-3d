@@ -683,3 +683,42 @@ nhóm chỉnh, vì điểm có thể đổi chút ít.
 
 Trượt bất kỳ mức nào thì giữ bản cũ và báo lại. Các ảnh lỗi ở đây chỉ để kiểm tra rằng kết quả không kém đi, không để chọn
 cỡ ô hay lề. Vì vậy số để dẫn vẫn là kết quả ở mục 11.
+
+### Kết quả (2026-12-26): đạt cả năm mức
+
+| Điều kiện | Mức | Kết quả |
+|---|---|---|
+| Sáu con có ảnh màu nhanh hơn, trung vị 6 cặp đo xen kẽ | ≥ 0,35 s | 2,50 s xuống **2,01 s**; từng cặp nhanh hơn 0,43–0,63 s, đạt |
+| Sáu mạng của cổng, ảnh gốc: lỗi ra `OK` | chỉ `cut/013`, `cut/017` | chỉ `cut/013`, đạt |
+| Như trên: mẫu tốt không ra `OK` mỗi nửa | ≤ 5/21 | 2 và 1, như cũ, đạt |
+| 12 kiểu ảnh nhẹ, kiểu tệ nhất: lỗi ra `OK`; mẫu tốt nhóm chỉnh bị giữ | ≤ 3/87; ≤ 18/91 | 2; 13 (làm nét), đạt |
+| Mạng giao đi: mẫu tốt nhóm chỉnh đổi kết luận | ≤ 4/91 | 2, đạt |
+| Mạng giao đi: C++ và Python cùng kết luận | mọi mẫu | 91/91, đạt |
+| Sáu con trong một khung ghép: đổi kết luận so với chụp riêng | ≤ 9/176 | 2 (bản cũ 5), đạt |
+
+Một nhân: 9,30 s xuống 7,42 s. `measure_speed.py` chạy riêng sau đó cho 1,95 s và 7,78 s; một con 0,30 s (trước 0,39 s). Chỉ đo hình dạng, cùng buổi: 1,56 s; vậy phần ảnh màu giờ tốn 0,45 s thay vì 0,94 s. Ngưỡng mới của mạng
+giao đi: xem lại 0,340 mm, bề mặt 0,456.
+
+Mạng giao đi với ảnh xấu, số mẫu tốt nhóm chỉnh bị giữ lại trên 91: ảnh gốc 9; 12 kiểu nhẹ 8–12; nhiễu 6/255, JPEG 70, mờ, tối hơn 30%:
+8, 8, 7, 10; 0,2% pixel chết 62.
+
+### Lỗi tìm được trên đường đi: card đồ họa tính bớt chính xác
+
+Lần đóng gói đầu tiên bị bước tự kiểm tra chặn lại: điểm bề mặt của C++ lệch 0,0014 so với Python (mức cho phép 0,001), và một con ngay
+ngưỡng đổi kết luận. C++ đúng. PyTorch mặc định cho card đồ họa tính tích chập bằng số thực rút gọn (TF32); tính bằng CPU hoặc bằng số
+64 bit thì ra đúng như C++. Sửa ở `appearance.probability`, không nới mức kiểm tra. Độ lệch lớn nhất giờ là 0,0000014, trước đó ở mục 11 là
+0,0005. Kết quả chấm ở mục 8 và 11 được tính trước khi sửa. Sáu mạng với ô 256 được chấm cả trước và sau khi sửa: số lỗi sót và số mẫu tốt bị giữ
+trên ảnh gốc như nhau.
+
+### Điều mới biết: sát ngưỡng thì kết luận chưa ổn định
+
+Dời ô ảnh một pixel theo bốn hướng, giữ nguyên ngưỡng:
+
+| | Nhìn cả ảnh | Nhìn ô 256 |
+|---|---|---|
+| Lỗi thật đổi kết luận, sáu mạng của cổng | 1/85 (`cut/017`) | 1/85 (`cut/017`) |
+| Mẫu tốt nhóm chỉnh đổi kết luận, mạng giao đi | 2/91 | 4/91 |
+
+Có con điểm nhảy từ 0,004 tới 0,66 chỉ vì một pixel. Chuyện này có từ trước, không phải do ô nhỏ. 84 lỗi còn lại không đổi ở hướng nào.
+Hệ quả: `cut/017` không được coi là chắc chắn bắt được, nên số để dẫn là sót 1–2/87. Hướng sửa có thể thử sau: cho mạng nhìn hai ba lần, mỗi
+lần lệch một chút, rồi lấy trung bình; đổi lại thì chậm hơn.

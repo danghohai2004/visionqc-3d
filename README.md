@@ -59,17 +59,17 @@ The shape check alone cannot get much further. Good parts already differ from ea
 | Hole | 13 / 22 | 0 / 22 |
 | Thread | 13 / 22 | 0 / 22 |
 
-The two columns use slightly different limits (0.327 mm and 0.363 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 1. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
+The two columns use slightly different limits (0.327 mm, and 0.34 to 0.36 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 1. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
 
 **Poorer colour images.** The first network held almost every good part as soon as the image had a little noise or compression, so it would hardly have worked with a real camera. It was trained again, with half of the training images made worse at random. Good parts held for a person, of 91 not used for training:
 
 | Colour image (changed by software) | First network | Current network |
 |---|---|---|
 | Original | 8 | 9 |
-| Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 9, 10, 13, 9 |
-| Eight other small changes, such as light, blur and resolution | 6–12 | 8–12 |
-| Strong noise, JPEG 70 | 91, 74 | 7, 9 |
-| 0.2% dead pixels | 91 | **74** |
+| Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 10, 9, 12, 9 |
+| Eight other small changes, such as light, blur and resolution | 6–12 | 8–11 |
+| Strong noise, JPEG 70 | 91, 74 | 8, 8 |
+| 0.2% dead pixels | 91 | **62** |
 
 Dead pixels still break it, so they must be repaired before the image reaches the program. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions.
 
@@ -113,9 +113,9 @@ Laptop with a Ryzen 7 5800H, no graphics card, including reading the files but n
 |---|---|---|---|
 | `dowel` | 0.10 s | 0.82 s | 2.9 s |
 | `cable_gland`, shape | 0.24 s | 1.67 s | 7.3 s |
-| `cable_gland`, shape and colour | 0.39 s | 2.3–2.6 s | 9.6–10.2 s |
+| `cable_gland`, shape and colour | 0.30 s | 2.0 s | 7.8 s |
 
-Loading the model takes another 0.6 s (`dowel`) to 2.5 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.43 GB of memory.
+Loading the model takes another 0.6 s (`dowel`) to 2.5 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.49 GB of memory, with six parts in the frame.
 
 A Python reference of the shape check gives the same score as the C++ program, within 0.0001 mm, on all 711 scans compared, and refuses the same scans. The review limit exists only in the C++ program.
 
@@ -123,7 +123,7 @@ A Python reference of the shape check gives the same score as the C++ program, w
 
 `--multi` gives each separate part its own answer. This was tested on frames composed from single scans, not on a real conveyor, and before the last speed-up:
 
-- `cable_gland` passed its check: every part was found, and no answer changed because of a neighbour. With colour, 5 of 176 answers differed from the same part photographed alone.
+- `cable_gland` passed its check: every part was found, and no answer changed because of a neighbour. With colour, 2 of 176 answers differed from the same part photographed alone.
 - `dowel` **did not pass**: scores moved by up to 0.027 mm for 95% of the parts, and the limit was 0.02 mm. One of 170 answers changed without being close to the limit. Treat it as not yet validated.
 - Two parts that touch were never passed as OK.
 
@@ -134,7 +134,7 @@ A Python reference of the shape check gives the same score as the C++ program, w
 3. Align the part (ICP) with 48 good parts and keep the 20 closest. For `cable_gland` 47 are used, because one of the chosen scans was unusable.
 4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material, ignoring surface that is only hidden from the camera. At each position the closest of the 20 counts.
 5. A region above the NG limit makes the part NG; one above the lower review limit makes it REVIEW. The NG limit is exceeded by 1% of the good parts it was set on.
-6. For `cable_gland`, a small U-Net sees the colour image together with the shape map. If it finds surface damage the part becomes REVIEW. **It can only ask for a person; it can never reject a part or overrule the shape check.**
+6. For `cable_gland`, a small U-Net sees the colour image together with the shape map, cut to a 256 × 256 pixel tile around the part. If it finds surface damage the part becomes REVIEW. **It can only ask for a person; it can never reject a part or overrule the shape check.**
 
 The network is trained in PyTorch, exported to ONNX and run by OpenCV inside the C++ program. On 91 good parts both gave the same answer for every part.
 
@@ -252,7 +252,7 @@ What still has to be done, roughly in this order:
 | An agreed defect list | "Good enough" depends on what each miss costs | Agree with quality control on the smallest defect that must be caught, then test exactly that |
 | People for the review | About 10% of good parts are held, so about 100 of every 1,000 | Agree on who checks them, or accept more misses for fewer checks |
 | Line connection | The program reads files. It has no scanner trigger and no signal to a reject gate | Keep it running as a service, so the model is loaded only once |
-| Speed for the station | On the laptop used here, computing alone allows about 140 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
+| Speed for the station | On the laptop used here, computing alone allows about 180 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
 | Watching for drift | Tool wear or a moved scanner slowly changes the scores | Check one reference part every shift and plot its score |
 
 With these numbers, the realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
@@ -262,6 +262,7 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
 - The network knows four kinds of real defects, made by hand for the dataset. Other kinds of damage have not been tested on it.
 - The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
+- The answer of the network is not fully stable near its limit. Moving the image by one pixel changed the answer for 4 of 91 good parts and for 1 of 85 defects, the cut mentioned above.
 - `dowel` uses shape only, so scratches and colour defects are missed.
 - Each new product needs its own good parts and its own input limits.
 - The tray must cover more than half of the measured points.
