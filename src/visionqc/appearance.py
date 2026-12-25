@@ -78,13 +78,31 @@ class SurfaceNet(nn.Module):
         return self.head(x)
 
 
-def export_onnx(net: SurfaceNet, path: Path, size: tuple[int, int] = (400, 400)) -> None:
-    """Ghi mạng ra file ONNX mà OpenCV 4.6 đọc được; đầu ra là xác suất."""
-    # Bộ xuất trả mạng về chế độ của lớp bọc ngoài, nên lớp này phải theo đúng mạng.
-    wrapped = nn.Sequential(net, nn.Sigmoid()).train(net.training)
+class _Average(nn.Module):
+    """Xác suất lỗi của từng pixel, trung bình của các mạng: (N, 4, H, W) → (N, 1, H, W)."""
+
+    def __init__(self, nets: Sequence[nn.Module]) -> None:
+        super().__init__()
+        if not nets:
+            raise ValueError("Cần ít nhất một mạng")
+        if any(net.training for net in nets):
+            raise ValueError("Phải gọi net.eval() trước khi dùng mạng")
+        self.nets = nn.ModuleList(nets)
+        self.eval()  # bộ xuất ONNX trả các mạng về chế độ của lớp này
+
+    def forward(self, x: Tensor) -> Tensor:
+        first, *others = (net(x).sigmoid() for net in self.nets)
+        return sum(others, first) / len(self.nets)
+
+
+def export_onnx(
+    nets: Sequence[nn.Module], path: Path, size: tuple[int, int] = (400, 400)
+) -> None:
+    """Ghi các mạng vào một file ONNX mà OpenCV 4.6 đọc được; đầu ra là xác suất trung bình."""
+    average = _Average(nets)
     torch.onnx.export(
-        wrapped,
-        (torch.zeros(1, 4, *size, device=next(net.parameters()).device),),
+        average,
+        (torch.zeros(1, 4, *size, device=next(average.parameters()).device),),
         str(path),
         input_names=["image"],
         output_names=["probability"],
@@ -216,11 +234,8 @@ def train(
 
 
 @torch.no_grad()
-def probability(nets: Sequence[SurfaceNet], rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
+def probability(nets: Sequence[nn.Module], rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
     """Xác suất lỗi của từng pixel (H, W), trung bình của các mạng; mạng phải ở chế độ eval()."""
-    if not nets:
-        raise ValueError("Cần ít nhất một mạng")
-    if any(net.training for net in nets):
-        raise ValueError("Phải gọi net.eval() trước khi chấm điểm")
-    x = torch.from_numpy(network_input(rgb, heat))[None].to(next(nets[0].parameters()).device)
-    return torch.stack([net(x).sigmoid()[0, 0] for net in nets]).mean(dim=0).cpu().numpy()
+    average = _Average(nets)
+    x = torch.from_numpy(network_input(rgb, heat))[None].to(next(average.parameters()).device)
+    return average(x)[0, 0].cpu().numpy()

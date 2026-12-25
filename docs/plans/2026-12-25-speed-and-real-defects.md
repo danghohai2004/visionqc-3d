@@ -297,10 +297,12 @@ Theo Task 10 của kế hoạch cũ, với các thay đổi:
 - Vùng `Appearance` để khoanh: các pixel có xác suất lớn hơn ngưỡng nghi ngờ. Điểm vượt ngưỡng thì pixel cao nhất
   cũng vượt, nên luôn có ít nhất một vùng.
 - `kMethod` giữ 4.
+- Ô cắt quanh từng con được dời vào trong khung nếu khung đủ lớn, nên ảnh một con cho cùng điểm ở cả hai chế độ.
+  Vật không nằm trọn trong ô thì là `part_out_of_view`.
 
-- [ ] **Bước 1:** test như kế hoạch cũ, thêm `TEST(SurfaceNetwork, AveragesItsNetworks)` và
+- [x] **Bước 1:** test như kế hoạch cũ, thêm `TEST(SurfaceNetwork, AveragesItsNetworks)` và
   `TEST(Inspect, ThinScratchIsScoredLikeInPython)`, so với số Python tính sẵn, lệch ≤ 0,001.
-- [ ] **Bước 2:** code, kiểm tra chung, commit `feat: surface network in the C++ inspector`.
+- [x] **Bước 2:** code, kiểm tra chung, commit `feat: surface network in the C++ inspector`.
 
 ### Task 9: Tham số, log và ảnh cho người xem
 

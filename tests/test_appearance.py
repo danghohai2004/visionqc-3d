@@ -49,21 +49,27 @@ def test_network_keeps_the_image_size() -> None:
     assert SurfaceNet(base=2)(torch.zeros(1, 4, 64, 64)).shape == (1, 1, 64, 64)
 
 
-def test_exported_file_returns_probabilities(tmp_path) -> None:
-    export_onnx(SurfaceNet(base=2).eval(), tmp_path / "n.onnx", size=(64, 64))
+def test_exported_file_has_one_input_and_one_output(tmp_path) -> None:
+    export_onnx([SurfaceNet(base=2).eval()] * 3, tmp_path / "n.onnx", size=(64, 64))
     graph = onnx.load(tmp_path / "n.onnx").graph
 
     assert [i.name for i in graph.input] == ["image"]
     assert [o.name for o in graph.output] == ["probability"]
-    assert graph.node[-1].op_type == "Sigmoid"
+    assert sum(node.op_type == "Sigmoid" for node in graph.node) == 3
 
 
-@pytest.mark.parametrize("training", [True, False])
-def test_export_leaves_the_network_as_it_was(tmp_path, training) -> None:
-    net = SurfaceNet(base=2).train(training)
-    export_onnx(net, tmp_path / "n.onnx", size=(64, 64))
+def test_export_refuses_networks_that_are_not_ready(tmp_path) -> None:
+    for nets in ([], [SurfaceNet(base=2).eval(), SurfaceNet(base=2).train()]):
+        with pytest.raises(ValueError):
+            export_onnx(nets, tmp_path / "n.onnx", size=(64, 64))
+    assert not (tmp_path / "n.onnx").exists()
 
-    assert all(module.training is training for module in net.modules())
+
+def test_export_leaves_the_networks_ready_for_scoring(tmp_path) -> None:
+    net = SurfaceNet(base=2).eval()
+    export_onnx([net], tmp_path / "n.onnx", size=(64, 64))
+
+    assert not any(module.training for module in net.modules())
 
 
 def _part(stem: str, seed: int) -> Part:

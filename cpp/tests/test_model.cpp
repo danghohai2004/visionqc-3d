@@ -116,6 +116,43 @@ TEST_F(ModelFile, RejectsReferenceWithoutItsScale) {
     }
 }
 
+TEST_F(ModelFile, RoundTripKeepsTheNetwork) {
+    std::ifstream file(TEST_DATA_DIR "/tiny.onnx", std::ios::binary);
+    const std::vector<uchar> onnx{std::istreambuf_iterator<char>(file), {}};
+    Model model{{make_template(make_scene())}, 7, 0.5};
+    model.appearance = Appearance{SurfaceNetwork(onnx), 0.3387272870540619, 61.5, 203.25, {64, 48}};
+    save_model(path("m.yml.gz"), model);
+    const Model loaded = load_model(path("m.yml.gz"));
+    ASSERT_TRUE(loaded.appearance.has_value());
+    EXPECT_EQ(loaded.appearance->network.onnx(), onnx);
+    EXPECT_EQ(loaded.appearance->review, 0.3387272870540619);
+    EXPECT_EQ(loaded.appearance->brightness_min, 61.5);
+    EXPECT_EQ(loaded.appearance->brightness_max, 203.25);
+    EXPECT_EQ(loaded.appearance->image_size, cv::Size(64, 48));
+}
+
+TEST_F(ModelFile, RejectsANetworkWithoutItsLimits) {
+    // Bỏ qua mạng một cách lặng lẽ thì trạm báo OK cho lỗi bề mặt mà không ai biết.
+    std::ifstream file(TEST_DATA_DIR "/marker.onnx", std::ios::binary);
+    const std::vector<uchar> onnx{std::istreambuf_iterator<char>(file), {}};
+    Model model{{make_template(make_scene())}, 7, 0.5};
+    model.appearance = Appearance{SurfaceNetwork(onnx), 0.5, 40, 220, {200, 200}};
+    save_model(path("m.yml"), model);
+    for (const std::string key : {"review:", "brightness_min:", "brightness_max:", "width:", "height:"}) {
+        std::ifstream in(path("m.yml"));
+        std::ofstream out(path("cut.yml"));
+        int removed = 0;
+        for (std::string line; std::getline(in, line);) {
+            const std::size_t start = line.find_first_not_of(' ');
+            if (start != std::string::npos && line.compare(start, key.size(), key) == 0) ++removed;
+            else out << line << "\n";
+        }
+        out.close();
+        EXPECT_EQ(removed, 1) << key;
+        EXPECT_THROW(load_model(path("cut.yml")), std::runtime_error) << key;
+    }
+}
+
 TEST_F(ModelFile, ReportsUnwritableModel) {
     EXPECT_THROW(save_model(path("no/such/dir/m.yml.gz"), {{make_template(make_scene())}, 7, 0.5}),
                  std::runtime_error);
@@ -138,4 +175,25 @@ TEST_F(ModelFile, RejectsBadXyz) {
     EXPECT_THROW(load_xyz(path("rgb.tiff")), std::runtime_error);
     cv::imwrite(path("depth.tiff"), cv::Mat1f(20, 20, 1.0f));
     EXPECT_THROW(load_xyz(path("depth.tiff")), std::runtime_error);
+}
+
+TEST_F(ModelFile, LoadsRgbWithOrWithoutTransparency) {
+    const cv::Mat3b image(20, 30, cv::Vec3b(1, 2, 3));
+    cv::imwrite(path("a.png"), image);
+    cv::Mat4b transparent;
+    cv::cvtColor(image, transparent, cv::COLOR_BGR2BGRA);
+    cv::imwrite(path("b.png"), transparent);
+    for (const char* name : {"a.png", "b.png"}) {
+        EXPECT_EQ(cv::norm(load_rgb(path(name)), image, cv::NORM_INF), 0.0) << name;
+    }
+}
+
+TEST_F(ModelFile, RejectsBadRgb) {
+    EXPECT_THROW(load_rgb(path("none.png")), std::runtime_error);
+    std::ofstream(path("text.png")) << "hỏng";
+    EXPECT_THROW(load_rgb(path("text.png")), std::runtime_error);
+    cv::imwrite(path("grey.png"), cv::Mat1b(20, 20, uchar{100}));
+    EXPECT_THROW(load_rgb(path("grey.png")), std::runtime_error);
+    cv::imwrite(path("deep.png"), cv::Mat(20, 20, CV_16UC3, cv::Scalar::all(1000)));
+    EXPECT_THROW(load_rgb(path("deep.png")), std::runtime_error);
 }

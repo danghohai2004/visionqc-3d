@@ -39,8 +39,8 @@ TEST(FindDefects, SeparatesRegionsAndSortsByPeak) {
     heat(35, 36) = 3.0;
     const auto defects = find_defects(heat, kThreshold, 0.2);
     ASSERT_EQ(defects.size(), 2u);
-    EXPECT_EQ(defects[0].peak_mm, 3.0);
-    EXPECT_EQ(defects[1].peak_mm, 1.0);
+    EXPECT_EQ(defects[0].peak, 3.0);
+    EXPECT_EQ(defects[1].peak, 1.0);
     EXPECT_EQ(defects[0].row, 35);
     EXPECT_EQ(defects[0].col, 36);
     EXPECT_NEAR(defects[0].size_mm, 11.28 * 0.2, 0.01);
@@ -100,7 +100,7 @@ TEST(Inspect, NgListsEveryPlaceAboveTheReviewLimit) {
     Model careful = model();
     const Inspection both = inspect(xyz, careful);
     ASSERT_EQ(both.defects.size(), 2u);
-    careful.threshold_mm = (both.defects[0].peak_mm + both.defects[1].peak_mm) / 2;
+    careful.threshold_mm = (both.defects[0].peak + both.defects[1].peak) / 2;
     EXPECT_EQ(inspect(xyz, careful).defects.size(), 1u);
     careful.review_mm = kThreshold;
     const Inspection result = inspect(xyz, careful);

@@ -129,7 +129,7 @@ std::string save_heatmap(const fs::path& dir, const std::string& source,
         for (const Defect& defect : result.defects) {
             const cv::Point center(defect.col * kScale, defect.row * kScale);
             cv::circle(picture, center, 24, white, 1, cv::LINE_AA);
-            write(format("%.2f mm", defect.peak_mm), center + cv::Point(28, 5), 0.5);
+            write(format("%.2f mm", defect.peak), center + cv::Point(28, 5), 0.5);
         }
         std::string text = to_string(result.verdict);
         text += result.score_mm ? format("  %.2f", *result.score_mm) + format(" / %.2f mm", threshold)
@@ -260,7 +260,7 @@ int inspect_files(const Arguments& arguments) {
             else place << ",,";
             for (const Defect& d : result.defects) {
                 defects << (defects.tellp() ? ";" : "") << d.row << ":" << d.col << ":"
-                        << format("%.3f", d.peak_mm) << ":" << format("%.2f", d.size_mm);
+                        << format("%.3f", d.peak) << ":" << format("%.2f", d.size_mm);
             }
             std::cout << verdict << "  " << file << (numbered ? " #" + std::to_string(i + 1) : "")
                       << (result.reason.empty() ? "" : "  " + result.reason)

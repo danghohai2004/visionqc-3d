@@ -27,6 +27,23 @@ Points to_points(const cv::FileNode& node) {
     return Eigen::Map<const Points>(mat.ptr<double>(), 3, mat.rows);
 }
 
+Appearance read_appearance(const cv::FileNode& node) {
+    for (const char* name :
+         {"network", "review", "brightness_min", "brightness_max", "width", "height"}) {
+        if (node[name].empty()) {
+            throw std::runtime_error(std::string("mạng nhìn bề mặt thiếu ") + name);
+        }
+    }
+    cv::Mat onnx;
+    node["network"] >> onnx;
+    if (onnx.type() != CV_8UC1 || onnx.rows != 1) throw std::runtime_error("mạng không hợp lệ");
+    return {SurfaceNetwork({onnx.ptr<uchar>(), onnx.ptr<uchar>() + onnx.cols}),
+            double(node["review"]),
+            double(node["brightness_min"]),
+            double(node["brightness_max"]),
+            {int(node["width"]), int(node["height"])}};
+}
+
 Model read_model(const cv::FileStorage& file) {
     // Khóa cuối cùng: thiếu nó nghĩa là file bị cắt cụt.
     if (!file.isOpened() || int(file["complete"]) != 1) {
@@ -45,6 +62,7 @@ Model read_model(const cv::FileStorage& file) {
                     double(file["min_height_mm"])};
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
     if (!file["review_mm"].empty()) model.review_mm = double(file["review_mm"]);
+    if (!file["appearance"].empty()) model.appearance = read_appearance(file["appearance"]);
     struct Reference {
         Points fine, coarse;
         double pixel_mm;
@@ -76,9 +94,7 @@ Model read_model(const cv::FileStorage& file) {
     return model;
 }
 
-}  // namespace
-
-cv::Mat3f load_xyz(const std::string& path) {
+cv::Mat read_image(const std::string& path) {
     cv::Mat image;
     try {
         image = cv::imread(path, cv::IMREAD_UNCHANGED);
@@ -86,12 +102,32 @@ cv::Mat3f load_xyz(const std::string& path) {
         throw std::runtime_error("Không đọc được ảnh " + path + ": " + error.what());
     }
     if (image.empty()) throw std::runtime_error("Không đọc được ảnh " + path);
+    return image;
+}
+
+}  // namespace
+
+cv::Mat3f load_xyz(const std::string& path) {
+    const cv::Mat image = read_image(path);
     if (image.type() != CV_32FC3) {
         throw std::runtime_error("Ảnh XYZ phải là float32 ba kênh: " + path);
     }
     cv::Mat3f xyz;
     cv::cvtColor(image, xyz, cv::COLOR_BGR2RGB);  // imread trả về Z, Y, X
     return xyz;
+}
+
+cv::Mat3b load_rgb(const std::string& path) {
+    const cv::Mat image = read_image(path);
+    cv::Mat3b bgr;
+    if (image.type() == CV_8UC3) {
+        bgr = image;
+    } else if (image.type() == CV_8UC4) {
+        cv::cvtColor(image, bgr, cv::COLOR_BGRA2BGR);
+    } else {
+        throw std::runtime_error("Ảnh màu phải là 8 bit, ba hoặc bốn kênh: " + path);
+    }
+    return bgr;
 }
 
 void save_model(const std::string& path, const Model& model) {
@@ -105,6 +141,13 @@ void save_model(const std::string& path, const Model& model) {
         file << "cluster_radius_mm" << model.limits.cluster_radius_mm;
         file << "max_missing_share" << model.limits.max_missing_share;
         file << "min_height_mm" << model.limits.min_height_mm;
+        if (model.appearance) {
+            const Appearance& item = *model.appearance;
+            file << "appearance" << "{" << "review" << item.review << "brightness_min"
+                 << item.brightness_min << "brightness_max" << item.brightness_max << "width"
+                 << item.image_size.width << "height" << item.image_size.height << "network"
+                 << cv::Mat(item.network.onnx()).reshape(1, 1) << "}";
+        }
         file << "templates" << "[";
         for (const Template& item : model.templates) {
             file << "{" << "pixel_mm" << item.pixel_mm << "fine" << to_mat(item.fine.points()) << "coarse"

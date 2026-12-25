@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Eigen3 REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs dnn)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FLANN REQUIRED IMPORTED_TARGET flann)
 find_package(OpenMP REQUIRED)
@@ -17,6 +17,7 @@ add_library(visionqc_core STATIC
     src/geometry.cpp
     src/inspector.cpp
     src/model.cpp
+    src/surface.cpp
 )
 target_include_directories(visionqc_core PUBLIC include)
 target_include_directories(visionqc_core SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
@@ -36,6 +37,10 @@ add_executable(visionqc_tests
     tests/test_geometry.cpp
     tests/test_inspector.cpp
     tests/test_model.cpp
+    tests/test_surface.cpp
+)
+target_compile_definitions(visionqc_tests PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
 )
 target_link_libraries(visionqc_tests PRIVATE visionqc_core GTest::gtest_main)
 gtest_discover_tests(visionqc_tests)
