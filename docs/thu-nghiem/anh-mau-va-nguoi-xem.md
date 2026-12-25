@@ -521,3 +521,49 @@ Ngưỡng script tính ra đúng như đã chốt. Cả hai sản phẩm chấm 
 
 Các bài báo về bộ dữ liệu này chỉ được học từ hàng tốt. Bản có mạng ở đây học thêm một nửa số lỗi thật rồi chấm nửa còn
 lại, nên 2/87 phải để riêng, không đặt cạnh số của họ.
+
+## 11. Dạy mạng quen với ảnh xấu
+
+### Vì sao phải làm
+
+Sau khi chấm xong, mạng giao đi được thử với ảnh màu xấu đi một chút. Hình dạng giữ nguyên, 91 mẫu tốt nhóm chỉnh:
+
+| Ảnh màu | Mẫu tốt bị giữ lại |
+|---|---|
+| Ảnh gốc | 8/91 |
+| Tối hơn 15% hoặc 30%, hơi mờ, mờ, độ phân giải 75% | 6–8/91 |
+| Sáng hơn 15%, ngả vàng nhẹ | 12/91, 11/91 |
+| Làm nét | 33/91 |
+| Nén JPEG mức 90, mức 70 | 44/91, 74/91 |
+| Nhiễu với độ lệch chuẩn 3/255 hoặc 6/255 | **91/91** |
+
+Máy ảnh thật luôn có nhiễu, nên bản này gần như không dùng được ở trạm. Mạng chỉ được học trên ảnh sạch, đổi sáng và
+xoay. Mép răng cưa ở mục 9 là cùng một chuyện; lúc đó chỉ sửa công cụ ghép mà không thử các kiểu ảnh xấu khác.
+
+### Cách sửa
+
+Lúc học, một nửa số ảnh được làm xấu ngẫu nhiên: ngả màu, mờ, đổi cỡ, nhiễu, làm nét, nén JPEG, theo thứ tự bất kỳ.
+Mọi thứ khác giữ nguyên: cỡ mạng, 16.000 bước, ba hạt giống, cách chia hai nửa, cách lấy ngưỡng (từ ảnh sạch).
+
+### Mức đạt (chốt trước khi huấn luyện)
+
+**Mạng thử:** một mạng (hạt giống 0, chấm nửa A), chỉ xem mẫu tốt nhóm chỉnh, không đọc ảnh lỗi thật nó chưa học. Đi
+tiếp khi cả 12 kiểu ảnh nhẹ ở dưới giữ lại không quá 18/91, và tỉ lệ bắt vết giả vẽ trên nhóm chỉnh giảm không quá 3 điểm
+phần trăm so với mạng cũ cùng hạt giống.
+
+**Cổng, sáu mạng:**
+
+1. Ảnh gốc: không quá 4/87 lỗi thật ra `OK` (bản cũ 2), không quá 5/21 mẫu tốt bị giữ lại, `bent` và `cut` không kém bản chỉ
+   đo hình dạng.
+2. Từng kiểu trong 12 kiểu ảnh nhẹ: không quá 18/91 mẫu tốt nhóm chỉnh bị giữ lại (gấp đôi mức mong muốn), và không quá 8/87
+   lỗi thật ra `OK`.
+
+- **12 kiểu nhẹ:** sáng hơn 15%, tối hơn 15%, ngả vàng, hơi mờ, làm nét, nhiễu 3/255, JPEG 90, độ phân giải 75%, răng cưa;
+  và ba kiểu **không có trong lúc học**: nhòe do chuyển động 3 pixel, đổi gamma, ảnh màu lệch 2 pixel so với ảnh 3D.
+- **5 kiểu nặng, chỉ công bố:** nhiễu 6/255, JPEG 70, mờ 1,2 pixel, tối hơn 30%, 0,2% pixel chết.
+
+Không đạt điều kiện 1 thì giữ mạng cũ. Đạt 1 mà trượt 2 thì công bố đúng số đo được và hỏi chủ dự án.
+
+**Đây là lần chấm thứ hai trên cùng 87 ảnh lỗi.** Thiết kế cũ ghi "không chạy lần hai". Chủ dự án đã đồng ý làm lại, biết rằng
+kết quả là bằng chứng yếu hơn lần đầu. Kiểu ảnh xấu được chọn sau khi thấy mạng cũ hỏng trên mẫu tốt, không phải sau khi nhìn
+lỗi nào bị sót. Kết quả của cả hai lần đều được giữ.
