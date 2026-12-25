@@ -241,4 +241,6 @@ def probability(nets: Sequence[nn.Module], rgb: np.ndarray, heat: np.ndarray) ->
     """Xác suất lỗi của từng pixel (H, W), trung bình của các mạng; mạng phải ở chế độ eval()."""
     average = _Average(nets)
     x = torch.from_numpy(network_input(rgb, heat))[None].to(next(average.parameters()).device)
-    return average(x)[0, 0].cpu().numpy()
+    # Mặc định card tính tích chập bằng số thực rút gọn, đủ lệch để đổi kết luận của mẫu sát ngưỡng.
+    with torch.backends.cudnn.flags(enabled=True, allow_tf32=False):
+        return average(x)[0, 0].cpu().numpy()

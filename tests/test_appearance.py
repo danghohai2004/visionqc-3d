@@ -279,3 +279,21 @@ def test_network_still_in_training_mode_is_refused(parts) -> None:
     """Chấm điểm ở chế độ học vừa sai kết quả, vừa làm hỏng số liệu của BatchNorm."""
     with pytest.raises(ValueError, match="eval"):
         probability([SurfaceNet(base=2).train()], parts[0].rgb, parts[0].heat)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="cần card đồ họa")
+def test_graphics_card_scores_like_the_processor() -> None:
+    """Ngưỡng tính trên card, còn trạm chạy bằng CPU: lệch 0,001 đủ để đổi kết luận một sản phẩm."""
+    torch.manual_seed(0)
+    net = SurfaceNet(base=12).eval()
+    with torch.no_grad():
+        net.head.weight *= 1000  # mạng đã học đổi từ 0 sang 1 rất gắt, nên sai số nhỏ bị phóng to
+        net.head.bias[:] = 0
+    rng = np.random.default_rng(0)
+    rgb, heat = rng.integers(0, 256, (64, 64, 3), np.uint8), rng.uniform(0, 1, (64, 64))
+
+    on_processor = probability([net], rgb, heat)
+    on_card = probability([net.cuda()], rgb, heat)
+
+    assert np.ptp(on_processor) > 0.5
+    np.testing.assert_allclose(on_card, on_processor, atol=1e-4)
