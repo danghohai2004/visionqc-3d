@@ -43,16 +43,7 @@ def compose_frame(
     để so với nhau phải dùng chung một số.
     """
     shape = (cells[0] * cell, cells[1] * cell)
-    pitch = pitch or pixel_pitch(parts[0], limits)
-    grid = np.array([[0.0, pitch], [-pitch, 0.0]])
-    pasted = []
-    for i, (xyz, turn) in enumerate(zip(parts, turns)):
-        scene = read_scene(turn_part(xyz, turn), limits)
-        fit = _tray_grid(scene)
-        patch = _on_grid(scene, fit, grid)
-        middle = np.add(patch["part"].shape, -1) / 2
-        target = np.array([(i // cells[1] + 0.5) * cell, (i % cells[1] + 0.5) * cell])
-        pasted.append({**patch, "corner": np.round(target - middle).astype(int)})
+    grid, pasted = _place(parts, cells, cell, turns, limits, pitch)
     if gap is not None:
         pasted[1]["corner"][1] -= _gap_between(*pasted[:2]) - gap
 
@@ -80,6 +71,49 @@ def compose_frame(
     return camera.astype(np.float32), centres
 
 
+def paint_frame(
+    parts: Sequence[np.ndarray],
+    colours: Sequence[np.ndarray],
+    cells: tuple[int, int],
+    cell: int,
+    turns: Sequence[int],
+    limits: Limits = Limits(),
+    pitch: float | None = None,
+) -> np.ndarray:
+    """Ảnh màu của khung mà ``compose_frame`` ghép từ cùng các tham số (không dời theo ``gap``)."""
+    _, pasted = _place(parts, cells, cell, turns, limits, pitch)
+    frame = np.empty((cells[0] * cell, cells[1] * cell, 3), np.uint8)
+    frame[:] = np.median(colours[0].reshape(-1, 3), axis=0)  # khay chiếm phần lớn ảnh
+    for item, colour, turn in zip(pasted, colours, turns):
+        row, col = item["corner"]
+        rows, cols = item["part"].shape
+        inside = item["inside"]
+        patch = np.rot90(colour, turn)[item["source"]].reshape(rows, cols, 3)
+        frame[row : row + rows, col : col + cols][inside] = patch[inside]
+    return frame
+
+
+def _place(
+    parts: Sequence[np.ndarray],
+    cells: tuple[int, int],
+    cell: int,
+    turns: Sequence[int],
+    limits: Limits,
+    pitch: float | None,
+) -> tuple[np.ndarray, list[dict]]:
+    """Lưới pixel của khung, và miếng cắt của từng sản phẩm kèm chỗ đặt nó (góc trên bên trái)."""
+    pitch = pitch or pixel_pitch(parts[0], limits)
+    grid = np.array([[0.0, pitch], [-pitch, 0.0]])
+    pasted = []
+    for i, (xyz, turn) in enumerate(zip(parts, turns)):
+        scene = read_scene(turn_part(xyz, turn), limits)
+        patch = _on_grid(scene, _tray_grid(scene), grid)
+        middle = np.add(patch["part"].shape, -1) / 2
+        target = np.array([(i // cells[1] + 0.5) * cell, (i % cells[1] + 0.5) * cell])
+        pasted.append({**patch, "corner": np.round(target - middle).astype(int)})
+    return grid, pasted
+
+
 def pixel_pitch(xyz: np.ndarray, limits: Limits = Limits()) -> float:
     """Cỡ pixel trên mặt khay (mm), trung bình nhân của bước hàng và bước cột."""
     return float(np.sqrt(abs(np.linalg.det(_tray_grid(read_scene(xyz, limits))[:2]))))
@@ -93,7 +127,7 @@ def _tray_grid(scene: Scene) -> np.ndarray:
     return np.linalg.lstsq(design, scene.points[tray][:, :2], rcond=None)[0]
 
 
-def _on_grid(scene: Scene, fit: np.ndarray, grid: np.ndarray) -> dict[str, np.ndarray]:
+def _on_grid(scene: Scene, fit: np.ndarray, grid: np.ndarray) -> dict:
     """Cắt vật kèm lề khay, lấy mẫu lại (điểm gần nhất) theo lưới pixel chung của khung.
 
     Máy quét có bước hàng và bước cột lệch nhau khoảng 1 % và hơi xiên. Dán thẳng các ảnh đã
@@ -122,6 +156,8 @@ def _on_grid(scene: Scene, fit: np.ndarray, grid: np.ndarray) -> dict[str, np.nd
         "points": taken,
         "valid": valid | ~inside,  # ngoài ảnh gốc: coi như khay phẳng
         "part": part[row, col].reshape(inside.shape) & inside,
+        "source": (row, col),  # pixel của ảnh gốc ứng với từng pixel, trải phẳng
+        "inside": inside,
     }
 
 

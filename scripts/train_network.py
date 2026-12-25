@@ -4,6 +4,7 @@ Ví dụ:
     python scripts/train_network.py data --config configs/cable_gland.yaml   # đo mọi ảnh cần dùng
     python scripts/train_network.py real-gate --config configs/cable_gland.yaml   # có dùng được không
     python scripts/train_network.py real-gate --rehearse ...   # chạy thử, không đọc ảnh test
+    python scripts/train_network.py final --config configs/cable_gland.yaml   # mô hình giao đi, sau khi qua cổng
 """
 
 from __future__ import annotations
@@ -36,8 +37,18 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
 )
 from visionqc import cpp_engine  # noqa: E402
 from visionqc.baseline3d import NEAREST_TEMPLATES, Limits, read_scene  # noqa: E402
-from visionqc.evaluate import review_limits, upper_bound  # noqa: E402
-from visionqc.inspection import input_problem, part_region, surface_score  # noqa: E402
+from visionqc.evaluate import (  # noqa: E402
+    review_limits,
+    threshold_from_good,
+    upper_bound,
+)
+from visionqc.inspection import (  # noqa: E402
+    Verdict,
+    brightness,
+    input_problem,
+    part_region,
+    surface_score,
+)
 from visionqc.mvtec3d import (  # noqa: E402
     Sample,
     binary_mask,
@@ -67,6 +78,7 @@ BASE, STEPS, SEEDS = 12, 16000, (0, 1, 2)  # cỡ mạng và số bước đã c
 WORKERS = 6  # tiến trình chuẩn bị ảnh học; không ảnh hưởng tới kết quả
 REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
 MAX_MISSED, MAX_GOOD_HELD = 11, 5
+MAX_GAP = 1e-3  # chênh lệch cho phép giữa điểm bề mặt của PyTorch và của chương trình C++
 SHAPE_KINDS = ("bent", "cut")  # phép đo hình dạng vốn đã bắt tốt, mạng không được làm kém đi
 
 
@@ -342,19 +354,20 @@ def _not_ok(scores: np.ndarray, limits: list[float]) -> np.ndarray:
     return (scores[: len(limits)] > np.array(limits)[:, None]).any(axis=0)
 
 
-def _judge(nets: list, data: GateData, names: list[str]) -> dict:
-    """Chấm các lỗi thật trong ``names`` và mọi mẫu tốt, bằng các mạng chưa học ``names``."""
+def _scores(nets: list, items: Sequence[Part | RealDefect]) -> np.ndarray:
+    """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1)."""
     from visionqc import appearance
 
-    def scores(items: Sequence[Part | RealDefect]) -> np.ndarray:
-        """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1)."""
-        seen = (appearance.probability(nets, item.rgb, item.heat) for item in items)
-        surface = [surface_score(image, item.region) for image, item in zip(seen, items)]
-        return np.array([[item.score for item in items], surface])
+    seen = (appearance.probability(nets, item.rgb, item.heat) for item in items)
+    surface = [surface_score(image, item.region) for image, item in zip(seen, items)]
+    return np.array([[item.score for item in items], surface])
 
-    tune, good = scores(data.tune), scores(data.good)
+
+def _judge(nets: list, data: GateData, names: list[str]) -> dict:
+    """Chấm các lỗi thật trong ``names`` và mọi mẫu tốt, bằng các mạng chưa học ``names``."""
+    tune, good = _scores(nets, data.tune), _scores(nets, data.good)
     defects = [d for name, d in zip(_names(data.defects), data.defects) if name in names]
-    seen = scores(defects)
+    seen = _scores(nets, defects)
     limits = review_limits(tune, REVIEW_SHARE)
     shape_only = review_limits(tune[:1], REVIEW_SHARE)
     return {
@@ -433,11 +446,79 @@ def run_real_gate(
     return result
 
 
+def make_final(
+    root: Path, folder: Path, out: Path, reject_keep: float, limits: Limits, workers: int
+) -> dict:
+    """Tạo mô hình giao đi vào ``out``: ba mạng học mọi lỗi thật đo được, ngưỡng lấy từ mẫu tốt.
+
+    Không còn ảnh lỗi nào mà các mạng này chưa thấy, nên không có số bắt lỗi của riêng chúng;
+    số công bố là số của cổng. Ở đây chỉ kiểm tra chương trình C++ kết luận giống hệt Python.
+    """
+    from visionqc import appearance
+
+    gate = folder / "real_gate.json"
+    result = json.loads(gate.read_text()) if gate.exists() else {}
+    if result.get("status") != "done" or not all(result["passed"].values()):
+        raise SystemExit(f"Mạng chưa qua cổng nên không được giao đi, xem {gate}")
+
+    data = load_gate_data(folder / "data")
+    nets = _trained(folder, "final", data, _names(data.defects), STEPS)
+    scores = _scores(nets, data.tune)
+    # Ngưỡng NG như evaluate_3d.py: mọi mẫu train đo được mà không làm mẫu tham chiếu.
+    train = [part.score for part in data.learn + data.tune if "_" not in part.stem]
+    threshold = threshold_from_good(train, reject_keep)
+    shape, surface = review_limits(scores, REVIEW_SHARE)
+    # Mỗi ngưỡng bằng đúng điểm của một mẫu tốt. Nới bằng sai số làm tròn để mẫu đó vẫn OK.
+    review = [min(shape + 1e-6, threshold), surface + 1e-4]
+    held = _not_ok(scores, review)
+    light = [brightness(part.rgb, part.mask) for part in data.tune]
+    network = cpp_engine.NetworkModel(
+        out / "network.onnx", review[1], 0.8 * min(light), 1.2 * max(light)
+    )
+    samples = {
+        _name("tune", sample): sample
+        for split in ("train", "validation")
+        for sample in list_samples(root, split)
+    }
+
+    out.mkdir(parents=True, exist_ok=True)
+    appearance.export_onnx(nets, network.onnx, data.tune[0].rgb.shape[:2])
+    model = out / MODEL_NAME
+    cpp_engine.build_model(
+        model,
+        [samples[name].xyz_path for name in read_index(folder / "data")["references"]],
+        NEAREST_TEMPLATES,
+        threshold,
+        limits,
+        review[0],
+        network,
+    )
+    tune = [samples[part.stem] for part in data.tune]
+    judged = cpp_engine.inspect_files(
+        [s.xyz_path for s in tune], model, threshold, workers, rgb_paths=[s.rgb_path for s in tune]
+    )
+    result = {
+        "threshold_mm": threshold,
+        "review_mm": review[0],
+        "review_network": review[1],
+        "brightness": [network.brightness_min, network.brightness_max],
+        "tune_parts": len(tune),
+        "held": int(held.sum()),
+        "held_by_program": sum(part["verdict"] != Verdict.OK for part in judged),
+        "largest_gap": max(abs(part["appearance"] - s) for part, s in zip(judged, scores[1])),
+    }
+    if result["largest_gap"] > MAX_GAP or [p["verdict"] != Verdict.OK for p in judged] != held.tolist():
+        model.unlink()
+        raise RuntimeError(f"Chương trình C++ chấm lệch so với Python: {result}")
+    (out / "network.json").write_text(json.dumps(result, indent=2))
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=("data", "real-gate"))
+    parser.add_argument("command", choices=("data", "real-gate", "final"))
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
@@ -459,7 +540,17 @@ def main() -> None:
         )
         print("Số mẫu:", {group: len(names) for group, names in index["groups"].items()})
         print("Bị bỏ:", index["dropped"])
-
+        return
+    if args.command == "final":
+        result = make_final(
+            root,
+            folder,
+            DEFAULT_OUT_DIR / root.name / "with_network",
+            config["threshold"]["reject_keep"],
+            Limits(**config["inspection"]),
+            args.workers,
+        )
+        print(json.dumps(result, indent=2))
         return
     if args.rehearse:
         with TemporaryDirectory(prefix="visionqc_") as name:
@@ -470,6 +561,7 @@ def main() -> None:
     summary = {k: v for k, v in result.items() if k != "halves"}
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     print("ĐẠT" if all(result["passed"].values()) else "KHÔNG ĐẠT")
+
 
 if __name__ == "__main__":
     main()

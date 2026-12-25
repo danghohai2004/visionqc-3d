@@ -10,7 +10,7 @@ import tifffile
 from scenes import PITCH, make_scene
 from visionqc import cpp_engine
 from visionqc.baseline3d import read_scene
-from visionqc.frames import compose_frame, pixel_pitch, turn_part
+from visionqc.frames import compose_frame, paint_frame, pixel_pitch, turn_part
 from visionqc.mvtec3d import valid_mask
 
 THRESHOLD = 0.5
@@ -66,6 +66,28 @@ def test_composed_frame_holds_every_part_where_it_says() -> None:
     assert len(found) == 5
     for centre in centres:
         assert min(np.linalg.norm(centre - other) for other in found) < 1.0
+
+
+def test_colours_land_on_the_same_part_as_the_points() -> None:
+    parts = [make_scene(angle) for angle in (0, 30, 60)]
+    colours = []
+    for i, xyz in enumerate(parts):
+        scene = read_scene(xyz)
+        image = np.full((*xyz.shape[:2], 3), 9, np.uint8)
+        image[scene.mask(scene.clusters[0])] = 100 + i
+        colours.append(image)
+    layout = ((1, 3), CELL, [0, 1, 2])
+
+    frame, centres = compose_frame(parts, *layout)
+    painted = paint_frame(parts, colours, *layout)
+
+    assert painted.shape == frame.shape and painted.dtype == np.uint8
+    scene = read_scene(frame)
+    for cluster in scene.clusters:
+        mask = scene.mask(cluster)
+        i = np.argmin([np.linalg.norm(np.argwhere(mask).mean(axis=0) - c) for c in centres])
+        assert (painted[mask] == 100 + i).mean() > 0.99
+    assert (painted[~np.any([scene.mask(c) for c in scene.clusters], axis=0)] == 9).mean() > 0.99
 
 
 def test_whole_frame_shares_one_pixel_grid() -> None:

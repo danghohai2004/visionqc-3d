@@ -27,6 +27,7 @@ from train_network import (  # noqa: E402
     load_defects,
     load_group,
     make_data,
+    make_final,
     real_gate_passed,
     rehearsal_data,
     run_real_gate,
@@ -405,3 +406,91 @@ def test_rehearsal_never_reads_the_test_split(data, tmp_path) -> None:
 
     assert fake.defects and all(defect.defect.any() for defect in fake.defects)
     assert not {part.stem for part in fake.tune} & {part.stem for part in fake.good}
+
+
+@pytest.fixture
+def passed_gate(data, tmp_path) -> Path:
+    """Thư mục của một cổng đã đạt, dùng chung dữ liệu nhỏ ở trên."""
+    folder = tmp_path / "network"
+    shutil.copytree(data, folder / "data")
+    (folder / "real_gate.json").write_text(json.dumps({"status": "done", "passed": {"missed": True}}))
+    return folder
+
+
+@pytest.fixture
+def red_net(monkeypatch):
+    """Thay việc huấn luyện bằng một mạng có điểm tăng theo màu đỏ; trả về tên các lỗi được học."""
+    torch = pytest.importorskip("torch", reason="cần requirements-train.txt")
+    pytest.importorskip("onnx", reason="cần requirements-train.txt")
+    learned = []
+
+    def trained(folder, label, data, names, steps):
+        net = torch.nn.Conv2d(4, 1, 1).eval()
+        with torch.no_grad():
+            net.weight[:] = torch.tensor([10.0, 0, 0, 0])[None, :, None, None]
+            net.bias[:] = -1.0
+        learned.append((label, names, steps))
+        return [net]
+
+    monkeypatch.setattr(train_network, "_trained", trained)
+    return learned
+
+
+@needs_program
+def test_final_model_judges_like_python(product, passed_gate, red_net, tmp_path) -> None:
+    out = tmp_path / "final"
+
+    result = make_final(product, passed_gate, out, 0.99, Limits(), workers=2)
+
+    assert red_net == [("final", ["bent/000", "bent/002", "cut/000", "cut/001"], 16000)]
+    # Nhóm chỉnh có bốn mẫu, 10% chưa đủ một mẫu, nên hai ngưỡng xem không giữ mẫu nào. Mẫu lệch
+    # nhiều nhất vượt ngưỡng NG, vì ngưỡng đó chỉ chấp nhận 99% số mẫu.
+    assert result["tune_parts"] == 4
+    assert result["held"] == result["held_by_program"] == 1
+    assert result["review_network"] == pytest.approx(1 / (1 + np.exp(1 - 10 * 50 / 255)), abs=2e-4)
+    assert result["largest_gap"] < 1e-3
+    grey = [0.299 * red + 0.587 * 100 + 0.114 * 50 for red in (0, 50)]
+    assert result["brightness"] == pytest.approx([0.8 * grey[0], 1.2 * grey[1]], abs=1.5)
+    assert json.loads((out / "network.json").read_text()) == result
+
+    # 005 là mẫu đỏ nhất nhóm chỉnh, nằm đúng ngưỡng: vẫn qua. 006 đỏ hơn: phải có người xem.
+    names = ("005", "006")
+    edge, redder = cpp_engine.inspect_files(
+        [product / f"train/good/xyz/{name}.tiff" for name in names],
+        out / "model.yml.gz",
+        1.0,  # bỏ qua ngưỡng NG, chỉ xét phần ảnh màu
+        1,
+        rgb_paths=[product / f"train/good/rgb/{name}.png" for name in names],
+    )
+    assert "appearance" not in [defect["kind"] for defect in edge["defects"]]
+    assert "appearance" in [defect["kind"] for defect in redder["defects"]]
+
+
+@needs_program
+def test_final_model_that_disagrees_with_python_is_an_error(
+    product, passed_gate, red_net, tmp_path, monkeypatch
+) -> None:
+    from visionqc import appearance
+
+    export = appearance.export_onnx
+
+    def wrong(nets, path, size):
+        import torch
+
+        with torch.no_grad():
+            nets[0].bias += 0.1
+        export(nets, path, size)
+
+    monkeypatch.setattr(appearance, "export_onnx", wrong)
+    with pytest.raises(RuntimeError, match="lệch"):
+        make_final(product, passed_gate, tmp_path / "final", 0.99, Limits(), workers=2)
+
+
+@pytest.mark.parametrize(
+    "gate", [None, {"status": "started"}, {"status": "done", "passed": {"missed": True, "good": False}}]
+)
+def test_final_network_needs_a_passed_gate(tmp_path, gate) -> None:
+    if gate is not None:
+        (tmp_path / "real_gate.json").write_text(json.dumps(gate))
+    with pytest.raises(SystemExit, match="cổng"):
+        make_final(tmp_path, tmp_path, tmp_path / "final", 0.99, Limits(), workers=1)
