@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -77,18 +78,26 @@ def load_run(folder: Path) -> dict:
     return run
 
 
-def _seconds(model: Path, frame: Path, folder: Path) -> list[float]:
-    """Thời gian do chính chương trình ghi, không tính nạp mô hình; dùng mọi nhân."""
-    log = folder / "log.csv"
-    options = ["--model", model, "--multi", "--log", log]
-    for _ in range(RUNS):
-        done = subprocess.run([str(BINARY), "inspect", *map(str, options), str(frame)], capture_output=True, text=True)
+def environment(cores: int | None = None) -> dict[str, str]:
+    """Biến môi trường cho chương trình; mặc định dùng mọi nhân."""
+    kept = {name: value for name, value in os.environ.items() if name != "OMP_NUM_THREADS"}
+    return kept if cores is None else {**kept, "OMP_NUM_THREADS": str(cores)}
+
+
+def _seconds(model: Path, frame: Path, folder: Path, runs: int, cores: int | None) -> list[float]:
+    """Thời gian do chính chương trình ghi, không tính nạp mô hình."""
+    log = folder / f"log_{cores}.csv"
+    command = [BINARY, "inspect", "--model", model, "--multi", "--log", log, frame]
+    for _ in range(runs):
+        done = subprocess.run(
+            list(map(str, command)), env=environment(cores), capture_output=True, text=True
+        )
         if done.returncode not in (0, 1, 2):
             raise RuntimeError(f"Chương trình C++ thoát với mã {done.returncode}:\n{done.stdout}{done.stderr}")
     with log.open(newline="", encoding="utf-8") as file:
         rows = [row for row in csv.DictReader(file) if row["part"] == "1"]
-    if len(rows) != RUNS:
-        raise RuntimeError(f"Cần {RUNS} lần đo, log có {len(rows)}")
+    if len(rows) != runs:
+        raise RuntimeError(f"Cần {runs} lần đo, log có {len(rows)}")
     return [float(row["seconds"]) for row in rows]
 
 
@@ -112,10 +121,11 @@ def main() -> None:
         frame, _ = compose_frame(images, CELLS, CELL, TURNS, limits=limits)
         path = Path(name) / "six.tiff"
         tifffile.imwrite(path, frame, photometric="rgb")
-        runs = _seconds(out / MODEL_NAME, path, Path(name))
-    speed = {"seconds": float(np.median(runs)), "runs": runs}
+        runs = _seconds(out / MODEL_NAME, path, Path(name), RUNS, None)
+        [one_core] = _seconds(out / MODEL_NAME, path, Path(name), 1, 1)
+    speed = {"seconds": float(np.median(runs)), "runs": runs, "one_core": one_core}
     (out / "speed.json").write_text(json.dumps(speed))
-    print(f"Sáu sản phẩm: {speed['seconds']:.2f} s (từng lần: {runs})")
+    print(f"Sáu sản phẩm: {speed['seconds']:.2f} s {runs}; một nhân {one_core:.2f} s")
     if args.before is None:
         return
 
@@ -123,6 +133,7 @@ def main() -> None:
     result = speed_gate(before, after, args.target)
     report = {
         "seconds": [before["seconds"], after["seconds"]],
+        "one_core": [before["one_core"], after["one_core"]],
         "catch_rate": [float(_catch_rate(run)) for run in (before, after)],
         "caught_on_ok_parts": [
             [sum(values) for values in zip(*(d["detected_on_ok_parts"] for d in run["detection"]))]

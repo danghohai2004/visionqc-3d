@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from measure_speed import speed_gate  # noqa: E402
+from measure_speed import environment, speed_gate  # noqa: E402
 
 PROBLEMS = ("tilted", "empty", "missing_points", "extra_object")
 
@@ -58,6 +58,15 @@ def test_slow_method_needs_thirty_percent() -> None:
     assert speed_gate(before, _run(seconds=7.0), target_s=2.0)["accepted"]
     almost = speed_gate(before, _run(seconds=7.1), target_s=2.0)
     assert not almost["fast"] and not almost["accepted"]
+
+
+def test_program_may_use_every_core_unless_told_otherwise(monkeypatch) -> None:
+    """Các script khác đặt OMP_NUM_THREADS=1 cho cả tiến trình; ở đây phải gỡ ra."""
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+
+    assert "OMP_NUM_THREADS" not in environment()
+    assert environment(cores=1)["OMP_NUM_THREADS"] == "1"
+    assert environment()["PATH"]
 
 
 def test_runs_on_different_parts_cannot_be_compared() -> None:
