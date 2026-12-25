@@ -200,7 +200,7 @@ def test_surface_score_ignores_marks_off_the_part() -> None:
     assert surface_score(probability, region) == 0.0
 
 
-def test_surface_score_averages_a_5x5_window() -> None:
+def test_surface_score_averages_the_25_most_suspicious_pixels() -> None:
     probability, region = np.zeros((40, 40)), np.ones((40, 40), dtype=bool)
     probability[20, 20] = 1.0
     assert surface_score(probability, region) == pytest.approx(1 / 25)
@@ -216,3 +216,19 @@ def test_brightness_is_the_median_grey_on_the_part_only() -> None:
     rgb[5, 5:15] = 255  # một hàng lóa sáng không kéo lệch trung vị
 
     assert brightness(rgb, part) == pytest.approx(0.299 * 200 + 0.587 * 100 + 0.114 * 50, abs=1)
+
+
+def test_thin_line_scores_as_high_as_a_blob() -> None:
+    region = np.ones((40, 40), dtype=bool)
+    line, blob = np.zeros((40, 40)), np.zeros((40, 40))
+    line[20, 5:30] = 1.0
+    blob[18:23, 18:23] = 1.0
+
+    assert surface_score(line, region) == surface_score(blob, region) == 1.0
+
+
+def test_surface_score_works_on_a_region_smaller_than_the_window() -> None:
+    region = np.zeros((40, 40), dtype=bool)
+    region[0, :10] = True
+
+    assert surface_score(np.ones((40, 40)), region) == pytest.approx(10 / 25)

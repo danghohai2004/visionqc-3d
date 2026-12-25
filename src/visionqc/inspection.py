@@ -18,7 +18,6 @@ from visionqc.baseline3d import (
     Limits,
     Scene,
     Template,
-    box_mean,
     deviation_map,
     read_scene,
 )
@@ -29,7 +28,7 @@ MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
 MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
 
-SURFACE_WINDOW = 5  # pixel, khoảng 1 mm: một pixel lẻ không đủ để nghi ngờ
+SURFACE_PIXELS = 25  # khoảng 1 mm²: vài pixel lẻ không đủ để nghi ngờ
 
 
 class Verdict(str, Enum):
@@ -90,8 +89,12 @@ def part_region(part: np.ndarray) -> np.ndarray:
 
 
 def surface_score(probability: np.ndarray, region: np.ndarray) -> float:
-    """Điểm bề mặt: xác suất lỗi đã làm mượt, lấy lớn nhất trong vùng vật."""
-    return float(box_mean(probability.astype(np.float64), SURFACE_WINDOW)[region].max())
+    """Điểm bề mặt: trung bình của SURFACE_PIXELS pixel đáng ngờ nhất trong vùng vật.
+
+    Không lấy trung bình trong ô vuông, vì vết xước chỉ rộng hai pixel không lấp đầy ô.
+    """
+    worst = np.sort(probability[region].astype(np.float64))[-SURFACE_PIXELS:]
+    return float(worst.sum() / SURFACE_PIXELS)
 
 
 def brightness(rgb: np.ndarray, part: np.ndarray) -> float:

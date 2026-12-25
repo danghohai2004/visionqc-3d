@@ -197,6 +197,7 @@ def score_group(
     see: Callable[[np.ndarray, np.ndarray], np.ndarray], parts: list[Part], marks: tuple
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1) của mẫu tốt và của từng loại lỗi giả.
+    Bảng của lỗi giả có thêm hai hàng: điểm của chính mẫu đó khi chưa có lỗi.
 
     ``see(ảnh màu, bản đồ lệch)`` trả về xác suất lỗi của từng pixel.
     """
@@ -208,11 +209,11 @@ def score_group(
                 rng = np.random.default_rng((i, m, j))
                 rgb, _ = paint_defect(part.rgb, part.mask, part.ground_xy, kind, size, rng)
                 scores = part.score, surface_score(see(rgb, part.heat), part.region)
-                faults.setdefault(f"{kind} {size:g} mm", []).append(scores)
+                faults.setdefault(f"{kind} {size:g} mm", []).append((*scores, *good[-1]))
         for fault in part.shapes:
             refused = np.isinf(fault.score)
             seen = 0.0 if refused else surface_score(see(part.rgb, fault.heat), fault.region)
-            faults.setdefault(fault.kind, []).append((fault.score, seen))
+            faults.setdefault(fault.kind, []).append((fault.score, seen, *good[-1]))
     return np.array(good).T, {name: np.array(scores).T for name, scores in faults.items()}
 
 
@@ -225,6 +226,8 @@ def gate_result(tune: np.ndarray, good: np.ndarray, faults: dict[str, np.ndarray
     """Ngưỡng lấy từ mẫu tốt của nhóm chỉnh, rồi đếm trên nhóm khác."""
     limits = review_limits(tune, REVIEW_SHARE)
     shape_only = review_limits(tune[:1], REVIEW_SHARE)
+    # Mẫu vốn đã bị giữ lại thì đặt lỗi gì lên cũng "bắt được"; phải đếm riêng phần còn lại.
+    fair = {n: s[:, (s[2:] <= np.array(limits)[:, None]).all(axis=0)] for n, s in faults.items()}
     return {
         "limits": limits,
         "shape_only_limit": shape_only[0],
@@ -232,6 +235,7 @@ def gate_result(tune: np.ndarray, good: np.ndarray, faults: dict[str, np.ndarray
         "held": _not_ok(good, limits),
         "held_by_shape_only": _not_ok(good, shape_only),
         "caught": {name: [_not_ok(s, limits), s.shape[1]] for name, s in faults.items()},
+        "caught_on_ok_parts": {name: [_not_ok(s, limits), s.shape[1]] for name, s in fair.items()},
         "caught_by_shape_only": {name: _not_ok(s, shape_only) for name, s in faults.items()},
     }
 
@@ -280,25 +284,35 @@ def choose_steps(folder: Path) -> dict:
     return chosen
 
 
-def run_gate(folder: Path, max_held: int) -> dict:
-    """Huấn luyện ba hạt giống rồi thử với các kiểu lỗi mạng chưa từng học."""
+def run_gate(folder: Path, max_held: int, reuse: int | None = None) -> dict:
+    """Huấn luyện ba hạt giống rồi thử với các kiểu lỗi mạng chưa từng học.
+
+    ``reuse`` là số thứ tự lần chạy trước để dùng lại mạng của nó, khi chỉ đổi cách tính
+    điểm: huấn luyện lại sẽ là thêm một lần bốc thăm.
+    """
     import torch
 
-    from visionqc.appearance import LEARNED, probability, train
+    from visionqc.appearance import LEARNED, SurfaceNet, probability, train
 
     path = folder / "gate.json"
     runs = refuse_third_run(path)
     steps = json.loads((folder / "steps.json").read_text())["steps"]
     learn, tune, gate = (load_group(folder / "data", group) for group in GROUP_FAULTS)
-    run: dict = {"steps": steps, "max_held": max_held, "seeds": []}
+    source = reuse or len(runs) + 1
+    run: dict = {"steps": steps, "max_held": max_held, "weights_from": source, "seeds": []}
     for seed in SEEDS:
-        net = train(learn, LEARNED, steps, seed, workers=WORKERS)
+        weights = folder / f"gate{source}_seed{seed}.pt"
+        if reuse:
+            net = SurfaceNet().to("cuda" if torch.cuda.is_available() else "cpu").eval()
+            net.load_state_dict(torch.load(weights))
+        else:
+            net = train(learn, LEARNED, steps, seed, workers=WORKERS)
+            torch.save(net.state_dict(), weights)
         see = partial(probability, net)
         limits_from, _ = score_group(see, tune, ())
         result = gate_result(limits_from, *score_group(see, gate, GATE_MARKS))
         run["seeds"].append({"seed": seed, **result, "passed": gate_passed(result, max_held)})
         print(json.dumps(run["seeds"][-1], ensure_ascii=False), flush=True)
-        torch.save(net.state_dict(), folder / f"gate{len(runs) + 1}_seed{seed}.pt")
     path.write_text(json.dumps([*runs, run], indent=2))
     return run
 
@@ -311,6 +325,9 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
+    parser.add_argument(
+        "--reuse-run", type=int, default=None, help="gate: dùng lại mạng của lần chạy này"
+    )
     args = parser.parse_args()
 
     root = resolve_dataset_root(args)
@@ -326,7 +343,8 @@ def main() -> None:
     elif args.command == "steps":
         print("Chọn:", choose_steps(folder)["steps"], "bước")
     else:
-        passed = run_gate(folder, config["network"]["gate_max_held"])["seeds"][0]["passed"]
+        run = run_gate(folder, config["network"]["gate_max_held"], args.reuse_run)
+        passed = run["seeds"][0]["passed"]
         print("ĐẠT" if all(passed.values()) else "KHÔNG ĐẠT", passed)
 
 

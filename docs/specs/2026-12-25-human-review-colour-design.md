@@ -107,8 +107,8 @@ C++, để lúc học và lúc chạy giống nhau.
 [bản ghi](../thu-nghiem/anh-mau-va-nguoi-xem.md)). Đầu ra là xác suất lỗi của từng pixel.
 Chỉ dùng phép tính mà OpenCV 4.6 đọc được.
 
-**Điểm p:** làm mượt bản đồ xác suất bằng ô 5×5 pixel (khoảng 1 mm), lấy giá trị lớn nhất trong
-vùng vật. Vùng vật tính như `missing_share` hiện có (từ pixel đầu tới pixel cuối của mỗi hàng),
+**Điểm p:** trung bình của 25 pixel có xác suất cao nhất trong vùng vật (khoảng 1 mm²). Bản đầu lấy
+trung bình trong ô 5×5, làm thiệt các vết mảnh. Vùng vật tính như `missing_share` hiện có (từ pixel đầu tới pixel cuối của mỗi hàng),
 để lỗ thủng làm mất điểm vẫn nằm trong vùng.
 
 **Chia mẫu tốt**, theo thứ tự tên file, không mẫu nào ở hai nhóm:

@@ -134,3 +134,13 @@ sau khi xem kết quả thì cổng không còn ý nghĩa.
 **Đề xuất cho lần 2, chưa chạy:** chỉ đổi cách tính điểm bề mặt, từ trung bình ô 5×5 sang 25 pixel đáng
 ngờ nhất trên vật, để vết mảnh không bị thiệt. Đề xuất này có sau khi đã xem lỗi bị sót trên chính các
 mẫu của cổng, nên lần 2 nếu đạt là bằng chứng yếu hơn lần 1.
+
+### Quy tắc cho lần 2 (chốt trước khi đo)
+
+- **Một thay đổi duy nhất:** điểm bề mặt là trung bình của 25 pixel đáng ngờ nhất trong vùng vật.
+- **Dùng lại đúng ba mạng của lần 1.** Huấn luyện lại sẽ là thêm một lần bốc thăm.
+- **Thử trên 68 mẫu chỉnh trước,** chỉ với các kiểu lỗi đã học. Nếu tỉ lệ bắt được trung bình của ba hạt
+  giống giảm quá 1 điểm phần trăm so với cách cũ thì không chạy cổng và báo lại.
+- Ba điều kiện của cổng, mức cần đạt và cách quyết định theo hạt giống 0 giữ nguyên. Công bố kèm cách
+  đếm chỉ trên mẫu vốn ra `OK`.
+- Đây là lần cuối. Không đạt thì không đưa mạng vào chương trình C++.

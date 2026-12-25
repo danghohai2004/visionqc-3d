@@ -149,10 +149,11 @@ def test_every_mark_and_shape_fault_gets_both_scores() -> None:
 
     np.testing.assert_allclose(good, [[0.1, 0.1], [0.0, 0.0]])
     assert {name: scores.shape for name, scores in faults.items()} == {
-        "rough 3 mm": (2, 16), "rough 7 mm": (2, 16),
-        "scratch 5 mm": (2, 16), "scratch 10 mm": (2, 16),
-        "lost": (2, 1), "cut": (2, 2),
+        "rough 3 mm": (4, 16), "rough 7 mm": (4, 16),
+        "scratch 5 mm": (4, 16), "scratch 10 mm": (4, 16),
+        "lost": (4, 1), "cut": (4, 2),
     }
+    assert (faults["cut"][2:] == good).all()  # điểm của chính mẫu đó khi chưa có lỗi
     assert (faults["scratch 10 mm"][0] == 0.1).all()  # vết màu không đổi điểm hình dạng
     assert (faults["scratch 10 mm"][1] > 0).all()
     assert faults["lost"][0, 0] == np.inf  # máy từ chối đo nên không thể ra OK
@@ -164,8 +165,11 @@ def test_gate_counts_what_does_not_come_out_ok() -> None:
     tune = np.stack([order, order[::-1]])
     good = np.array([[0.1, 0.99, 0.1], [0.1, 0.1, 0.95]])
     faults = {
-        "scratch 5 mm": np.array([[0.1, 0.1, 0.1], [0.94, 0.95, 0.1]]),
-        "cut": np.array([[0.92, 0.95, 0.1, np.inf], [0.0, 0.0, 0.95, 0.0]]),
+        "scratch 5 mm": np.array([[0.1, 0.1, 0.1], [0.94, 0.95, 0.1], [0.1] * 3, [0.1] * 3]),
+        # mẫu thứ hai vốn đã bị giữ lại khi chưa có lỗi, nên bắt được nó không phải công của máy
+        "cut": np.array(
+            [[0.92, 0.95, 0.1, np.inf], [0.0, 0.0, 0.95, 0.0], [0.1, 0.99, 0.1, 0.1], [0.1] * 4]
+        ),
     }
 
     result = gate_result(tune, good, faults)
@@ -174,6 +178,7 @@ def test_gate_counts_what_does_not_come_out_ok() -> None:
     assert result["held"] == 2 and result["parts"] == 3
     assert result["caught"] == {"scratch 5 mm": [1, 3], "cut": [3, 4]}
     assert result["caught_by_shape_only"] == {"scratch 5 mm": 0, "cut": 3}
+    assert result["caught_on_ok_parts"] == {"scratch 5 mm": [1, 3], "cut": [2, 3]}
 
 
 def _gate(rough=184, cut=100, cut_alone=100, held=0) -> dict:
@@ -237,9 +242,13 @@ def test_choosing_steps_never_reads_the_gate_parts(tiny_run, tmp_path) -> None:
 def test_gate_records_every_seed_and_stops_after_two_runs(tiny_run, tmp_path) -> None:
     (tmp_path / "steps.json").write_text(json.dumps({"steps": 1}))
 
-    for _ in range(2):
-        run_gate(tmp_path, max_held=5)
+    run_gate(tmp_path, max_held=5)
+    run_gate(tmp_path, max_held=5, reuse=1)
     runs = json.loads((tmp_path / "gate.json").read_text())
+
+    assert [run["weights_from"] for run in runs] == [1, 1]
+    for first, second in zip(runs[0]["seeds"], runs[1]["seeds"]):
+        assert first == second  # cùng mạng, cùng cách tính điểm thì phải ra cùng kết quả
 
     assert [[result["seed"] for result in run["seeds"]] for run in runs] == [[0, 1, 2]] * 2
     for result in runs[0]["seeds"]:
@@ -247,6 +256,6 @@ def test_gate_records_every_seed_and_stops_after_two_runs(tiny_run, tmp_path) ->
             "rough 3 mm", "rough 7 mm", "scratch 5 mm", "scratch 10 mm", "bulge", "cut",
         }
         assert set(result["passed"]) == {"surface", "shape", "good"}
-    assert len(list(tmp_path.glob("gate*_seed*.pt"))) == 6
+    assert len(list(tmp_path.glob("gate*_seed*.pt"))) == 3
     with pytest.raises(SystemExit):
         run_gate(tmp_path, max_held=5)
