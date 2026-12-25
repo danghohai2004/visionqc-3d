@@ -88,9 +88,25 @@ def paint_frame(
         row, col = item["corner"]
         rows, cols = item["part"].shape
         inside = item["inside"]
-        patch = np.rot90(colour, turn)[item["source"]].reshape(rows, cols, 3)
+        patch = _blend(np.rot90(colour, turn), item["exact"])
         frame[row : row + rows, col : col + cols][inside] = patch[inside]
     return frame
+
+
+def _blend(image: np.ndarray, where: np.ndarray) -> np.ndarray:
+    """Màu tại các vị trí lẻ, nội suy từ bốn pixel quanh nó.
+
+    Lấy pixel gần nhất thì mép vật bị răng cưa, điều không máy ảnh nào chụp ra; mạng nhìn bề
+    mặt coi răng cưa là lỗi và giữ lại gần hết hàng tốt.
+    """
+    last = np.array(image.shape[:2]) - 1
+    where = np.clip(where, 0, last)
+    low = np.minimum(where.astype(int), last - 1)
+    down, right = np.moveaxis(where - low, -1, 0)[..., None]
+    row, col = np.moveaxis(low, -1, 0)
+    top = image[row, col] * (1 - right) + image[row, col + 1] * right
+    bottom = image[row + 1, col] * (1 - right) + image[row + 1, col + 1] * right
+    return np.rint(top * (1 - down) + bottom * down).astype(np.uint8)
 
 
 def _place(
@@ -144,7 +160,8 @@ def _on_grid(scene: Scene, fit: np.ndarray, grid: np.ndarray) -> dict:
     span = (where - where.mean(axis=0)) @ fit[:2] @ np.linalg.inv(grid)
     half = np.ceil(np.abs(span).max(axis=0)).astype(int) + MARGIN
     wanted = np.stack(np.meshgrid(*(np.arange(-n, n + 1) for n in half), indexing="ij"), -1)
-    source = np.rint((wanted @ grid + origin - fit[2]) @ inverse).astype(int)
+    exact = (wanted @ grid + origin - fit[2]) @ inverse
+    source = np.rint(exact).astype(int)
     inside = ((source >= 0) & (source < part.shape)).all(axis=-1)
     row, col = np.clip(source, 0, np.array(part.shape) - 1).reshape(-1, 2).T
     taken = points[row, col].reshape(*inside.shape, 3)
@@ -156,7 +173,7 @@ def _on_grid(scene: Scene, fit: np.ndarray, grid: np.ndarray) -> dict:
         "points": taken,
         "valid": valid | ~inside,  # ngoài ảnh gốc: coi như khay phẳng
         "part": part[row, col].reshape(inside.shape) & inside,
-        "source": (row, col),  # pixel của ảnh gốc ứng với từng pixel, trải phẳng
+        "exact": exact,  # (hàng, cột) lẻ trong ảnh gốc của từng pixel
         "inside": inside,
     }
 

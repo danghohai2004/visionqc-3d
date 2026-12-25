@@ -86,8 +86,22 @@ def test_colours_land_on_the_same_part_as_the_points() -> None:
     for cluster in scene.clusters:
         mask = scene.mask(cluster)
         i = np.argmin([np.linalg.norm(np.argwhere(mask).mean(axis=0) - c) for c in centres])
-        assert (painted[mask] == 100 + i).mean() > 0.99
+        assert (painted[mask] == 100 + i).mean() > 0.9  # riêng mép vật (khoảng 5%) pha màu với khay
     assert (painted[~np.any([scene.mask(c) for c in scene.clusters], axis=0)] == 9).mean() > 0.99
+
+
+def test_colours_are_blended_not_stepped() -> None:
+    """Lấy điểm ảnh gần nhất làm mép vật bị răng cưa, và mạng coi răng cưa là lỗi bề mặt."""
+    xyz = make_scene()
+    xyz[..., :2] *= 1.03  # cỡ pixel của máy quét khác của khung, nên phải lấy lại điểm ảnh
+    ramp = np.clip(3.0 * (np.arange(200) - 60), 0, 240)
+    colour = np.repeat(np.tile(ramp, (200, 1))[..., None], 3, axis=2).astype(np.uint8)
+
+    painted = paint_frame([xyz], [colour], (1, 1), CELL, [0], pitch=PITCH)
+
+    middle = painted[CELL // 2, CELL // 2 - 30 : CELL // 2 + 30, 0].astype(int)
+    steps = np.diff(middle)
+    assert steps.min() >= 2 and steps.max() <= 4  # mỗi pixel sáng thêm gần 3 mức, không 0 hay 6
 
 
 def test_whole_frame_shares_one_pixel_grid() -> None:
