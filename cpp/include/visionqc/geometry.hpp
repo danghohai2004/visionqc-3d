@@ -48,7 +48,6 @@ public:
     };
     Matches nearest(const Points& queries,
                     double limit = std::numeric_limits<double>::infinity()) const;
-    std::vector<int> within(const Eigen::Vector3d& query, double radius) const;
     // `count` điểm gần nhất quanh mỗi điểm của đám mây, xếp liền nhau; thiếu thì lặp lại nó.
     std::vector<int> beside(int count) const;
 

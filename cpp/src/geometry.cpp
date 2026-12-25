@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 
 namespace visionqc {
@@ -55,42 +56,122 @@ Eigen::Vector3d fit_ground(const Points& points) {
 }
 
 // DBSCAN trên hình chiếu xuống nền, để thành đứng không tách vật làm đôi.
+//
+// Mặt nền chia thành ô có đường chéo bằng bán kính gom cụm: các điểm chung ô chắc chắn là
+// hàng xóm của nhau, nên chỉ phải so từng điểm ở những ô thưa và giữa các ô cạnh nhau. Kết
+// quả đúng bằng DBSCAN tìm hàng xóm của từng điểm, kể cả thứ tự cụm.
+class Clustering {
+public:
+    Clustering(const Points& points, const std::vector<int>& raised, double radius)
+        : points_(points), raised_(raised), squared_(radius * radius) {
+        const double side = radius / std::sqrt(2.0);
+        std::map<std::pair<double, double>, int> known;
+        cell_of_.reserve(raised.size());
+        for (std::size_t i = 0; i < raised.size(); ++i) {
+            const std::pair key{std::floor(points(0, raised[i]) / side),
+                                std::floor(points(1, raised[i]) / side)};
+            const auto [place, added] = known.try_emplace(key, int(members_.size()));
+            if (added) members_.emplace_back();
+            members_[place->second].push_back(int(i));
+            cell_of_.push_back(place->second);
+        }
+        around_.resize(members_.size());
+        for (const auto& [key, cell] : known) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                for (int dy = -2; dy <= 2; ++dy) {
+                    const auto place = known.find({key.first + dx, key.second + dy});
+                    if (place != known.end()) around_[cell].push_back(place->second);
+                }
+            }
+        }
+    }
+
+    // Số thứ tự cụm của từng điểm, −1 là điểm nhiễu.
+    std::vector<int> labels() const {
+        const std::vector<char> core = core_points();
+        std::vector<int> parent(members_.size());
+        std::iota(parent.begin(), parent.end(), 0);
+        const auto root = [&](int cell) {
+            while (parent[cell] != cell) cell = parent[cell] = parent[parent[cell]];
+            return cell;
+        };
+        for (std::size_t cell = 0; cell < members_.size(); ++cell) {
+            for (const int other : around_[cell]) {
+                const int here = root(int(cell)), there = root(other);
+                if (here != there && touching(int(cell), other, core)) parent[there] = here;
+            }
+        }
+        std::vector<int> label(raised_.size(), -1), cluster(members_.size(), -1);
+        int count = 0;
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            if (!core[i]) continue;
+            int& number = cluster[root(cell_of_[i])];
+            if (number < 0) number = count++;
+            label[i] = number;
+        }
+        // Điểm rìa: có hàng xóm trong cụm nhưng tự nó không đủ hàng xóm để cụm lan tiếp.
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            if (core[i]) continue;
+            for (const int other : around_[cell_of_[i]]) {
+                for (const int k : members_[other]) {
+                    if (core[k] && near(int(i), k) && (label[i] < 0 || label[k] < label[i])) {
+                        label[i] = label[k];
+                    }
+                }
+            }
+        }
+        return label;
+    }
+
+private:
+    bool near(int a, int b) const {
+        return (points_.col(raised_[a]) - points_.col(raised_[b])).head<2>().squaredNorm() <
+               squared_;
+    }
+
+    std::vector<char> core_points() const {
+        std::vector<char> core(raised_.size(), 0);
+        for (std::size_t i = 0; i < core.size(); ++i) {
+            std::size_t found = members_[cell_of_[i]].size();
+            for (const int other : around_[cell_of_[i]]) {
+                if (found >= kClusterMinPoints) break;
+                if (other == cell_of_[i]) continue;
+                for (const int k : members_[other]) found += near(int(i), k);
+            }
+            core[i] = found >= kClusterMinPoints;
+        }
+        return core;
+    }
+
+    bool touching(int cell, int other, const std::vector<char>& core) const {
+        for (const int a : members_[cell]) {
+            if (!core[a]) continue;
+            for (const int b : members_[other]) {
+                if (core[b] && near(a, b)) return true;
+            }
+        }
+        return false;
+    }
+
+    const Points& points_;
+    const std::vector<int>& raised_;
+    double squared_;
+    std::vector<int> cell_of_;               // ô của từng điểm
+    std::vector<std::vector<int>> members_;  // các điểm của từng ô
+    std::vector<std::vector<int>> around_;   // các ô đủ gần, gồm cả chính nó
+};
+
 std::vector<std::vector<int>> cluster_raised(const Points& points, const Limits& limits) {
     std::vector<int> raised;
     for (Eigen::Index i = 0; i < points.cols(); ++i) {
         if (points(2, i) > limits.min_height_mm) raised.push_back(static_cast<int>(i));
     }
-    if (raised.empty()) return {};
-    Points footprint = select(points, raised);
-    footprint.row(2).setZero();
-    const NearestNeighbor tree(footprint);
-
-    constexpr int kUnseen = -2, kNoise = -1;
-    std::vector<int> label(raised.size(), kUnseen);
+    const std::vector<int> label = Clustering(points, raised, limits.cluster_radius_mm).labels();
     std::vector<std::vector<int>> clusters;
-    for (std::size_t seed = 0; seed < raised.size(); ++seed) {
-        if (label[seed] != kUnseen) continue;
-        std::vector<int> queue = tree.within(footprint.col(seed), limits.cluster_radius_mm);
-        if (queue.size() < kClusterMinPoints) {
-            label[seed] = kNoise;
-            continue;
-        }
-        const int current = static_cast<int>(clusters.size());
-        label[seed] = current;
-        for (std::size_t next = 0; next < queue.size(); ++next) {
-            const int i = queue[next];
-            if (label[i] == kNoise) label[i] = current;
-            if (label[i] != kUnseen) continue;
-            label[i] = current;
-            const std::vector<int> around = tree.within(footprint.col(i), limits.cluster_radius_mm);
-            if (around.size() >= kClusterMinPoints) {
-                queue.insert(queue.end(), around.begin(), around.end());
-            }
-        }
-        clusters.emplace_back();
-    }
     for (std::size_t i = 0; i < raised.size(); ++i) {
-        if (label[i] >= 0) clusters[label[i]].push_back(raised[i]);
+        if (label[i] < 0) continue;
+        if (std::size_t(label[i]) >= clusters.size()) clusters.resize(label[i] + 1);
+        clusters[label[i]].push_back(raised[i]);
     }
     std::stable_sort(clusters.begin(), clusters.end(),
                      [](const auto& a, const auto& b) { return a.size() > b.size(); });
@@ -165,13 +246,6 @@ NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries, double 
                                              : closest.worstDist();
     }
     return out;
-}
-
-std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double radius) const {
-    std::vector<std::vector<int>> index;
-    std::vector<std::vector<double>> squared;
-    tree_->index.radiusSearch(view(query), index, squared, float(radius * radius), exact_search());
-    return std::move(index[0]);
 }
 
 std::vector<int> NearestNeighbor::beside(int count) const {

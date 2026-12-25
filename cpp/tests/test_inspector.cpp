@@ -375,6 +375,23 @@ TEST(InspectFrame, SameImageScoresTheSameInBothModes) {
     }
 }
 
+TEST(InspectFrame, ResultDoesNotDependOnThreadCount) {
+    std::vector<Placed> parts = six_parts();
+    parts[1].edit = dent;
+    const int threads = omp_get_max_threads();
+    omp_set_num_threads(1);
+    const auto one = inspect_parts(parts);
+    omp_set_num_threads(8);
+    const auto many = inspect_parts(parts);
+    omp_set_num_threads(threads);
+    ASSERT_EQ(one.size(), 6u);
+    ASSERT_EQ(many.size(), 6u);
+    for (std::size_t i = 0; i < one.size(); ++i) {
+        EXPECT_EQ(one[i].inspection.score_mm, many[i].inspection.score_mm);
+        EXPECT_EQ(cv::norm(one[i].inspection.heat, many[i].inspection.heat, cv::NORM_INF), 0.0);
+    }
+}
+
 TEST(InspectFrame, TouchingPartsAreNeverOk) {
     std::vector<Placed> parts = six_parts();
     parts[0] = {22.5, 20, 0};

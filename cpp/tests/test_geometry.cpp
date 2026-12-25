@@ -2,10 +2,13 @@
 #include "visionqc/geometry.hpp"
 
 #include <gtest/gtest.h>
+#include <omp.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <random>
 #include <stdexcept>
 
 using namespace visionqc;
@@ -35,6 +38,96 @@ TEST(ReadScene, ListsClustersLargestFirst) {
     ASSERT_EQ(scene.clusters.size(), 2u);
     EXPECT_GT(scene.clusters[0].size(), scene.clusters[1].size());
     EXPECT_TRUE(scene.mask(scene.clusters[1])(kSize / 2 + 80, kSize / 2 + 80));
+}
+
+TEST(ReadScene, ClustersDoNotDependOnThreadCount) {
+    std::vector<Placed> parts;
+    for (int i = 0; i < 6; ++i) parts.push_back({22.5 + i % 3 * 45, 20.0 + i / 3 * 40, i * 35.0});
+    cv::Mat3f xyz = make_frame({540, 320}, parts);
+    std::mt19937 rng(0);  // điểm bay và chỗ mất điểm rải rác, để có điểm rìa và cụm nhỏ
+    for (cv::Vec3f& point : xyz) {
+        const auto draw = rng() % 100;
+        if (draw < 3) point[2] -= 0.006f;
+        if (draw > 96) point = {};
+    }
+    const int threads = omp_get_max_threads();
+    omp_set_num_threads(1);
+    const Scene one = read_scene(xyz);
+    omp_set_num_threads(8);
+    const Scene many = read_scene(xyz);
+    omp_set_num_threads(threads);
+    EXPECT_GE(one.clusters.size(), 6u);
+    EXPECT_EQ(one.clusters, many.clusters);  // cùng cụm, cùng thứ tự điểm
+}
+
+TEST(ReadScene, ClustersMatchThePointByPointDefinition) {
+    // Nhiều mức thưa khác nhau, để có đủ điểm lõi, điểm rìa và điểm nhiễu.
+    for (const unsigned lost_percent : {60u, 80u, 88u}) {
+        cv::Mat3f xyz = make_scene(25);
+        std::mt19937 rng(lost_percent);
+        for (cv::Vec3f& point : xyz) {
+            if (rng() % 100 < lost_percent) point = {};
+        }
+        Limits limits;
+        limits.max_missing_share = 1.0;
+        const Scene scene = read_scene(xyz, limits);
+
+        std::vector<int> raised;
+        for (int i = 0; i < scene.points.cols(); ++i) {
+            if (scene.points(2, i) > limits.min_height_mm) raised.push_back(i);
+        }
+        const auto around = [&](int i) {
+            std::vector<int> found;
+            for (const int k : raised) {
+                const auto gap = (scene.points.col(i) - scene.points.col(k)).head<2>();
+                if (gap.squaredNorm() < 1.0) found.push_back(k);  // bán kính 1 mm
+            }
+            return found;
+        };
+        std::map<int, int> owner;
+        int count = 0;
+        for (const int seed : raised) {
+            if (owner.count(seed) || around(seed).size() < 8) continue;
+            const int number = count++;
+            for (std::vector<int> todo{seed}; !todo.empty();) {
+                const int i = todo.back();
+                todo.pop_back();
+                if (!owner.emplace(i, number).second) continue;
+                const std::vector<int> found = around(i);
+                if (found.size() >= 8) todo.insert(todo.end(), found.begin(), found.end());
+            }
+        }
+        std::vector<std::vector<int>> expected(count);
+        for (const auto& [i, number] : owner) expected[number].push_back(i);
+        std::stable_sort(expected.begin(), expected.end(),
+                         [](const auto& a, const auto& b) { return a.size() > b.size(); });
+        EXPECT_EQ(scene.clusters, expected) << lost_percent;
+        if (lost_percent == 88) {  // cảnh thử phải thật sự có điểm nhiễu và nhiều cụm
+            EXPECT_LT(owner.size(), raised.size());
+            EXPECT_GT(count, 3);
+        }
+    }
+}
+
+TEST(ReadScene, PointBetweenTwoPartsBelongsToTheFirst) {
+    // Hai tấm cách nhau 1,75 mm. Giữa khe, ngang mép dưới, có một điểm cao cách mỗi tấm dưới
+    // 1 mm: nó có quá ít hàng xóm để nối hai tấm, và phải về cụm được tìm ra trước.
+    cv::Mat3f xyz = make_scene(0, [](double& h, double u, double v) {
+        h = std::abs(v) < 5 && (std::abs(u + 7.5) < 7 || std::abs(u - 8) < 7.1) ? 8.0 : 0.0;
+    });
+    const int row = kSize / 2 + 19, col = kSize / 2;
+    xyz(row, col) += cv::Vec3f(0.0001f, 0, -0.008f);
+
+    const Scene scene = read_scene(xyz);
+
+    ASSERT_EQ(scene.clusters.size(), 2u);
+    int owner = -1;
+    for (int k : {0, 1}) {
+        if (scene.mask(scene.clusters[k])(row, col)) owner = k;
+    }
+    ASSERT_GE(owner, 0);
+    // Cụm được tìm ra trước là cụm có pixel đầu tiên theo hàng, tức là tấm bên trái.
+    EXPECT_TRUE(scene.mask(scene.clusters[owner])(kSize / 2, kSize / 2 - 30));
 }
 
 TEST(ReadScene, EmptyTrayHasNoClusters) {
