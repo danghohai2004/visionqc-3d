@@ -103,7 +103,8 @@ trung vị trên vật phải nằm trong khoảng của mẫu tốt, nới thê
 nguyên cỡ ảnh để 1 pixel luôn ứng với cùng số mm. Bản đồ sai lệch luôn lấy từ chương trình
 C++, để lúc học và lúc chạy giống nhau.
 
-**Mạng:** U-Net nhỏ, bốn lần giảm cỡ, bắt đầu từ 16 kênh. Đầu ra là xác suất lỗi của từng pixel.
+**Mạng:** U-Net nhỏ, bốn lần giảm cỡ, bắt đầu từ 12 kênh (16 kênh vượt mức 0,3 giây, xem
+[bản ghi](../thu-nghiem/anh-mau-va-nguoi-xem.md)). Đầu ra là xác suất lỗi của từng pixel.
 Chỉ dùng phép tính mà OpenCV 4.6 đọc được.
 
 **Điểm p:** làm mượt bản đồ xác suất bằng ô 5×5 pixel (khoảng 1 mm), lấy giá trị lớn nhất trong
@@ -298,7 +299,7 @@ nằm đủ mọi hướng, nên cổng phải đo lại điều này.
 ### Thời gian
 
 Thời gian tăng gần như theo số con. Với 6 con, ước tính trên laptop, chưa tính mạng: `dowel` khoảng 1,6
-giây, `cable_gland` khoảng 6,6 giây. Mạng thêm tối đa 1,8 giây một nhân.
+giây, `cable_gland` khoảng 6,6 giây. Mạng thêm khoảng 1,1 giây một nhân.
 
 **Mục tiêu (đề xuất): 6 con `cable_gland` ≤ 3 giây trên laptop, chưa tính mạng**, tức nhanh hơn khoảng hai
 lần. Đo xem thời gian nằm ở đâu trước rồi mới tối ưu. Điểm không được đổi quá 0,005 mm và không kết luận

@@ -67,20 +67,20 @@ Thiết kế không nói tới, nhưng người dùng dễ gặp. Mỗi dòng đ
 
 ```python
 class SurfaceNet(nn.Module):
-    def __init__(self, base: int = 16) -> None: ...
+    def __init__(self, base: int = 12) -> None: ...   # 16 chậm hơn mức cho phép
     def forward(self, x: Tensor) -> Tensor: ...    # (N, 4, H, W) → logit (N, 1, H, W)
 
 def network_input(rgb: np.ndarray, heat: np.ndarray) -> np.ndarray: ...   # float32 (4, H, W)
 def export_onnx(net: SurfaceNet, path: Path, size: tuple[int, int] = (400, 400)) -> None: ...
 ```
 
-- [ ] **Bước 1: Hỏi rồi mới cài.** Khoảng 2,6 GB từ PyPI: `torch==2.16.0` (547 MB, kèm thư viện
+- [x] **Bước 1: Hỏi rồi mới cài.** Khoảng 2,6 GB từ PyPI: `torch==2.16.0` (547 MB, kèm thư viện
   CUDA 13) và `onnx==1.24.0` (4 MB, bộ xuất của PyTorch cần tới). `requirements-train.txt` gồm
   `-r requirements.txt` và hai gói này. Cài vào `.venv`.
 
 Kiểm tra: `.venv/bin/python -c "import torch; print(torch.cuda.is_available())"` in ra `True`.
 
-- [ ] **Bước 2: Viết test** trong `tests/test_appearance.py`, mở đầu bằng `pytest.importorskip("torch")`
+- [x] **Bước 2: Viết test** trong `tests/test_appearance.py`, mở đầu bằng `pytest.importorskip("torch")`
   vì CI không cài PyTorch.
 
 ```python
@@ -101,10 +101,10 @@ def test_exported_file_returns_probabilities(tmp_path):
     assert graph.node[-1].op_type == "Sigmoid"
 ```
 
-- [ ] **Bước 3: Viết code.** U-Net bốn lần giảm cỡ, số kênh `base × (1, 2, 4, 8, 16)`; mỗi tầng hai
+- [x] **Bước 3: Viết code.** U-Net bốn lần giảm cỡ, số kênh `base × (1, 2, 4, 8, 16)`; mỗi tầng hai
   lần (Conv 3×3, BatchNorm, ReLU); giảm cỡ bằng MaxPool 2, tăng cỡ bằng ConvTranspose 2×2.
   `export_onnx` dùng `torch.onnx.export(..., dynamo=False, opset_version=11)` và gắn Sigmoid ở cuối.
-- [ ] **Bước 4: Đo bằng một chương trình C++ tạm trong thư mục nháp**, không đưa vào repo. Đầu vào
+- [x] **Bước 4: Đo bằng một chương trình C++ tạm trong thư mục nháp**, không đưa vào repo. Đầu vào
   là một mẫu `train` thật; đọc mạng bằng `cv::dnn::readNetFromONNX`; đo 20 lần sau một lần chạy bỏ đi,
   với `cv::setNumThreads(1)`.
 
@@ -112,7 +112,7 @@ def test_exported_file_returns_probabilities(tmp_path):
 lần lượt `base` 12 rồi 8, lấy số lớn nhất đạt và đổi giá trị mặc định. Nếu OpenCV không đọc được hoặc
 `base` 8 vẫn quá chậm thì dừng và báo lại.
 
-- [ ] **Bước 5: Ghi kết quả** vào `docs/thu-nghiem/anh-mau-va-nguoi-xem.md`, chép kèm ba điều kiện của
+- [x] **Bước 5: Ghi kết quả** vào `docs/thu-nghiem/anh-mau-va-nguoi-xem.md`, chép kèm ba điều kiện của
   cổng ở Task 6 **trước khi** huấn luyện. Commit `feat: small network that OpenCV can run`,
   trước đó là một commit riêng `docs: design and plan for human review and colour`.
 
