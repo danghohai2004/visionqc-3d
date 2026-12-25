@@ -236,3 +236,37 @@ nguyên, vì nới ra sau khi thấy kết quả thì cổng không còn ý ngh�
 ghép chỉ gần đúng với ảnh thật.
 
 **Kết luận.** Theo quy tắc đã chốt: dừng, chưa công bố khả năng kiểm tra nhiều con.
+
+## 6. Tăng tốc phép đo hình dạng (2026-12-25)
+
+Ryzen 7 5800H (8 nhân), khung ghép 6 con từ mẫu `train`, tính cả đọc file, không tính nạp mô hình. Mục
+tiêu đặt trước: 6 con `cable_gland` ≤ 3 giây với mọi nhân. Một thay đổi chỉ được giữ khi điểm đổi
+≤ 0,005 mm, không kết luận nào đổi và nhanh hơn ít nhất 10%; thử tối đa hai thay đổi.
+
+**Thời gian nằm ở đâu**, trước khi sửa:
+
+| 6 con | `cable_gland`, một nhân | mọi nhân | `dowel`, một nhân | mọi nhân |
+|---|---|---|---|---|
+| Đọc file | 0,01 s | 0,01 s | 0,02 s | 0,01 s |
+| Tách nền, gom cụm (chỉ chạy một nhân) | 1,15 s | 1,14 s | 0,39 s | 0,38 s |
+| Khớp thô với 48 mẫu | 13,8 s | 2,2 s | 1,5 s | 0,24 s |
+| Khớp tinh, vẽ bản đồ | 14,7 s | 2,9 s | 4,1 s | 0,80 s |
+
+Khoảng 88% thời gian một nhân của `cable_gland` là tìm điểm gần nhất: 69 triệu lượt.
+
+**Hai thay đổi đã thử** (trung vị 5 lần, mọi nhân; so với bản ngay trước đó):
+
+| Thay đổi | `cable_gland` | `dowel` | Điểm | Giữ? |
+|---|---|---|---|---|
+| Báo trước khoảng cách tối đa cho phép tìm, vì cặp xa hơn đằng nào cũng bị bỏ | 6,03 → 4,76 s (−21%) | 1,47 → 1,44 s | Giống hệt | **Giữ** |
+| Bắt đầu tìm từ câu trả lời trước đó | 4,76 → 4,35 s (−9%) | 1,44 → 1,31 s (−10%) | Giống hệt | Bỏ: chưa tới 10% |
+
+"Giống hệt" là trùng từng chữ số ở 57 mẫu `validation` và hai khung 6 con.
+
+**Kết quả:** 6 con `cable_gland` từ 6,0 xuống **4,8 giây. Không đạt mục tiêu 3 giây.** Ảnh một con (trung vị
+9 ảnh, mọi nhân): `cable_gland` 1,01 → 0,75 giây, `dowel` không đổi, 0,22 giây. Một nhân: `cable_gland`
+5,0 → 3,6 giây.
+
+Chỗ còn lại đáng làm nhất là bước gom cụm: 1,1 giây và chỉ dùng một nhân. Kể cả bỏ hẳn được bước này
+và giữ thay đổi thứ hai thì vẫn còn khoảng 3,2 giây; muốn dưới 3 giây trên máy này phải giảm số lượt khớp,
+tức là có thể đổi kết quả đo.

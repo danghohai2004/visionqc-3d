@@ -439,11 +439,11 @@ def test_composed_part_scores_like_the_original(...): ...     # turns = 0: lệc
 
 **File:** `inspector.cpp`, `geometry.cpp`; bản ghi thử nghiệm.
 
-- [ ] **Bước 1: Đo trước khi sửa.** Ghi thời gian từng phần (đọc file, tách vật, khớp thô, khớp tinh, vẽ bản
+- [x] **Bước 1: Đo trước khi sửa.** Ghi thời gian từng phần (đọc file, tách vật, khớp thô, khớp tinh, vẽ bản
   đồ) của 6 con `cable_gland`, với một nhân và mọi nhân. Lưu điểm của mọi mẫu `validation` làm mốc.
-- [ ] **Bước 2:** đề xuất tối đa hai thay đổi ở phần tốn nhất, làm từng cái, đo lại sau mỗi cái. Giữ lại khi
+- [x] **Bước 2:** đề xuất tối đa hai thay đổi ở phần tốn nhất, làm từng cái, đo lại sau mỗi cái. Giữ lại khi
   điểm đổi ≤ 0,005 mm, không kết luận nào đổi và nhanh hơn ít nhất 10%.
-- [ ] **Bước 3:** mục tiêu 6 con `cable_gland` ≤ 3 giây với mọi nhân. Đạt hay không đều ghi lại; commit
+- [x] **Bước 3:** mục tiêu 6 con `cable_gland` ≤ 3 giây với mọi nhân. Đạt hay không đều ghi lại; commit
   `perf: faster shape measurement`.
 - [ ] **Bước 4:** nếu có sửa, chạy lại `train_network.py data` để mạng bản cuối học từ đúng phép đo mới.
 

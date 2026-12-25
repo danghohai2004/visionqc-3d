@@ -6,6 +6,7 @@
 #include <Eigen/Dense>
 #include <opencv2/core.hpp>
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -38,12 +39,15 @@ public:
 
     const Points& points() const;
 
-    // Điểm gần nhất của từng điểm hỏi. Hỏi cả loạt nhanh hơn hỏi từng điểm 3–7 lần.
+    // Điểm gần nhất của từng điểm hỏi, trong số các điểm gần hơn `limit`. Không có điểm
+    // nào thì chỉ số là −1, khoảng cách vô cùng. Đặt `limit` sát mức cần thì nhanh hơn
+    // nhiều, vì điểm hỏi nằm xa đám mây tốn công tìm nhất.
     struct Matches {
         std::vector<int> index;
         std::vector<double> squared;  // bình phương khoảng cách
     };
-    Matches nearest(const Points& queries) const;
+    Matches nearest(const Points& queries,
+                    double limit = std::numeric_limits<double>::infinity()) const;
     std::vector<int> within(const Eigen::Vector3d& query, double radius) const;
 
 private:

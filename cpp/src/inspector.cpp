@@ -128,7 +128,7 @@ Eigen::Matrix4d canonical_pose(const Points& points) {
 }
 
 Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
-    const std::vector<double> squared = target.nearest(source).squared;
+    const std::vector<double> squared = target.nearest(source, kMaxDistance).squared;
     return Eigen::Map<const Eigen::VectorXd>(squared.data(), source.cols())
         .cwiseSqrt()
         .cwiseMin(kMaxDistance);

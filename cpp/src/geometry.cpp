@@ -108,6 +108,25 @@ flann::Matrix<double> view(const Points& points) {
     return {const_cast<double*>(points.data()), std::size_t(points.cols()), 3};
 }
 
+// Giữ điểm gần nhất trong số các điểm gần hơn một giới hạn cho trước.
+class Closest final : public flann::ResultSet<double> {
+public:
+    explicit Closest(double squared_limit) : squared_(squared_limit) {}
+
+    bool full() const override { return true; }
+    void addPoint(double squared, std::size_t index) override {
+        if (squared >= squared_) return;
+        squared_ = squared;
+        index_ = int(index);
+    }
+    double worstDist() const override { return squared_; }
+    int index() const { return index_; }
+
+private:
+    double squared_;
+    int index_ = -1;
+};
+
 }  // namespace
 
 cv::Mat1b Scene::mask(const std::vector<int>& index) const {
@@ -132,13 +151,17 @@ NearestNeighbor::NearestNeighbor(Points points) {
 
 const Points& NearestNeighbor::points() const { return tree_->points; }
 
-NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries) const {
+NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries, double limit) const {
     const std::size_t count = queries.cols();
     Matches out{std::vector<int>(count), std::vector<double>(count)};
-    if (count == 0) return out;
-    flann::Matrix<int> index(out.index.data(), count, 1);
-    flann::Matrix<double> squared(out.squared.data(), count, 1);
-    tree_->index.knnSearch(view(queries), index, squared, 1, exact_search());
+    const flann::SearchParams search = exact_search();
+    for (std::size_t i = 0; i < count; ++i) {
+        Closest closest(limit * limit);
+        tree_->index.findNeighbors(closest, queries.col(Eigen::Index(i)).data(), search);
+        out.index[i] = closest.index();
+        out.squared[i] = closest.index() < 0 ? std::numeric_limits<double>::infinity()
+                                             : closest.worstDist();
+    }
     return out;
 }
 
@@ -217,11 +240,11 @@ Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double 
     double fitness = 0, rmse = 0;
     // Ghép mỗi điểm nguồn với điểm đích gần nhất trong bán kính cho phép.
     const auto match = [&]() -> Eigen::Index {
-        const NearestNeighbor::Matches found = target.nearest(moved);
+        const NearestNeighbor::Matches found = target.nearest(moved, radius);
         Eigen::Index count = 0;
         double error = 0;
         for (Eigen::Index i = 0; i < moved.cols(); ++i) {
-            if (found.squared[i] >= radius * radius) continue;
+            if (found.index[i] < 0) continue;  // không có điểm nào trong bán kính
             from.col(count) = moved.col(i);
             to.col(count++) = target.points().col(found.index[i]);
             error += found.squared[i];

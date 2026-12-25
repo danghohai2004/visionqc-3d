@@ -74,3 +74,26 @@ TEST(Icp, RecoversKnownMotion) {
         icp(source, NearestNeighbor(target), 1.0, Eigen::Matrix4d::Identity());
     EXPECT_LT((transform(found, source) - target).colwise().norm().maxCoeff(), 0.01);
 }
+
+TEST(NearestNeighbor, DistanceLimitOnlyDropsFarPoints) {
+    std::srand(0);
+    const NearestNeighbor cloud(Points::Random(3, 2000) * 10.0);
+    const Points queries = Points::Random(3, 3000) * 14.0;  // nhiều điểm nằm ngoài đám mây
+    const auto all = cloud.nearest(queries);
+    for (const double limit : {0.5, 1.0, 3.0}) {
+        const auto near = cloud.nearest(queries, limit);
+        int kept = 0;
+        for (std::size_t i = 0; i < all.index.size(); ++i) {
+            if (all.squared[i] < limit * limit) {
+                ++kept;
+                EXPECT_EQ(near.index[i], all.index[i]);
+                EXPECT_EQ(near.squared[i], all.squared[i]);
+            } else {
+                EXPECT_EQ(near.index[i], -1);
+                EXPECT_TRUE(std::isinf(near.squared[i]));
+            }
+        }
+        EXPECT_GT(kept, 0);
+        EXPECT_LT(kept, 3000);
+    }
+}
