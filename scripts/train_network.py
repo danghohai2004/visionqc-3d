@@ -454,12 +454,11 @@ def make_final(
     Không còn ảnh lỗi nào mà các mạng này chưa thấy, nên không có số bắt lỗi của riêng chúng;
     số công bố là số của cổng. Ở đây chỉ kiểm tra chương trình C++ kết luận giống hệt Python.
     """
-    from visionqc import appearance
-
     gate = folder / "real_gate.json"
     result = json.loads(gate.read_text()) if gate.exists() else {}
     if result.get("status") != "done" or not all(result["passed"].values()):
         raise SystemExit(f"Mạng chưa qua cổng nên không được giao đi, xem {gate}")
+    from visionqc import appearance
 
     data = load_gate_data(folder / "data")
     nets = _trained(folder, "final", data, _names(data.defects), STEPS)
