@@ -82,7 +82,7 @@ def speed_gate(before: dict, after: dict, target_s: float) -> dict[str, bool]: .
 `good` là `other_held` tăng ≤ 3 điểm; `problems` là cả bốn sự cố vẫn 100% `UNMEASURABLE`. `accepted` khi đạt
 `catches`, `good`, `problems`, và (`fast` hoặc nhanh hơn ít nhất 30%).
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_gate_accepts_a_method_that_is_faster_and_no_worse(): ...
@@ -92,12 +92,12 @@ def test_slow_method_needs_thirty_percent(): ...      # trượt mức giây: nh
 def test_parts_used_for_the_review_limit_are_not_counted_as_other(): ...
 ```
 
-- [ ] **Bước 2: Viết code.** Đếm bằng số nguyên rồi mới so, để không sai vì làm tròn.
-- [ ] **Bước 3: Lấy mốc** bằng chương trình hiện tại, vào `results/<sản phẩm>/method3/`:
+- [x] **Bước 2: Viết code.** Đếm bằng số nguyên rồi mới so, để không sai vì làm tròn.
+- [x] **Bước 3: Lấy mốc** bằng chương trình hiện tại, vào `results/<sản phẩm>/method3/`:
   `evaluate_3d.py --skip-test`, `characterize_3d.py --parts train`, `measure_speed.py`. Phải thấy: ngưỡng như
   đã ghi (0,331 và 0,234; 0,421 và 0,330 mm), `other_parts` 178 (`dowel`) và 126 (`cable_gland`), thời gian
   gần 1,4 và 4,8 giây. Khác ngưỡng hoặc khác số mẫu thì tìm nguyên nhân trước.
-- [ ] **Bước 4:** kiểm tra chung, commit `feat: measure speed and the cost of a faster method`.
+- [x] **Bước 4:** kiểm tra chung, commit `feat: measure speed and the cost of a faster method`.
 
 ### Task 2: Bảng tra điểm gần nhất
 
@@ -129,7 +129,7 @@ Template build_template(Points fine, Points coarse, double pixel_mm);   // make_
 - Python: `_icp` tự viết bằng numpy, cùng số vòng (30) và cùng điều kiện dừng (1e-6) với C++; bảng dựng bằng
   `open3d.core.nns.NearestNeighborSearch`.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```cpp
 TEST(NearestTable, FindsAPointAlmostAsCloseAsTheNearest)   // dài hơn tối đa một đường chéo ô
@@ -144,14 +144,14 @@ def test_matches_python_for_every_axis_direction(...): ...   # đã có, giữ d
 def test_table_lookup_agrees_with_the_cpp_rule(): ...        # vài điểm sát ranh giới ô, tính tay
 ```
 
-- [ ] **Bước 2: Viết code.** Chạy thêm một lần với `-fsanitize=address,undefined` trong thư mục nháp.
-- [ ] **Bước 3:** kiểm tra chung, commit `perf: look up nearest points while matching`.
+- [x] **Bước 2: Viết code.** Chạy thêm một lần với `-fsanitize=address,undefined` trong thư mục nháp.
+- [x] **Bước 3:** kiểm tra chung, commit `perf: look up nearest points while matching`.
 
 ### Task 3: Gom cụm trên nhiều nhân
 
 **File:** sửa `geometry.cpp`; test `test_geometry.cpp`, `test_inspector.cpp`.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```cpp
 TEST(ReadScene, ClustersDoNotDependOnThreadCount)    // cảnh 6 vật có điểm nhiễu; 1 và 8 luồng: cùng cụm,
@@ -159,15 +159,15 @@ TEST(ReadScene, ClustersDoNotDependOnThreadCount)    // cảnh 6 vật có đi�
 TEST(InspectFrame, ResultDoesNotDependOnThreadCount)
 ```
 
-- [ ] **Bước 2: Lưu mốc rồi viết code.** Trước khi sửa, ghi cụm của sáu ảnh `train` mỗi sản phẩm và hai khung
+- [x] **Bước 2: Lưu mốc rồi viết code.** Trước khi sửa, ghi cụm của sáu ảnh `train` mỗi sản phẩm và hai khung
   6 con. Sau khi sửa phải giống hệt, cả thứ tự điểm. Tìm hàng xóm của từng điểm chạy song song; phần gán nhãn
   giữ nguyên thứ tự cũ.
-- [ ] **Bước 3:** bước gom cụm của 6 ốc phải nhanh hơn ít nhất một nửa (đang là 1,1 giây); không được thì bỏ
+- [x] **Bước 3:** bước gom cụm của 6 ốc phải nhanh hơn ít nhất một nửa (đang là 1,1 giây); không được thì bỏ
   thay đổi này. Kiểm tra chung, commit `perf: cluster points on every core`.
 
 ### Task 4: Nhận hay bỏ phần A
 
-- [ ] **Bước 1:** ghi điều kiện của Task 1 vào bản ghi thử nghiệm, kèm mức giây: 2,0 cho `cable_gland`, 1,0 cho
+- [x] **Bước 1:** ghi điều kiện của Task 1 vào bản ghi thử nghiệm, kèm mức giây: 2,0 cho `cable_gland`, 1,0 cho
   `dowel`. Commit.
 - [ ] **Bước 2:** chạy lại ba script của Task 1, Bước 3, vào `results/<sản phẩm>/method4/`; chạy `speed_gate`
   cho từng sản phẩm.

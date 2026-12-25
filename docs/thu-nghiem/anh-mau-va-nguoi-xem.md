@@ -287,3 +287,31 @@ lấy lại ngưỡng và kiểm tra lại khả năng bắt lỗi trước khi 
 Chi phí của bảng tra với `cable_gland` (47 mẫu tham chiếu): ô 0,5 mm cần 0,36 GB bộ nhớ và 3,4 giây cho một
 lần chạy gồm cả nạp mô hình (bản hiện tại 0,20 GB, 1,5 giây); ô 0,25 mm cần 1,3 GB và 14 giây. Đã thử tra
 bảng rồi chạy thêm 2–30 vòng tìm chính xác: điểm vẫn lệch tới 0,06 mm mà chậm hơn, nên không dùng.
+
+## 7. Đưa bảng tra vào chương trình (2026-12-25)
+
+### Điều kiện nhận (chốt trước khi đo)
+
+Mỗi bản tự lấy ngưỡng theo cùng một quy tắc, rồi so với nhau trên mẫu `train` không làm tham chiếu và
+`validation`. Nhận bản mới khi **cả hai sản phẩm** đạt:
+
+1. 6 con trong một khung, mọi nhân: `cable_gland` ≤ 2,0 giây, `dowel` ≤ 1,0 giây. Trượt mức này thì vẫn nhận nếu
+   nhanh hơn ít nhất 30%.
+2. Tỉ lệ lỗi giả không ra `OK`, trung bình 18 loại, giảm không quá 2 điểm phần trăm.
+3. Mẫu tốt không ra `OK` tăng không quá 3 điểm phần trăm, đếm trên các mẫu không dùng để lấy ngưỡng xem.
+   Thiết kế ghi 2; chủ dự án đã đồng ý nới thành 3 trước khi đo.
+4. Bốn sự cố đầu vào vẫn 100% `UNMEASURABLE`.
+
+Trượt 2, 3 hoặc 4 thì trả lại cách đo cũ.
+
+### Khác với kế hoạch
+
+- **Bảng tra có thêm một bước.** Chỉ tra ô thì sai: ô to bằng khoảng cách giữa hai điểm mẫu, nên trên mặt
+  phẳng đều, mọi điểm nằm sát mép ô bị ghép về cùng một phía. Test khớp hình bắt được: vật trượt 0,27 mm. Giờ từ
+  điểm trong ô, chương trình xét thêm 8 điểm kề bên tính sẵn và đi sang điểm gần hơn. 99% lần tra ra đúng điểm
+  gần nhất. Trên 48 ảnh `train`, điểm chỉ lệch 0,0015 mm (trung vị) và 0,018 mm (lớn nhất) so với bản cũ; bản
+  nháp ở mục 6 lệch 0,012 và 0,045 mm.
+- **Gom cụm không chia cho nhiều nhân.** Đã thử, và khi máy đang bận thì chậm hẳn (`dowel` 0,9 → 7 giây), vì các
+  nhân phải chờ nhau ở từng lớp. Thay vào đó mặt khay được chia thành ô nhỏ; điểm chung ô chắc chắn là hàng
+  xóm nên không phải tìm. Nhanh khoảng 10 lần dù chỉ dùng một nhân. Cụm giống hệt bản cũ, cả thứ tự điểm, trên
+  toàn bộ 568 ảnh `train` và `validation` của hai sản phẩm.
