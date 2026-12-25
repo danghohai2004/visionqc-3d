@@ -334,3 +334,27 @@ Cả hai sản phẩm đạt cả bốn điều kiện. Thời gian ở bảng �
 
 **Chỉ nhanh hơn, không chính xác hơn.** `cable_gland` vẫn để lọt gần nửa số lỗi giả nhỏ. Riêng việc nạp mô hình
 chậm thêm khoảng 1 giây mỗi lần gọi chương trình, nên ở trạm phải nạp một lần rồi kiểm tra nhiều ảnh.
+
+## 8. Học từ lỗi thật (`cable_gland`)
+
+### Cách chạy cổng (chốt trước khi mở ảnh lỗi)
+
+- **Chia đôi 87 ảnh lỗi của `test`** theo từng loại, mỗi nửa là một khối số thứ tự liền nhau. Ảnh chụp cùng một
+  con hỏng được xếp hết về một nửa; danh sách này tìm bằng mắt trước khi huấn luyện.
+- **Mỗi nửa được chấm bởi ba mạng chỉ học nửa kia** (hạt giống 0, 1, 2), lấy trung bình xác suất. Mỗi mạng 16.000
+  bước: 25% số ảnh không có lỗi, 37,5% là lỗi thật, 37,5% là lỗi giả đủ bảy kiểu.
+- **Ngưỡng** từ 91 mẫu tốt: 68 mẫu chỉnh và 23 mẫu `validation` (đã xem hai lần ở mục 3, nên không còn dùng để
+  kiểm tra được). 10% mẫu tốt được phép không ra `OK`, chia chung cho điểm hình dạng và điểm bề mặt.
+- **21 ảnh tốt của `test` chỉ dùng để chấm.**
+
+**Đạt** khi đủ cả ba:
+
+1. Không quá 11/87 lỗi thật ra `OK`. Hai lỗi máy từ chối đo không ra `OK`, nên không tính là sót.
+2. Không quá 5/21 mẫu tốt không ra `OK`, lấy trung bình hai nửa.
+3. `bent` và `cut`: mỗi loại sót không nhiều hơn bản chỉ đo hình dạng, chấm trên cùng các ảnh.
+
+**Chỉ chấm một lần.** Chương trình ghi dấu ngay trước khi chấm và từ chối chấm lại, kể cả khi bị ngắt giữa chừng.
+Không đạt thì `cable_gland` dùng bản chỉ đo hình dạng.
+
+Điều đã biết từ trước: điểm hình dạng của các ảnh `test` này đã được chấm hai lần và vài ảnh lỗi đã được xem khi
+thiết kế cách đo. Mạng thì chưa từng thấy ảnh nào trong số đó.

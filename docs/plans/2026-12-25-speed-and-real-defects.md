@@ -204,7 +204,7 @@ def load_defects(folder: Path) -> list[RealDefect]: ...
 Lệnh `data` tạo bốn nhóm: `learn` như cũ, `tune` gồm nhóm chỉnh cũ và `validation`, `real`, `good` (21 ảnh tốt
 của `test`). Bỏ nhóm `gate` và các lỗi giả của nó. `config`: `network.same_part: []`.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_halves_are_blocks_of_neighbouring_numbers(): ...    # 21 cong → 000–010 và 011–020
@@ -216,7 +216,7 @@ def test_unmeasurable_defect_is_kept_as_not_ok(): ...        # không để họ
 def test_good_test_parts_are_never_in_learn_or_tune(): ...
 ```
 
-- [ ] **Bước 2: Viết code**, kiểm tra chung, commit `feat: real defects as training data`. **Chưa chạy lệnh
+- [x] **Bước 2: Viết code**, kiểm tra chung, commit `feat: real defects as training data`. **Chưa chạy lệnh
   `data`:** nó đọc `test`, để tới Task 7.
 
 ### Task 6: Học có lỗi thật, và cổng mới
@@ -250,7 +250,7 @@ def run_real_gate(folder: Path) -> dict: ...                 # ghi real_gate.jso
 - `real-gate --rehearse`: thay lỗi thật bằng mẫu `tune` mang lỗi giả, 200 bước, ghi vào thư mục tạm.
 - Xoá lệnh `steps`, `gate` và các hàm chỉ chúng dùng; bản ghi thử nghiệm và git vẫn giữ.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_real_defects_make_up_their_share(): ...            # 2.000 lượt: 25% sạch, 37,5% ± 4 điểm lỗi thật
@@ -263,9 +263,9 @@ def test_gate_conditions_at_their_edges(): ...              # 11 đạt, 12 khô
 def test_gate_runs_once(tiny_run): ...                      # có real_gate.json, kể cả "started" → SystemExit
 ```
 
-- [ ] **Bước 2: Viết code**, chạy `real-gate --rehearse` trọn vẹn một lần, kiểm tra chung, commit
+- [x] **Bước 2: Viết code**, chạy `real-gate --rehearse` trọn vẹn một lần, kiểm tra chung, commit
   `feat: train on real defects and judge the unseen half`.
-- [ ] **Bước 3:** chép ba điều kiện và cách chạy vào bản ghi thử nghiệm, commit
+- [x] **Bước 3:** chép ba điều kiện và cách chạy vào bản ghi thử nghiệm, commit
   `docs: rules for the real defect gate`.
 
 ### Task 7: Chạy cổng, một lần
