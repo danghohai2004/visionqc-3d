@@ -169,9 +169,9 @@ TEST(InspectFrame, ResultDoesNotDependOnThreadCount)
 
 - [x] **Bước 1:** ghi điều kiện của Task 1 vào bản ghi thử nghiệm, kèm mức giây: 2,0 cho `cable_gland`, 1,0 cho
   `dowel`. Commit.
-- [ ] **Bước 2:** chạy lại ba script của Task 1, Bước 3, vào `results/<sản phẩm>/method4/`; chạy `speed_gate`
+- [x] **Bước 2:** chạy lại ba script của Task 1, Bước 3, vào `results/<sản phẩm>/method4/`; chạy `speed_gate`
   cho từng sản phẩm.
-- [ ] **Bước 3:** ghi kết quả, gồm ngưỡng mới, thời gian một nhân, bộ nhớ và thời gian nạp. Commit
+- [x] **Bước 3:** ghi kết quả, gồm ngưỡng mới, thời gian một nhân, bộ nhớ và thời gian nạp. Commit
   `docs: result of the faster measurement`.
 
 **Cả hai sản phẩm phải `accepted`.** Một sản phẩm trượt `catches`, `good` hoặc `problems` thì trả code về trước

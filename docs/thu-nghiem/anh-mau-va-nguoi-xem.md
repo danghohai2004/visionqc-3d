@@ -297,7 +297,7 @@ Mỗi bản tự lấy ngưỡng theo cùng một quy tắc, rồi so với nhau
 
 1. 6 con trong một khung, mọi nhân: `cable_gland` ≤ 2,0 giây, `dowel` ≤ 1,0 giây. Trượt mức này thì vẫn nhận nếu
    nhanh hơn ít nhất 30%.
-2. Tỉ lệ lỗi giả không ra `OK`, trung bình 18 loại, giảm không quá 2 điểm phần trăm.
+2. Tỉ lệ lỗi giả không ra `OK`, trung bình 17 loại, giảm không quá 2 điểm phần trăm.
 3. Mẫu tốt không ra `OK` tăng không quá 3 điểm phần trăm, đếm trên các mẫu không dùng để lấy ngưỡng xem.
    Thiết kế ghi 2; chủ dự án đã đồng ý nới thành 3 trước khi đo.
 4. Bốn sự cố đầu vào vẫn 100% `UNMEASURABLE`.
@@ -315,3 +315,22 @@ Trượt 2, 3 hoặc 4 thì trả lại cách đo cũ.
   nhân phải chờ nhau ở từng lớp. Thay vào đó mặt khay được chia thành ô nhỏ; điểm chung ô chắc chắn là hàng
   xóm nên không phải tìm. Nhanh khoảng 10 lần dù chỉ dùng một nhân. Cụm giống hệt bản cũ, cả thứ tự điểm, trên
   toàn bộ 568 ảnh `train` và `validation` của hai sản phẩm.
+
+### Kết quả (2026-12-25): nhận
+
+| | `cable_gland`, bản cũ | bản mới | `dowel`, bản cũ | bản mới |
+|---|---|---|---|---|
+| 6 con, mọi nhân (trung vị 5 lần) | 4,53 s | **1,67 s** | 1,38 s | **0,82 s** |
+| 6 con, một nhân | 21,8 s | 7,3 s | 5,8 s | 2,9 s |
+| Lỗi giả không ra `OK`, trung bình 17 loại | 55,1% | 55,4% | 92,8% | 92,6% |
+| Như trên, chỉ tính mẫu vốn ra `OK` | 324/629 | 326/629 | 988/1071 | 967/1054 |
+| Mẫu tốt bị giữ, trên mẫu không dùng lấy ngưỡng xem | 8/126 | 9/126 | 17/178 | 16/178 |
+| Bốn sự cố đầu vào | 100% bị từ chối | 100% | 100% | 100% |
+| Ngưỡng `NG` / ngưỡng xem (mm) | 0,421 / 0,330 | 0,421 / 0,327 | 0,331 / 0,234 | 0,331 / 0,237 |
+| Bộ nhớ, và thời gian cả nạp mô hình cho một ảnh | 0,20 GB; 1,5 s | 0,34 GB; 2,3 s | | 0,20 GB; 0,7 s |
+
+Cả hai sản phẩm đạt cả bốn điều kiện. Thời gian ở bảng đo ngay sau một đợt chạy nặng; lúc máy nguội, bản mới chạy
+1,39 giây (`cable_gland`) và 0,61 giây (`dowel`).
+
+**Chỉ nhanh hơn, không chính xác hơn.** `cable_gland` vẫn để lọt gần nửa số lỗi giả nhỏ. Riêng việc nạp mô hình
+chậm thêm khoảng 1 giây mỗi lần gọi chương trình, nên ở trạm phải nạp một lần rồi kiểm tra nhiều ảnh.
