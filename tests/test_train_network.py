@@ -16,17 +16,20 @@ from visionqc.baseline3d import Limits
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import train_network  # noqa: E402
 from train_network import (  # noqa: E402
     GATE_MARKS,
     GROUP_FAULTS,
     Part,
     ShapeFault,
     best_step,
+    choose_steps,
     gate_passed,
     gate_result,
     load_group,
     make_data,
     refuse_third_run,
+    run_gate,
     score_group,
 )
 
@@ -199,3 +202,51 @@ def test_gate_refuses_a_third_run(tmp_path) -> None:
 
     with pytest.raises(SystemExit, match="hai lần"):
         refuse_third_run(path)
+
+
+@pytest.fixture
+def tiny_run(monkeypatch) -> list[str]:
+    """Chạy trọn lệnh trên hai mẫu nhỏ; trả về tên các nhóm đã được đọc."""
+    pytest.importorskip("torch", reason="cần requirements-train.txt")
+    where = np.zeros((96, 96), dtype=bool)
+    where[30:45, 30:45] = True
+    heat = np.where(where, 1.0, 0.0).astype(np.float32)
+    inside = _square_part("", []).mask
+    read = []
+
+    def load(_, group: str) -> list[Part]:
+        read.append(group)
+        faults = [ShapeFault(kind, heat, where, inside, 1.0) for kind in set(GROUP_FAULTS[group])]
+        return [_square_part(f"{i:03}", faults) for i in range(2)]
+
+    monkeypatch.setattr(train_network, "load_group", load)
+    monkeypatch.setattr(train_network, "STEP_CHOICES", (1, 2))
+    monkeypatch.setattr(train_network, "WORKERS", 0)
+    return read
+
+
+def test_choosing_steps_never_reads_the_gate_parts(tiny_run, tmp_path) -> None:
+    chosen = choose_steps(tmp_path)
+
+    assert json.loads((tmp_path / "steps.json").read_text()) == chosen
+    assert chosen["steps"] in (1, 2) and [p["steps"] for p in chosen["curve"]] == [1, 2]
+    assert all(0 <= point["caught"] <= 1 for point in chosen["curve"])
+    assert set(tiny_run) == {"learn", "tune"}
+
+
+def test_gate_records_every_seed_and_stops_after_two_runs(tiny_run, tmp_path) -> None:
+    (tmp_path / "steps.json").write_text(json.dumps({"steps": 1}))
+
+    for _ in range(2):
+        run_gate(tmp_path, max_held=5)
+    runs = json.loads((tmp_path / "gate.json").read_text())
+
+    assert [[result["seed"] for result in run["seeds"]] for run in runs] == [[0, 1, 2]] * 2
+    for result in runs[0]["seeds"]:
+        assert set(result["caught"]) == {
+            "rough 3 mm", "rough 7 mm", "scratch 5 mm", "scratch 10 mm", "bulge", "cut",
+        }
+        assert set(result["passed"]) == {"surface", "shape", "good"}
+    assert len(list(tmp_path.glob("gate*_seed*.pt"))) == 6
+    with pytest.raises(SystemExit):
+        run_gate(tmp_path, max_held=5)

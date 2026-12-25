@@ -272,8 +272,9 @@ def choose_steps(folder: Path) -> dict:
         good, faults = score_group(partial(probability, net), tune, TUNE_MARKS)
         result = gate_result(good, good, faults)
         rates = {name: caught / total for name, (caught, total) in result["caught"].items()}
-        curve.append({"steps": steps, "caught": float(np.mean(list(rates.values()))), **result})
-        print(f"{steps} bước: {curve[-1]['caught']:.1%}", rates, result["limits"], flush=True)
+        caught = float(np.mean(list(rates.values())))
+        curve.append({"steps": steps, "caught": caught, "detail": result})
+        print(f"{steps} bước: {caught:.1%}", rates, result["limits"], flush=True)
     chosen = {"seed": SEEDS[0], "steps": best_step(curve), "curve": curve}
     (folder / "steps.json").write_text(json.dumps(chosen, indent=2))
     return chosen
