@@ -251,6 +251,7 @@ double pixel_mm(const Scene& scene) {
 const char* to_string(Verdict verdict) {
     switch (verdict) {
         case Verdict::OK: return "OK";
+        case Verdict::REVIEW: return "REVIEW";
         case Verdict::NG: return "NG";
         default: return "UNMEASURABLE";
     }
@@ -294,17 +295,24 @@ std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double
     return defects;
 }
 
-Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
+void check_model(const Model& model) {
     if (model.templates.empty()) throw std::invalid_argument("Mô hình không có mẫu tham chiếu");
     if (model.nearest < 1) throw std::invalid_argument("Số mẫu khớp tinh phải từ 1 trở lên");
     // NaN phải bị chặn ở đây: "sai lệch > NaN" luôn sai nên lỗi nào cũng thành OK.
     if (!model.threshold_mm || !std::isfinite(*model.threshold_mm) || *model.threshold_mm <= 0) {
-        throw std::invalid_argument("Thiếu ngưỡng OK/NG hợp lệ (mm, lớn hơn 0)");
+        throw std::invalid_argument("Thiếu ngưỡng NG hợp lệ (mm, lớn hơn 0)");
+    }
+    if (model.review_mm && !(*model.review_mm > 0 && *model.review_mm <= *model.threshold_mm)) {
+        throw std::invalid_argument("Ngưỡng xem lại phải lớn hơn 0 và không vượt ngưỡng NG");
     }
     if (!(model.limits.cluster_radius_mm > 0) || !(model.limits.max_missing_share > 0) ||
         !(model.limits.min_height_mm > 0)) {
         throw std::invalid_argument("Giới hạn đầu vào của mô hình phải lớn hơn 0");
     }
+}
+
+Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
+    check_model(model);
     const auto unmeasurable = [](std::string reason) {
         return Inspection{Verdict::UNMEASURABLE, std::move(reason), {}, {}, {}};
     };
@@ -319,10 +327,14 @@ Inspection inspect(const cv::Mat3f& xyz_m, const Model& model) {
     double score = 0;
     cv::minMaxLoc(result.heat, nullptr, &score);
     result.score_mm = score;
-    result.defects = find_defects(result.heat, *model.threshold_mm, pixel_mm(scene));
-    if (!result.defects.empty()) {
+    result.defects = find_defects(
+        result.heat, model.review_mm.value_or(*model.threshold_mm), pixel_mm(scene));
+    if (score > *model.threshold_mm) {
         result.verdict = Verdict::NG;
         result.reason = "deviation";
+    } else if (!result.defects.empty()) {
+        result.verdict = Verdict::REVIEW;
+        result.reason = "near_limit";
     }
     return result;
 }

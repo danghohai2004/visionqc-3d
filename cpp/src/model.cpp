@@ -8,8 +8,8 @@
 namespace visionqc {
 namespace {
 
-// Tăng khi cách tính điểm đổi: ngưỡng chỉ đúng với cách đo đã tạo ra nó.
-constexpr int kMethod = 2;
+// Tăng khi cách tính điểm hoặc cách kết luận đổi: ngưỡng chỉ đúng với cách đã tạo ra nó.
+constexpr int kMethod = 3;
 
 // Eigen 3×N theo cột trùng bố cục bộ nhớ với cv::Mat N×3 theo hàng.
 cv::Mat to_mat(const Points& points) {
@@ -42,6 +42,7 @@ Model read_model(const cv::FileStorage& file) {
     model.limits = {double(file["cluster_radius_mm"]), double(file["max_missing_share"]),
                     double(file["min_height_mm"])};
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
+    if (!file["review_mm"].empty()) model.review_mm = double(file["review_mm"]);
     for (const cv::FileNode& node : file["templates"]) {
         model.templates.push_back(
             {NearestNeighbor(to_points(node["fine"])),
@@ -76,6 +77,7 @@ void save_model(const std::string& path, const Model& model) {
         file << "method" << kMethod;
         file << "nearest" << model.nearest;
         if (model.threshold_mm) file << "threshold_mm" << *model.threshold_mm;
+        if (model.review_mm) file << "review_mm" << *model.review_mm;
         file << "cluster_radius_mm" << model.limits.cluster_radius_mm;
         file << "max_missing_share" << model.limits.max_missing_share;
         file << "min_height_mm" << model.limits.min_height_mm;

@@ -1,4 +1,4 @@
-// Chương trình kiểm tra. Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi;
+// Chương trình kiểm tra. Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi;
 // nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
 #include "visionqc/model.hpp"
 
@@ -21,15 +21,16 @@ using namespace visionqc;
 
 namespace {
 
-constexpr int kError = 3;
+constexpr int kError = 4;
 constexpr const char* kUsage =
     "Cách dùng:\n"
     "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
     "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
-    "                       [--min-height <mm>] <xyz.tiff...>\n"
+    "                       [--min-height <mm>] [--review-mm <mm>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
     "                   [--heatmap-dir <thư mục>] <xyz.tiff...>\n"
-    "Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi (nhiều file: lấy mã cao nhất)\n";
+    "Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi\n"
+    "          (nhiều file: lấy mã cao nhất)\n";
 
 struct Arguments {
     std::map<std::string, std::string> options;
@@ -132,6 +133,12 @@ int build_model(const Arguments& arguments) {
     if (const std::string text = arguments.get("--threshold"); !text.empty()) {
         model.threshold_mm = to_number("--threshold", text);
     }
+    if (const std::string text = arguments.get("--review-mm"); !text.empty()) {
+        model.review_mm = to_number("--review-mm", text);
+        if (model.threshold_mm && *model.review_mm > *model.threshold_mm) {
+            throw std::invalid_argument("--review-mm không được lớn hơn --threshold");
+        }
+    }
     if (const std::string text = arguments.get("--nearest"); !text.empty()) {
         const double value = to_number("--nearest", text);
         if (value != std::floor(value) || value > 1e6) {
@@ -168,6 +175,7 @@ int inspect_files(const Arguments& arguments) {
     if (!model.threshold_mm) {
         throw std::invalid_argument("Mô hình chưa có ngưỡng; hãy truyền --threshold <mm>");
     }
+    check_model(model);
     const std::string heatmap_dir = arguments.get("--heatmap-dir");
     if (!heatmap_dir.empty()) fs::create_directories(heatmap_dir);
 
@@ -225,7 +233,8 @@ int main(int argc, char** argv) {
     try {
         if (command == "build-model") {
             return build_model(parse(argc, argv, {"--out", "--threshold", "--nearest",
-                                                  "--cluster-radius", "--max-missing", "--min-height"}));
+                                                  "--cluster-radius", "--max-missing", "--min-height",
+                                                  "--review-mm"}));
         }
         if (command == "inspect") {
             return inspect_files(

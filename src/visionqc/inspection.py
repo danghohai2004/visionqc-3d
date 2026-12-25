@@ -33,6 +33,7 @@ SURFACE_PIXELS = 25  # khoảng 1 mm²: vài pixel lẻ không đủ để nghi 
 
 class Verdict(str, Enum):
     OK = "OK"
+    REVIEW = "REVIEW"  # chỉ chương trình C++ có ngưỡng xem
     NG = "NG"
     UNMEASURABLE = "UNMEASURABLE"
 

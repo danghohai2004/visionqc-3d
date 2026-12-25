@@ -361,7 +361,7 @@ struct Model { /* như cũ, thêm ở cuối: */ std::optional<double> review_mm
   `metrics.json` giữ `threshold_mm`, thêm `review_mm`, `missed`, `missed_rate_upper_95`, `good_held`,
   `good_rejected`; "sót" là lỗi ra `OK`.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```cpp
 TEST(Inspect, ScoreBetweenTheLimitsNeedsReview)   // REVIEW, "near_limit", có vị trí
@@ -375,12 +375,12 @@ def test_threshold_below_the_review_limit_is_an_error(parts): ...    # mã 4
 def test_limits_come_from_the_right_groups(...): ...  # validation không ảnh hưởng tới hai ngưỡng
 ```
 
-- [ ] **Bước 2: Viết code**, sửa mọi chỗ dùng mã thoát cũ: `_FAILED` trong `cpp_engine.py` thành 4,
+- [x] **Bước 2: Viết code**, sửa mọi chỗ dùng mã thoát cũ: `_FAILED` trong `cpp_engine.py` thành 4,
   dòng hướng dẫn trong `main.cpp`, các test cũ.
-- [ ] **Bước 3:** kiểm tra chung. Chạy `evaluate_3d.py --skip-test` cho cả hai sản phẩm. Phải thấy
+- [x] **Bước 3:** kiểm tra chung. Chạy `evaluate_3d.py --skip-test` cho cả hai sản phẩm. Phải thấy
   ngưỡng loại 0,331 mm (`dowel`) và 0,421 mm (`cable_gland`); ngưỡng xem 0,234 và 0,330 mm, giữ lại
   9/96 và 6/68 mẫu của nhóm chỉnh.
-- [ ] **Bước 4:** commit `feat: send parts near the limit to a person`.
+- [x] **Bước 4:** commit `feat: send parts near the limit to a person`.
 
 ### Task 8: Nhiều con trong một khung hình
 

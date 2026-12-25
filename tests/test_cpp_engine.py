@@ -16,10 +16,15 @@ pytestmark = pytest.mark.skipif(
     not cpp_engine.BINARY.exists(), reason="chưa build chương trình C++ (xem README)"
 )
 THRESHOLD = 0.5
+REJECT = 0.9  # vết lõm 0,8 mm nằm giữa hai ngưỡng, vết lõm 2 mm vượt cả hai
 
 
 def _dent(height, u, v):
     height[np.hypot(u + 8, v) < 2.5] -= 2.0
+
+
+def _shallow_dent(height, u, v):
+    height[np.hypot(u + 8, v) < 2.5] -= 0.8
 
 
 def _empty(height, u, v):
@@ -31,6 +36,7 @@ def parts(tmp_path_factory):
     folder = tmp_path_factory.mktemp("parts")
     scenes = {
         "good": make_scene(40),
+        "near": make_scene(0, _shallow_dent),
         "dent": make_scene(0, _dent),
         "empty": make_scene(0, _empty),
         "ref0": make_scene(0),
@@ -42,11 +48,18 @@ def parts(tmp_path_factory):
     cpp_engine.build_model(
         folder / "model.yml.gz", [folder / "ref0.tiff", folder / "ref5.tiff"], 7
     )
+    cpp_engine.build_model(
+        folder / "careful.yml.gz",
+        [folder / "ref0.tiff", folder / "ref5.tiff"],
+        7,
+        threshold=REJECT,
+        review=THRESHOLD,
+    )
     return folder
 
 
-def _exit_code(parts, *names, threshold="0.5", extra=()):
-    command = [cpp_engine.BINARY, "inspect", "--model", parts / "model.yml.gz"]
+def _exit_code(parts, *names, threshold="0.5", extra=(), model="model.yml.gz"):
+    command = [cpp_engine.BINARY, "inspect", "--model", parts / model]
     if threshold:
         command += ["--threshold", threshold]
     files = [parts / f"{name}.tiff" for name in names]
@@ -54,15 +67,44 @@ def _exit_code(parts, *names, threshold="0.5", extra=()):
 
 
 def test_exit_code_tells_the_worst_verdict(parts) -> None:
-    assert _exit_code(parts, "good") == 0
-    assert _exit_code(parts, "good", "dent") == 1
-    assert _exit_code(parts, "dent", "empty", "good") == 2
-    assert _exit_code(parts, "empty", "broken", "good") == 3
+    careful = {"threshold": "", "model": "careful.yml.gz"}
+    assert _exit_code(parts, "good", **careful) == 0
+    assert _exit_code(parts, "good", "near", **careful) == 1
+    assert _exit_code(parts, "near", "dent", "good", **careful) == 2
+    assert _exit_code(parts, "dent", "empty", "near", **careful) == 3
+    assert _exit_code(parts, "empty", "broken", "good", **careful) == 4
+
+
+def test_threshold_below_the_review_limit_is_an_error(parts) -> None:
+    careful = {"model": "careful.yml.gz"}
+    assert _exit_code(parts, "good", threshold="0.6", **careful) == 0
+    assert _exit_code(parts, "good", threshold="0.4", **careful) == 4
+
+
+@pytest.mark.parametrize("review", ["0.6", "0", "nan", "0,1"])
+def test_model_with_a_bad_review_limit_is_not_written(parts, tmp_path, review) -> None:
+    out = tmp_path / "m.yml"
+    command = [cpp_engine.BINARY, "build-model", "--out", out, "--threshold", "0.5"]
+    done = subprocess.run(
+        [*command, "--review-mm", review, parts / "ref0.tiff"], capture_output=True
+    )
+
+    assert done.returncode == 4 and not out.exists()
+
+
+def test_review_reaches_python_with_its_location(parts) -> None:
+    [near, dent] = cpp_engine.inspect_files(
+        [parts / "near.tiff", parts / "dent.tiff"], parts / "careful.yml.gz", REJECT, 1
+    )
+
+    assert (near["verdict"], near["reason"]) == ("REVIEW", "near_limit")
+    assert THRESHOLD < near["score"] <= REJECT and near["defects"]
+    assert (dent["verdict"], dent["reason"]) == ("NG", "deviation")
 
 
 @pytest.mark.parametrize("threshold", ["", "0", "-1", "nan", "inf", "0,5", "0.5mm"])
 def test_refuses_to_judge_without_a_valid_threshold(parts, threshold) -> None:
-    assert _exit_code(parts, "good", threshold=threshold) == 3
+    assert _exit_code(parts, "good", threshold=threshold) == 4
 
 
 def test_default_template_count_is_the_same_as_python(parts, tmp_path) -> None:
@@ -103,7 +145,7 @@ def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:
 
 
 def test_unwritable_log_is_an_error(parts, tmp_path) -> None:
-    assert _exit_code(parts, "good", extra=["--log", tmp_path / "no" / "log.csv"]) == 3
+    assert _exit_code(parts, "good", extra=["--log", tmp_path / "no" / "log.csv"]) == 4
 
 
 def test_same_file_name_does_not_overwrite_heatmap(parts, tmp_path) -> None:

@@ -33,11 +33,12 @@ private:
 
 TEST_F(ModelFile, RoundTripKeepsEverything) {
     Model model{{make_template(make_scene(0)), make_template(make_scene(5))}, 9, 0.625,
-                {3.0, 0.35, 4.0}};
+                {3.0, 0.35, 4.0}, 0.25};
     save_model(path("m.yml.gz"), model);
     const Model loaded = load_model(path("m.yml.gz"));
     EXPECT_EQ(loaded.nearest, 9);
     EXPECT_EQ(loaded.threshold_mm, 0.625);
+    EXPECT_EQ(loaded.review_mm, 0.25);
     EXPECT_EQ(loaded.limits.cluster_radius_mm, 3.0);
     EXPECT_EQ(loaded.limits.max_missing_share, 0.35);
     EXPECT_EQ(loaded.limits.min_height_mm, 4.0);
@@ -47,8 +48,10 @@ TEST_F(ModelFile, RoundTripKeepsEverything) {
         EXPECT_EQ(loaded.templates[i].coarse.points(), model.templates[i].coarse.points());
     }
     model.threshold_mm.reset();
+    model.review_mm.reset();
     save_model(path("n.yml.gz"), model);
     EXPECT_FALSE(load_model(path("n.yml.gz")).threshold_mm.has_value());
+    EXPECT_FALSE(load_model(path("n.yml.gz")).review_mm.has_value());
 }
 
 TEST_F(ModelFile, RejectsMissingOrBrokenModel) {

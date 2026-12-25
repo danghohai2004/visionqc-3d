@@ -73,6 +73,52 @@ TEST(Inspect, DentIsNgWithLocationAndSize) {
     EXPECT_LT(defect.size_mm, 8.0);
 }
 
+TEST(Inspect, ScoreBetweenTheLimitsNeedsReview) {
+    const cv::Mat3f xyz = make_scene(0, dent);
+    Model careful = model();
+    careful.threshold_mm = 10;
+    EXPECT_EQ(inspect(xyz, careful).verdict, Verdict::OK);
+
+    careful.review_mm = kThreshold;
+    const Inspection result = inspect(xyz, careful);
+    EXPECT_EQ(result.verdict, Verdict::REVIEW);
+    EXPECT_EQ(result.reason, "near_limit");
+    ASSERT_FALSE(result.defects.empty());  // người xem phải biết nhìn vào đâu
+    EXPECT_NEAR(result.defects[0].col, kSize / 2 - 32, 10);
+    EXPECT_EQ(inspect(make_scene(40), careful).verdict, Verdict::OK);
+
+    careful.threshold_mm = kThreshold;  // hai ngưỡng bằng nhau: không còn vùng xem
+    EXPECT_EQ(inspect(xyz, careful).verdict, Verdict::NG);
+}
+
+TEST(Inspect, NgListsEveryPlaceAboveTheReviewLimit) {
+    // Vết lõm nặng ở một đầu, vết nhẹ ở đầu kia.
+    const cv::Mat3f xyz = make_scene(0, [](double& h, double u, double v) {
+        dent(h, u, v);
+        if (std::hypot(u - 9, v) < 2.5) h -= 0.8;
+    });
+    Model careful = model();
+    const Inspection both = inspect(xyz, careful);
+    ASSERT_EQ(both.defects.size(), 2u);
+    careful.threshold_mm = (both.defects[0].peak_mm + both.defects[1].peak_mm) / 2;
+    EXPECT_EQ(inspect(xyz, careful).defects.size(), 1u);
+    careful.review_mm = kThreshold;
+    const Inspection result = inspect(xyz, careful);
+    EXPECT_EQ(result.verdict, Verdict::NG);
+    EXPECT_EQ(result.reason, "deviation");
+    EXPECT_EQ(result.defects.size(), 2u);
+}
+
+TEST(Inspect, RejectsAReviewLimitAboveTheThreshold) {
+    Model bad = model();
+    for (const double review : {kThreshold + 0.01, 0.0, -1.0,
+                                std::numeric_limits<double>::quiet_NaN(),
+                                std::numeric_limits<double>::infinity()}) {
+        bad.review_mm = review;
+        EXPECT_THROW(inspect(make_scene(), bad), std::invalid_argument) << review;
+    }
+}
+
 TEST(Inspect, MissingWingIsNg) {
     const auto no_wing = [](double& height, double, double v) {
         if (v >= 5) height = 0.0;

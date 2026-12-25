@@ -20,7 +20,7 @@ import tifffile
 from visionqc.baseline3d import Limits
 
 BINARY = Path(__file__).resolve().parents[2] / "cpp/build/visionqc"
-_FAILED = 3  # mã 0, 1, 2 là kết luận OK, NG, không đo được
+_FAILED = 4  # mã 0–3 là kết luận OK, cần người xem, NG, không đo được
 
 
 def _call(arguments: Sequence[object]) -> None:
@@ -47,6 +47,7 @@ def build_model(
     nearest: int,
     threshold: float | None = None,
     limits: Limits = Limits(),
+    review: float | None = None,
 ) -> None:
     """Tạo file mô hình từ các mẫu tốt."""
     options = ["--out", out, "--nearest", nearest]
@@ -55,6 +56,8 @@ def build_model(
     options += ["--min-height", limits.min_height_mm]
     if threshold is not None:
         options += ["--threshold", repr(float(threshold))]
+    if review is not None:
+        options += ["--review-mm", repr(float(review))]
     _call(["build-model", *options, *xyz_paths])
 
 

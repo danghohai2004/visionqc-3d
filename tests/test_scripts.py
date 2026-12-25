@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+import yaml
 from PIL import Image
 
 from scenes import make_scene
@@ -17,7 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import evaluate_3d  # noqa: E402
 from characterize_3d import unseen_parts  # noqa: E402
-from evaluate_3d import choose_references, output_dir, split_held_out  # noqa: E402
+from evaluate_3d import (  # noqa: E402
+    calibrate,
+    choose_references,
+    output_dir,
+    split_held_out,
+)
 from inspect_dataset import check_labels  # noqa: E402
 
 
@@ -51,7 +57,7 @@ def test_unusable_reference_is_dropped_but_still_counted(tmp_path) -> None:
 
 def test_skip_test_never_reads_the_test_split(tmp_path, monkeypatch) -> None:
     root = tmp_path / "part"  # không có thư mục test
-    for split, angles in {"train": (0, 5), "validation": (2, 3)}.items():
+    for split, angles in {"train": range(0, 35, 5), "validation": (2, 3)}.items():
         for name in ("rgb", "xyz"):
             (root / split / "good" / name).mkdir(parents=True)
         for i, angle in enumerate(angles):
@@ -59,13 +65,66 @@ def test_skip_test_never_reads_the_test_split(tmp_path, monkeypatch) -> None:
             tifffile.imwrite(folder / f"xyz/{i:03}.tiff", make_scene(angle), photometric="rgb")
             Image.new("RGB", (200, 200)).save(folder / f"rgb/{i:03}.png")
     out = tmp_path / "out"
-    options = ["--root", str(root), "--engine", "python", "--out-dir", str(out), "--workers", "1"]
+    config = yaml.safe_load(evaluate_3d.DEFAULT_CONFIG.read_text(encoding="utf-8"))
+    config["baseline3d"]["templates"] = 2  # năm mẫu còn lại để lấy ngưỡng
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(config))
+    options = ["--config", str(tmp_path / "config.yaml"), "--root", str(root), "--engine", "python", "--out-dir", str(out), "--workers", "1"]
     monkeypatch.setattr(sys, "argv", ["evaluate_3d.py", *options, "--skip-test"])
 
     evaluate_3d.main()
 
     metrics = json.loads((out / "metrics.json").read_text())
-    assert list(metrics) == ["threshold_mm"] and metrics["threshold_mm"] > 0
+    assert set(metrics) == {"threshold_mm", "review_mm", "tuning_held", "tuning_parts"}
+    assert metrics["threshold_mm"] > 0
+    assert metrics["review_mm"] is None  # bản Python chỉ có một ngưỡng
+
+
+def test_limits_come_from_the_right_groups() -> None:
+    """175 mẫu train còn lại: ngưỡng loại từ mọi mẫu, ngưỡng xem chỉ từ nhóm chỉnh."""
+    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(175)]
+    scores = {sample: float(i) for i, sample in enumerate(train)}
+    _, tune = split_held_out(train)
+
+    limits = calibrate(scores, reject_keep=0.99, review_share=0.10)
+
+    assert limits["threshold_mm"] == pytest.approx(np.quantile(np.arange(175), 0.99))
+    tuning = np.array([scores[sample] for sample in tune])
+    assert (tuning > limits["review_mm"]).sum() == limits["tuning_held"] == 7
+    assert limits["tuning_parts"] == 70
+
+    # validation và mẫu học không được kéo ngưỡng xem
+    other = Sample("validation", "good", "999", Path(), Path(), None)
+    changed = {s: v if s in set(tune) else 0.0 for s, v in scores.items()}
+    assert calibrate({**scores, other: 1e6}, 0.99, 0.10) == limits
+    assert calibrate(changed, 0.99, 0.10)["review_mm"] == limits["review_mm"]
+
+
+def test_unmeasurable_parts_do_not_shift_the_groups() -> None:
+    """Nhóm chỉnh phải là đúng nhóm mà các thử nghiệm khác dùng, dù có mẫu không đo được."""
+    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(50)]
+    _, tune = split_held_out(train)
+    scores = {s: None if s.stem == "000" else 0.5 if s in set(tune) else 9.0 for s in train}
+
+    limits = calibrate(scores, reject_keep=0.99, review_share=0.10)
+
+    assert limits["review_mm"] == 0.5 and limits["tuning_parts"] == 20
+
+
+def test_without_a_review_share_there_is_one_limit() -> None:
+    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(10)]
+    limits = calibrate({s: float(i) for i, s in enumerate(train)}, 0.5, None)
+
+    assert limits["review_mm"] is None
+    assert limits["tuning_held"] == 2  # mẫu 8 và 9 vượt 4,5 mm
+
+
+def test_review_limit_never_exceeds_the_reject_limit() -> None:
+    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(10)]
+    scores = {sample: float(i) for i, sample in enumerate(train)}
+
+    limits = calibrate(scores, reject_keep=0.5, review_share=0.10)
+
+    assert limits["review_mm"] == limits["threshold_mm"] == 4.5
 
 
 def test_unseen_parts_are_late_and_never_references() -> None:
