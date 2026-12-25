@@ -283,3 +283,7 @@ phép đo cuối vẫn tìm chính xác. Mẫu `train`, mọi nhân:
 
 Như vậy 3 giây là đạt được mà không phải bớt lượt khớp. Đổi lại điểm thay đổi quá mức 0,005 mm, nên phải
 lấy lại ngưỡng và kiểm tra lại khả năng bắt lỗi trước khi dùng.
+
+Chi phí của bảng tra với `cable_gland` (47 mẫu tham chiếu): ô 0,5 mm cần 0,36 GB bộ nhớ và 3,4 giây cho một
+lần chạy gồm cả nạp mô hình (bản hiện tại 0,20 GB, 1,5 giây); ô 0,25 mm cần 1,3 GB và 14 giây. Đã thử tra
+bảng rồi chạy thêm 2–30 vòng tìm chính xác: điểm vẫn lệch tới 0,06 mm mà chậm hơn, nên không dùng.
