@@ -11,6 +11,7 @@ import os
 import subprocess
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,6 +22,16 @@ from visionqc.baseline3d import Limits
 
 BINARY = Path(__file__).resolve().parents[2] / "cpp/build/visionqc"
 _FAILED = 4  # mã 0–3 là kết luận OK, cần người xem, NG, không đo được
+
+
+@dataclass(frozen=True)
+class NetworkModel:
+    """Mạng nhìn ảnh màu cùng các giới hạn phải đi kèm nó."""
+
+    onnx: Path
+    review: float  # điểm bề mặt cao hơn mức này: cần người xem
+    brightness_min: float  # độ xám trung vị của vật; ngoài khoảng là ảnh màu hỏng
+    brightness_max: float
 
 
 def _call(arguments: Sequence[object]) -> None:
@@ -48,6 +59,7 @@ def build_model(
     threshold: float | None = None,
     limits: Limits = Limits(),
     review: float | None = None,
+    network: NetworkModel | None = None,
 ) -> None:
     """Tạo file mô hình từ các mẫu tốt."""
     options = ["--out", out, "--nearest", nearest]
@@ -58,6 +70,10 @@ def build_model(
         options += ["--threshold", repr(float(threshold))]
     if review is not None:
         options += ["--review-mm", repr(float(review))]
+    if network is not None:
+        options += ["--network", network.onnx, "--review-network", repr(float(network.review))]
+        options += ["--brightness-min", repr(float(network.brightness_min))]
+        options += ["--brightness-max", repr(float(network.brightness_max))]
     _call(["build-model", *options, *xyz_paths])
 
 
@@ -69,22 +85,30 @@ def _parse(row: dict[str, str]) -> dict:
         "verdict": row["verdict"],
         "reason": row["reason"],
         "score": float(row["score_mm"]) if row["score_mm"] else None,
+        "appearance": float(row["appearance"]) if row["appearance"] else None,
         "seconds": float(row["seconds"]),  # cả file, kể cả khi ảnh có nhiều sản phẩm
         "defects": [
-            {"row": int(r), "col": int(c), "peak_mm": float(p), "size_mm": float(s)}
-            for r, c, p, s in defects
+            {"row": int(r), "col": int(c), "peak": float(p), "size_mm": float(s), "kind": kind}
+            for r, c, p, s, kind in defects
         ],
         "heat": tifffile.imread(row["heatmap"]) if row["heatmap"] else None,
     }
 
 
 def _inspect_batch(
-    paths: Sequence[Path], model: Path, threshold: float, multi: bool, heatmaps: bool
+    paths: Sequence[Path],
+    rgb_folder: Path | None,
+    model: Path,
+    threshold: float,
+    multi: bool,
+    heatmaps: bool,
 ) -> list[list[dict]]:
     """Kết quả của từng file; mỗi file là danh sách các sản phẩm trong ảnh."""
     with TemporaryDirectory(prefix="visionqc_") as folder:
         log = Path(folder) / "log.csv"
         options = ["--model", model, "--threshold", repr(float(threshold)), "--log", log]
+        if rgb_folder is not None:
+            options += ["--rgb-dir", rgb_folder]
         if multi:
             options += ["--multi"]
         if heatmaps:
@@ -108,17 +132,35 @@ def _inspect(
     workers: int,
     multi: bool,
     heatmaps: bool,
+    rgb_paths: Sequence[Path] | None = None,
 ) -> list[list[dict]]:
+    if rgb_paths is None:
+        folders: list[Path | None] = [None] * len(paths)
+    elif [path.name for path in rgb_paths] != [f"{path.stem}.png" for path in paths]:
+        raise ValueError("Mỗi ảnh XYZ phải có đúng một ảnh màu PNG cùng tên")
+    else:
+        folders = [path.parent for path in rgb_paths]
+    # Mỗi lần gọi chỉ nhận một thư mục ảnh màu.
     batches = [
-        [paths[i] for i in part]
-        for part in np.array_split(np.arange(len(paths)), max(1, workers))
+        (folder, part)
+        for folder in dict.fromkeys(folders)
+        for part in np.array_split(
+            [i for i, other in enumerate(folders) if other == folder], max(1, workers)
+        )
         if len(part)
     ]
+    results: list[list[dict]] = [[] for _ in paths]
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        results = pool.map(
-            lambda batch: _inspect_batch(batch, model, threshold, multi, heatmaps), batches
+        done = pool.map(
+            lambda batch: _inspect_batch(
+                [paths[i] for i in batch[1]], batch[0], model, threshold, multi, heatmaps
+            ),
+            batches,
         )
-        return [parts for batch in results for parts in batch]
+        for (_, part), found in zip(batches, done):
+            for i, parts in zip(part, found):
+                results[i] = parts
+    return results
 
 
 def inspect_files(
@@ -127,12 +169,15 @@ def inspect_files(
     threshold: float,
     workers: int,
     heatmaps: bool = False,
+    rgb_paths: Sequence[Path] | None = None,
 ) -> list[dict]:
     """Kiểm tra nhiều file, mỗi file một sản phẩm; kết quả theo đúng thứ tự đầu vào.
 
-    File nào không xử lý được thì ném RuntimeError, không bỏ qua.
+    ``rgb_paths`` song song với ``paths``, phải có khi mô hình có mạng. File nào không xử lý
+    được thì ném RuntimeError, không bỏ qua.
     """
-    return [part for [part] in _inspect(paths, model, threshold, workers, False, heatmaps)]
+    results = _inspect(paths, model, threshold, workers, False, heatmaps, rgb_paths)
+    return [part for [part] in results]
 
 
 def inspect_frames(
