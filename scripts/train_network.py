@@ -1,9 +1,9 @@
-"""Huấn luyện mạng nhìn ảnh màu, chỉ từ mẫu tốt và lỗi giả.
+"""Huấn luyện mạng nhìn ảnh màu từ mẫu tốt, lỗi giả và một nửa số lỗi thật.
 
 Ví dụ:
-    python scripts/train_network.py data --config configs/cable_gland.yaml   # đo mẫu và lỗi giả
-    python scripts/train_network.py steps --config configs/cable_gland.yaml  # chọn số bước
-    python scripts/train_network.py gate --config configs/cable_gland.yaml   # có dùng được không
+    python scripts/train_network.py data --config configs/cable_gland.yaml   # đo mọi ảnh cần dùng
+    python scripts/train_network.py real-gate --config configs/cable_gland.yaml   # có dùng được không
+    python scripts/train_network.py real-gate --rehearse ...   # chạy thử, không đọc ảnh test
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
 from collections import Counter  # noqa: E402
-from collections.abc import Callable  # noqa: E402
+from collections.abc import Sequence  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from functools import partial  # noqa: E402
 from multiprocessing import get_context  # noqa: E402
@@ -36,42 +36,38 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
 )
 from visionqc import cpp_engine  # noqa: E402
 from visionqc.baseline3d import NEAREST_TEMPLATES, Limits, read_scene  # noqa: E402
-from visionqc.evaluate import review_limits  # noqa: E402
+from visionqc.evaluate import review_limits, upper_bound  # noqa: E402
 from visionqc.inspection import input_problem, part_region, surface_score  # noqa: E402
-from visionqc.mvtec3d import Sample, list_samples, load_rgb, load_xyz  # noqa: E402
-from visionqc.synthetic import (  # noqa: E402
-    SURFACE_KINDS,
-    add_defect,
-    height_map,
-    paint_defect,
+from visionqc.mvtec3d import (  # noqa: E402
+    Sample,
+    binary_mask,
+    list_samples,
+    load_gt,
+    load_rgb,
+    load_xyz,
 )
+from visionqc.synthetic import add_defect, height_map, paint_defect  # noqa: E402
 
 INDEX_NAME = "index.json"
 NO_THRESHOLD = 1e9  # chỉ lấy điểm số và bản đồ, chưa kết luận
 
-# Lỗi hình dạng đo thêm trên mỗi mẫu tốt. Kiểu ở nhóm "gate" không có ở hai nhóm kia.
+# Lỗi hình dạng giả đo thêm trên mỗi mẫu tốt. Nhóm "tune" chỉ cần chúng để diễn tập cổng.
 GROUP_FAULTS = {
     "learn": ("dent", "dent", "hollow", "hollow", "lost", "lost"),
     "tune": ("dent", "hollow", "lost"),
-    "gate": ("bulge",) * 8 + ("cut",) * 8,
 }
 FAULT_SIZES = {  # khoảng đường kính, khoảng độ sâu (mm)
     "dent": ((2.0, 8.0), (0.3, 1.5)),
     "hollow": ((2.0, 8.0), (0.3, 1.5)),
     "lost": ((2.0, 6.0), (0.0, 0.0)),
-    "bulge": ((4.0, 4.0), (1.0, 1.0)),
-    "cut": ((3.0, 3.0), (0.0, 0.0)),
 }
 
-# Vết trên ảnh màu đặt lên mỗi mẫu khi chấm điểm: kiểu, cỡ (mm), số vị trí.
-TUNE_MARKS = tuple(
-    (kind, size, 1) for kind in ("stain", "patch") for size in (2.0, 3.0, 5.0, 8.0)
-)
-GATE_MARKS = (("rough", 3.0, 8), ("rough", 7.0, 8), ("scratch", 5.0, 8), ("scratch", 10.0, 8))
-REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
-STEP_CHOICES = (4000, 8000, 16000)
+# Cổng cho mạng đã học lỗi thật: chốt trước khi đo, chỉ chạy một lần.
+BASE, STEPS, SEEDS = 12, 16000, (0, 1, 2)  # cỡ mạng và số bước đã chọn ở các thử nghiệm trước
 WORKERS = 6  # tiến trình chuẩn bị ảnh học; không ảnh hưởng tới kết quả
-SEEDS = (0, 1, 2)  # quyết định theo hạt giống đầu tiên
+REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
+MAX_MISSED, MAX_GOOD_HELD = 11, 5
+SHAPE_KINDS = ("bent", "cut")  # phép đo hình dạng vốn đã bắt tốt, mạng không được làm kém đi
 
 
 @dataclass(frozen=True)
@@ -87,7 +83,7 @@ class ShapeFault:
 
 @dataclass(frozen=True)
 class Part:
-    """Một mẫu tốt đo được, kèm các lỗi hình dạng giả đặt lên nó."""
+    """Một mẫu tốt đo được, kèm các lỗi hình dạng giả đặt lên nó (nếu có)."""
 
     stem: str
     rgb: np.ndarray
@@ -99,14 +95,44 @@ class Part:
     shapes: list[ShapeFault]
 
 
+@dataclass(frozen=True)
+class RealDefect:
+    """Một ảnh lỗi thật của ``test``, đo được."""
+
+    kind: str
+    stem: str
+    rgb: np.ndarray
+    heat: np.ndarray
+    score: float
+    mask: np.ndarray  # vật
+    region: np.ndarray
+    defect: np.ndarray  # vùng lỗi do người làm bộ ảnh đánh dấu
+
+
+def _name(group: str, sample: Sample) -> str:
+    """Tên trong nhóm. Các split đều đánh số từ 000, nên phải ghi rõ nguồn."""
+    if group == "real":
+        return f"{sample.defect_type}/{sample.stem}"
+    return sample.stem if sample.split == "train" else f"{sample.split}_{sample.stem}"
+
+
+def _defect_area(sample: Sample, shape: tuple[int, int]) -> np.ndarray:
+    area = binary_mask(load_gt(sample.gt_path))
+    if area.shape != shape or not area.any():
+        name = f"{sample.defect_type}/{sample.stem}"
+        raise ValueError(f"Vùng lỗi của {name} trống hoặc khác cỡ ảnh: {area.shape}, {shape}")
+    return area
+
+
 def _save_part(out: Path, model: Path, limits: Limits, job: tuple) -> str:
     """Đo một mẫu và các lỗi giả của nó, ghi ra file; trả về lý do nếu không đo được."""
     group, order, sample = job
     xyz = load_xyz(sample.xyz_path)
+    extra = {"defect": _defect_area(sample, xyz.shape[:2])} if group == "real" else {}
     problem = input_problem(read_scene(xyz, limits), limits)
     if problem:
         return problem
-    kinds, scenes, masks = GROUP_FAULTS[group], [xyz], []
+    kinds, scenes, masks = GROUP_FAULTS.get(group, ()), [xyz], []
     for j, kind in enumerate(kinds):
         rng = np.random.default_rng((order, j))
         diameter, depth = (rng.uniform(*span) for span in FAULT_SIZES[kind])
@@ -122,8 +148,10 @@ def _save_part(out: Path, model: Path, limits: Limits, job: tuple) -> str:
         return good["reason"]
     part, _, ground_xy = height_map(xyz, limits)
     empty = np.zeros_like(good["heat"])
+    path = out / group / f"{_name(group, sample)}.npz"
+    path.parent.mkdir(exist_ok=True)
     np.savez_compressed(
-        out / group / f"{sample.stem}.npz",
+        path,
         rgb=load_rgb(sample.rgb_path),
         heat=good["heat"],
         score=good["score"],
@@ -135,19 +163,28 @@ def _save_part(out: Path, model: Path, limits: Limits, job: tuple) -> str:
         shape_masks=masks,
         shape_regions=[part_region(height_map(scene, limits)[0]) for scene in scenes[1:]],
         shape_scores=[np.inf if fault["score"] is None else fault["score"] for fault in faults],
+        **extra,
     )
     return ""
 
 
 def make_data(root: Path, out: Path, templates: int, limits: Limits, workers: int) -> dict:
-    """Tạo dữ liệu cho cả ba nhóm. ``index.json`` ghi sau cùng: có nó mới là đã đủ."""
+    """Tạo dữ liệu cho cả bốn nhóm. ``index.json`` ghi sau cùng: có nó mới là đã đủ.
+
+    ``learn`` để huấn luyện, ``tune`` để lấy ngưỡng, ``real`` là lỗi thật của ``test``,
+    ``good`` là mẫu tốt của ``test``, chỉ để chấm.
+    """
     shutil.rmtree(out, ignore_errors=True)
     references, held_out = choose_references(
         list_samples(root, "train"), templates, limits, workers
     )
     learn, tune = split_held_out(held_out)
+    test = list_samples(root, "test")
     groups: dict[str, list[Sample]] = {
-        "learn": learn, "tune": tune, "gate": list_samples(root, "validation"),
+        "learn": learn,
+        "tune": tune + list_samples(root, "validation"),
+        "real": [sample for sample in test if not sample.is_good],
+        "good": [sample for sample in test if sample.is_good],
     }
     for group in groups:
         (out / group).mkdir(parents=True)
@@ -165,9 +202,9 @@ def make_data(root: Path, out: Path, templates: int, limits: Limits, workers: in
     }
     for (group, _, sample), problem in zip(jobs, problems):
         if problem:
-            index["dropped"][f"{group}/{sample.stem}"] = problem
+            index["dropped"][f"{group}/{_name(group, sample)}"] = problem
         else:
-            index["groups"][group].append(sample.stem)
+            index["groups"][group].append(_name(group, sample))
     (out / INDEX_NAME).write_text(json.dumps(index, indent=2))
     return index
 
@@ -185,148 +222,227 @@ def _load_part(path: Path) -> Part:
 
 
 def load_group(folder: Path, group: str) -> list[Part]:
-    """Đọc một nhóm: ``learn`` để huấn luyện, ``tune`` để chỉnh, ``gate`` để kiểm tra."""
+    """Đọc các mẫu tốt của nhóm ``learn``, ``tune`` hoặc ``good``."""
+    names = read_index(folder)["groups"][group]
+    return [_load_part(folder / group / f"{name}.npz") for name in names]
+
+
+def read_index(folder: Path) -> dict:
     index = folder / INDEX_NAME
     if not index.exists():
         raise FileNotFoundError(f"Chưa có {index}: hãy chạy lệnh data, hoặc lần trước bị ngắt")
-    stems = json.loads(index.read_text())["groups"][group]
-    return [_load_part(folder / group / f"{stem}.npz") for stem in stems]
+    return json.loads(index.read_text())
 
 
-def score_group(
-    see: Callable[[np.ndarray, np.ndarray], np.ndarray], parts: list[Part], marks: tuple
-) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1) của mẫu tốt và của từng loại lỗi giả.
-    Bảng của lỗi giả có thêm hai hàng: điểm của chính mẫu đó khi chưa có lỗi.
+def load_defects(folder: Path) -> list[RealDefect]:
+    """Các lỗi thật đo được. Lỗi máy từ chối đo chỉ có tên trong ``dropped`` của index.json."""
+    defects = []
+    for name in read_index(folder)["groups"]["real"]:
+        with np.load(folder / "real" / f"{name}.npz") as file:
+            fields = {key: file[key] for key in ("rgb", "heat", "mask", "region", "defect")}
+            score = float(file["score"])
+        kind, stem = name.split("/")
+        defects.append(RealDefect(kind=kind, stem=stem, score=score, **fields))
+    return defects
 
-    ``see(ảnh màu, bản đồ lệch)`` trả về xác suất lỗi của từng pixel.
+
+def split_halves(names: list[str], same_part: list[list[str]]) -> tuple[list[str], list[str]]:
+    """Chia lỗi thật thành hai nửa theo từng loại, mỗi nửa là một khối số thứ tự liền nhau.
+
+    ``same_part`` là các nhóm ảnh chụp cùng một con: cả nhóm về nửa đang giữ nhiều ảnh của
+    nhóm hơn, bằng nhau thì về nửa đầu.
     """
-    good, faults = [], {}
-    for i, part in enumerate(parts):
-        good.append((part.score, surface_score(see(part.rgb, part.heat), part.region)))
-        for m, (kind, size, count) in enumerate(marks):
-            for j in range(count):
-                rng = np.random.default_rng((i, m, j))
-                rgb, _ = paint_defect(part.rgb, part.mask, part.ground_xy, kind, size, rng)
-                scores = part.score, surface_score(see(rgb, part.heat), part.region)
-                faults.setdefault(f"{kind} {size:g} mm", []).append((*scores, *good[-1]))
-        for fault in part.shapes:
-            refused = np.isinf(fault.score)
-            seen = 0.0 if refused else surface_score(see(part.rgb, fault.heat), fault.region)
-            faults.setdefault(fault.kind, []).append((fault.score, seen, *good[-1]))
-    return np.array(good).T, {name: np.array(scores).T for name, scores in faults.items()}
+    grouped = [name for group in same_part for name in group]
+    if len(set(grouped)) != len(grouped) or not set(grouped) <= set(names):
+        raise ValueError(f"same_part có tên lạ hoặc tên lặp lại: {same_part}")
+    first = set()
+    for kind in {name.split("/")[0] for name in names}:
+        block = sorted(name for name in names if name.split("/")[0] == kind)
+        first |= set(block[: (len(block) + 1) // 2])
+    for group in same_part:
+        if 2 * len(first & set(group)) >= len(group):
+            first |= set(group)
+        else:
+            first -= set(group)
+    ordered = sorted(names)
+    return [n for n in ordered if n in first], [n for n in ordered if n not in first]
 
 
-def _not_ok(scores: np.ndarray, limits: list[float]) -> int:
-    """Số sản phẩm có ít nhất một điểm vượt ngưỡng; thiếu ngưỡng thứ hai thì chỉ xét hình dạng."""
-    return int((scores[: len(limits)] > np.array(limits)[:, None]).any(axis=0).sum())
+@dataclass(frozen=True)
+class GateData:
+    learn: list[Part]
+    tune: list[Part]  # chỉ để lấy ngưỡng
+    good: list[Part]  # chỉ để chấm
+    defects: list[RealDefect]
+    refused: list[str]  # lỗi thật máy từ chối đo: không ra OK, và không có gì để học
+    good_refused: int
 
 
-def gate_result(tune: np.ndarray, good: np.ndarray, faults: dict[str, np.ndarray]) -> dict:
-    """Ngưỡng lấy từ mẫu tốt của nhóm chỉnh, rồi đếm trên nhóm khác."""
+def load_gate_data(folder: Path) -> GateData:
+    dropped = [name.split("/", 1) for name in read_index(folder)["dropped"]]
+    return GateData(
+        *(load_group(folder, group) for group in ("learn", "tune", "good")),
+        defects=load_defects(folder),
+        refused=[name for group, name in dropped if group == "real"],
+        good_refused=sum(group == "good" for group, _ in dropped),
+    )
+
+
+def rehearsal_data(folder: Path) -> GateData:
+    """Dữ liệu để chạy thử trọn cổng: "lỗi thật" là mẫu nhóm chỉnh mang lỗi giả."""
+    learn, tune = (load_group(folder, group) for group in ("learn", "tune"))
+    defects = []
+    for i, part in enumerate(tune[::2]):
+        faults = [fault for fault in part.shapes if np.isfinite(fault.score)]
+        rgb, heat, score, region = part.rgb, part.heat, part.score, part.region
+        if faults and i % 2:
+            fault = faults[i % len(faults)]
+            heat, score, region, area = fault.heat, fault.score, fault.region, fault.mask
+        else:
+            rng = np.random.default_rng(i)
+            rgb, area = paint_defect(rgb, part.mask, part.ground_xy, "scratch", 8.0, rng)
+        kind = ("bent", "cut", "hole", "thread")[i % 4]
+        defects.append(RealDefect(kind, f"{i // 4:03}", rgb, heat, score, part.mask, region, area))
+    rest = tune[1::2]
+    return GateData(learn, rest[1:], rest[:1], defects, ["bent/999"], 0)
+
+
+def _names(defects: Sequence[RealDefect]) -> list[str]:
+    return [f"{defect.kind}/{defect.stem}" for defect in defects]
+
+
+def _trained(folder: Path, label: str, data: GateData, names: list[str], steps: int) -> list:
+    """Ba mạng học từ các lỗi thật trong ``names``; mạng đã học đúng như vậy thì đọc lại."""
+    import torch
+
+    from visionqc import appearance
+
+    real = [defect for name, defect in zip(_names(data.defects), data.defects) if name in names]
+    recipe = {"steps": steps, "base": BASE, "real": _names(real)}
+    nets = []
+    for seed in SEEDS:
+        path = folder / f"real_{label}_seed{seed}.pt"
+        saved = torch.load(path) if path.exists() else {}
+        if saved.get("recipe") == recipe:
+            net = appearance.SurfaceNet(BASE).to("cuda" if torch.cuda.is_available() else "cpu")
+            net.load_state_dict(saved["weights"])
+            net.eval()
+        else:
+            net = appearance.train(
+                data.learn, appearance.LEARNED, steps, seed, BASE, workers=WORKERS, real=real
+            )
+            torch.save({"recipe": recipe, "weights": net.state_dict()}, path)
+        nets.append(net)
+        print(f"{label}, hạt giống {seed}: xong", flush=True)
+    return nets
+
+
+def _not_ok(scores: np.ndarray, limits: list[float]) -> np.ndarray:
+    """Sản phẩm nào có ít nhất một điểm vượt ngưỡng; thiếu ngưỡng thứ hai thì chỉ xét hình dạng."""
+    return (scores[: len(limits)] > np.array(limits)[:, None]).any(axis=0)
+
+
+def _judge(nets: list, data: GateData, names: list[str]) -> dict:
+    """Chấm các lỗi thật trong ``names`` và mọi mẫu tốt, bằng các mạng chưa học ``names``."""
+    from visionqc import appearance
+
+    def scores(items: Sequence[Part | RealDefect]) -> np.ndarray:
+        """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1)."""
+        seen = (appearance.probability(nets, item.rgb, item.heat) for item in items)
+        surface = [surface_score(image, item.region) for image, item in zip(seen, items)]
+        return np.array([[item.score for item in items], surface])
+
+    tune, good = scores(data.tune), scores(data.good)
+    defects = [d for name, d in zip(_names(data.defects), data.defects) if name in names]
+    seen = scores(defects)
     limits = review_limits(tune, REVIEW_SHARE)
     shape_only = review_limits(tune[:1], REVIEW_SHARE)
-    # Mẫu vốn đã bị giữ lại thì đặt lỗi gì lên cũng "bắt được"; phải đếm riêng phần còn lại.
-    fair = {n: s[:, (s[2:] <= np.array(limits)[:, None]).all(axis=0)] for n, s in faults.items()}
     return {
         "limits": limits,
         "shape_only_limit": shape_only[0],
-        "parts": good.shape[1],
-        "held": _not_ok(good, limits),
-        "held_by_shape_only": _not_ok(good, shape_only),
-        "caught": {name: [_not_ok(s, limits), s.shape[1]] for name, s in faults.items()},
-        "caught_on_ok_parts": {name: [_not_ok(s, limits), s.shape[1]] for name, s in fair.items()},
-        "caught_by_shape_only": {name: _not_ok(s, shape_only) for name, s in faults.items()},
+        "tune_held": int(_not_ok(tune, limits).sum()),
+        "good_held": int(_not_ok(good, limits).sum()) + data.good_refused,
+        "good_held_by_shape_only": int(_not_ok(good, shape_only).sum()) + data.good_refused,
+        "good_scores": good.T.tolist(),
+        "defects": {
+            name: {
+                "shape_mm": float(shape),
+                "surface": float(surface),
+                "ok": bool(shape <= limits[0] and surface <= limits[1]),
+                "ok_by_shape_only": bool(shape <= shape_only[0]),
+            }
+            for name, (shape, surface) in zip(_names(defects), seen.T)
+        },
     }
 
 
-def best_step(curve: list[dict]) -> int:
-    """Số bước bắt được nhiều nhất; bằng nhau thì lấy số ít hơn."""
-    return max(curve, key=lambda point: point["caught"])["steps"]
-
-
-def gate_passed(result: dict, max_held: int) -> dict[str, bool]:
-    """Ba điều kiện của cổng, so bằng số đếm để không sai vì làm tròn."""
-    alone = result["caught_by_shape_only"]
-    marks = {n: c for n, c in result["caught"].items() if n.split()[0] in SURFACE_KINDS}
-    shapes = {n: c for n, c in result["caught"].items() if n not in marks}
+def real_gate_passed(result: dict) -> dict[str, bool]:
+    """Ba điều kiện của cổng."""
+    missed, alone = result["missed"], result["missed_by_shape_only"]
     return {
-        "surface": all(10 * caught >= 9 * total for caught, total in marks.values()),
-        "shape": all(50 * (alone[n] - caught) <= total for n, (caught, total) in shapes.items()),
-        "good": result["held"] <= max_held,
+        "missed": sum(count for count, _ in missed.values()) <= MAX_MISSED,
+        "good": result["good_held"] <= MAX_GOOD_HELD,
+        "bent_and_cut": all(missed[kind][0] <= alone[kind] for kind in SHAPE_KINDS),
     }
 
 
-def refuse_third_run(path: Path) -> list[dict]:
-    """Các lần chạy cổng trước đây; chạy mãi tới khi đạt thì cổng không còn ý nghĩa."""
-    runs = json.loads(path.read_text()) if path.exists() else []
-    if len(runs) >= 2:
-        raise SystemExit(f"Cổng đã chạy đủ hai lần, xem {path}")
-    return runs
+def run_real_gate(
+    folder: Path, data: GateData, same_part: list[list[str]], steps: int = STEPS
+) -> dict:
+    """Mỗi nửa lỗi thật được chấm bởi các mạng chỉ học nửa kia. Chỉ chấm được một lần."""
+    path = folder / "real_gate.json"
+    if path.exists():
+        raise SystemExit(f"Cổng chỉ được chấm một lần, xem {path}")
+    names = sorted([*_names(data.defects), *data.refused])
+    halves = dict(zip("AB", split_halves(names, same_part)))
+    nets = {
+        judged: _trained(folder, f"for_{judged}", data, halves[other], steps)
+        for judged, other in (("A", "B"), ("B", "A"))
+    }
+    result: dict = {"status": "started", "steps": steps, "seeds": SEEDS, "same_part": same_part}
+    path.write_text(json.dumps(result))  # từ đây là đã nhìn kết quả, không được làm lại
+    result["halves"] = {half: _judge(nets[half], data, halves[half]) for half in halves}
 
+    judged = {n: d for half in result["halves"].values() for n, d in half["defects"].items()}
 
-def choose_steps(folder: Path) -> dict:
-    """Huấn luyện riêng từng độ dài rồi chấm trên nhóm chỉnh. Không đọc nhóm kiểm tra."""
-    from visionqc.appearance import LEARNED, probability, train
+    def per_kind(chosen: Sequence[str]) -> dict[str, int]:
+        found = Counter(name.split("/")[0] for name in chosen)
+        return {kind: found[kind] for kind in sorted({name.split("/")[0] for name in names})}
 
-    learn, tune = (load_group(folder / "data", group) for group in ("learn", "tune"))
-    curve = []
-    for steps in STEP_CHOICES:
-        net = train(learn, LEARNED, steps, SEEDS[0], workers=WORKERS)
-        good, faults = score_group(partial(probability, net), tune, TUNE_MARKS)
-        result = gate_result(good, good, faults)
-        rates = {name: caught / total for name, (caught, total) in result["caught"].items()}
-        caught = float(np.mean(list(rates.values())))
-        curve.append({"steps": steps, "caught": caught, "detail": result})
-        print(f"{steps} bước: {caught:.1%}", rates, result["limits"], flush=True)
-    chosen = {"seed": SEEDS[0], "steps": best_step(curve), "curve": curve}
-    (folder / "steps.json").write_text(json.dumps(chosen, indent=2))
-    return chosen
-
-
-def run_gate(folder: Path, max_held: int, reuse: int | None = None) -> dict:
-    """Huấn luyện ba hạt giống rồi thử với các kiểu lỗi mạng chưa từng học.
-
-    ``reuse`` là số thứ tự lần chạy trước để dùng lại mạng của nó, khi chỉ đổi cách tính
-    điểm: huấn luyện lại sẽ là thêm một lần bốc thăm.
-    """
-    import torch
-
-    from visionqc.appearance import LEARNED, SurfaceNet, probability, train
-
-    path = folder / "gate.json"
-    runs = refuse_third_run(path)
-    steps = json.loads((folder / "steps.json").read_text())["steps"]
-    learn, tune, gate = (load_group(folder / "data", group) for group in GROUP_FAULTS)
-    source = reuse or len(runs) + 1
-    run: dict = {"steps": steps, "max_held": max_held, "weights_from": source, "seeds": []}
-    for seed in SEEDS:
-        weights = folder / f"gate{source}_seed{seed}.pt"
-        if reuse:
-            net = SurfaceNet().to("cuda" if torch.cuda.is_available() else "cpu").eval()
-            net.load_state_dict(torch.load(weights))
-        else:
-            net = train(learn, LEARNED, steps, seed, workers=WORKERS)
-            torch.save(net.state_dict(), weights)
-        see = partial(probability, net)
-        limits_from, _ = score_group(see, tune, ())
-        result = gate_result(limits_from, *score_group(see, gate, GATE_MARKS))
-        run["seeds"].append({"seed": seed, **result, "passed": gate_passed(result, max_held)})
-        print(json.dumps(run["seeds"][-1], ensure_ascii=False), flush=True)
-    path.write_text(json.dumps([*runs, run], indent=2))
-    return run
+    missed = [name for name, defect in judged.items() if defect["ok"]]
+    totals = per_kind(names)
+    result |= {
+        "defects": len(names),
+        "refused": data.refused,
+        "missed": {kind: [n, totals[kind]] for kind, n in per_kind(missed).items()},
+        "missed_total": len(missed),
+        "missed_rate_upper_95": upper_bound(len(missed), len(names)),
+        "missed_by_shape_only": per_kind([n for n, d in judged.items() if d["ok_by_shape_only"]]),
+        # Lỗi bản chỉ đo hình dạng cho qua mà mạng giữ lại, và ngược lại.
+        "gained": sorted(n for n, d in judged.items() if d["ok_by_shape_only"] and not d["ok"]),
+        "lost": sorted(n for n, d in judged.items() if d["ok"] and not d["ok_by_shape_only"]),
+        "good_parts": len(data.good) + data.good_refused,
+        "good_held": float(np.mean([half["good_held"] for half in result["halves"].values()])),
+        "good_held_by_shape_only": float(
+            np.mean([half["good_held_by_shape_only"] for half in result["halves"].values()])
+        ),
+    }
+    result["passed"] = real_gate_passed(result)
+    result |= {"status": "done", "seeds": list(SEEDS)}
+    path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
+    return result
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=("data", "steps", "gate"))
+    parser.add_argument("command", choices=("data", "real-gate"))
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument(
-        "--reuse-run", type=int, default=None, help="gate: dùng lại mạng của lần chạy này"
+        "--rehearse", action="store_true", help="real-gate: chạy thử bằng lỗi giả, 200 bước"
     )
     args = parser.parse_args()
 
@@ -334,19 +450,26 @@ def main() -> None:
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     folder = DEFAULT_OUT_DIR / root.name / "network"
     if args.command == "data":
-        limits = Limits(**config["inspection"])
         index = make_data(
-            root, folder / "data", config["baseline3d"]["templates"], limits, args.workers
+            root,
+            folder / "data",
+            config["baseline3d"]["templates"],
+            Limits(**config["inspection"]),
+            args.workers,
         )
-        print("Số mẫu:", {group: len(stems) for group, stems in index["groups"].items()})
-        print("Bị bỏ:", len(index["dropped"]), dict(Counter(index["dropped"].values())))
-    elif args.command == "steps":
-        print("Chọn:", choose_steps(folder)["steps"], "bước")
-    else:
-        run = run_gate(folder, config["network"]["gate_max_held"], args.reuse_run)
-        passed = run["seeds"][0]["passed"]
-        print("ĐẠT" if all(passed.values()) else "KHÔNG ĐẠT", passed)
+        print("Số mẫu:", {group: len(names) for group, names in index["groups"].items()})
+        print("Bị bỏ:", index["dropped"])
 
+        return
+    if args.rehearse:
+        with TemporaryDirectory(prefix="visionqc_") as name:
+            result = run_real_gate(Path(name), rehearsal_data(folder / "data"), [], steps=200)
+    else:
+        data = load_gate_data(folder / "data")
+        result = run_real_gate(folder, data, config["network"]["same_part"])
+    summary = {k: v for k, v in result.items() if k != "halves"}
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    print("ĐẠT" if all(result["passed"].values()) else "KHÔNG ĐẠT")
 
 if __name__ == "__main__":
     main()

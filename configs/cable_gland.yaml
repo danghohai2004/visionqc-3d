@@ -16,3 +16,4 @@ threshold:
 
 network:
   gate_max_held: 5          # số mẫu tốt validation tối đa được giữ lại ở cổng kiểm tra
+  same_part: []             # các nhóm ảnh lỗi trong test chụp cùng một con, như [bent/000, bent/001]

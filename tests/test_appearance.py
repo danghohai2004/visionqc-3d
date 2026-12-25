@@ -12,13 +12,13 @@ onnx = pytest.importorskip("onnx", reason="cần requirements-train.txt")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from train_network import Part, ShapeFault  # noqa: E402
+from train_network import Part, RealDefect, ShapeFault  # noqa: E402
 from visionqc.appearance import (  # noqa: E402
-    LEARNED,
-    UNSEEN,
     CROP,
+    LEARNED,
     VISIBLE_MM,
     SurfaceNet,
+    _Examples,
     crop_part,
     draw_example,
     export_onnx,
@@ -88,11 +88,19 @@ def parts() -> list[Part]:
     return [_part(f"{i:03}", i) for i in range(4)]
 
 
-def test_learned_and_unseen_kinds_do_not_overlap() -> None:
-    assert not set(LEARNED) & set(UNSEEN)
+def _defect(stem: str, seed: int) -> RealDefect:
+    """Lỗi thật trên một vật lệch hẳn về góc ảnh; vùng lỗi 6×6 pixel nằm trong vật."""
+    part = _part(stem, seed)
+    corner = np.zeros_like(part.mask)
+    corner[2:26, 2:26] = True
+    area = np.zeros_like(part.mask)
+    area[10:16, 6:12] = True
+    grey = np.where(area, 200, np.where(corner, 90, 5)).astype(np.uint8)
+    rgb = np.repeat(grey[..., None], 3, axis=2)
+    return RealDefect("hole", stem, rgb, part.heat, 0.3, corner, corner, area)
 
 
-def test_training_never_draws_an_unseen_kind(parts) -> None:
+def test_every_learned_kind_is_drawn(parts) -> None:
     rng = np.random.default_rng(0)
     drawn = [draw_example(parts[i % 4], parts, LEARNED, rng)[0] for i in range(500)]
     kinds = Counter(kind for faults in drawn for kind in faults)
@@ -107,10 +115,72 @@ def test_drawn_mask_marks_where_the_image_changed(parts) -> None:
     rng = np.random.default_rng(0)
     for i in range(100):
         part = parts[i % 4]
-        faults, x, mask = draw_example(part, parts, LEARNED, rng)
+        faults, x, mask, inside = draw_example(part, parts, LEARNED, rng)
         changed = (x != network_input(part.rgb, part.heat)).any(axis=0)
         assert mask.any() == bool(faults)
         assert not (changed & ~mask).any()
+        assert inside is part.mask
+
+
+def test_real_defects_make_up_their_share(parts) -> None:
+    """Một phần tư số ảnh không có lỗi; ảnh còn lại một nửa là lỗi thật."""
+    real = [_defect(f"{i:03}", i) for i in range(3)]
+    rng = np.random.default_rng(0)
+    drawn = [draw_example(parts[i % 4], parts, LEARNED, rng, real)[0] for i in range(2000)]
+
+    assert drawn.count([]) / 2000 == pytest.approx(0.25, abs=0.04)
+    assert drawn.count(["hole"]) / 2000 == pytest.approx(0.375, abs=0.04)
+
+
+def test_real_mask_follows_its_own_image(parts) -> None:
+    """Ảnh, bản đồ lệch, vùng lỗi và tâm cắt phải cùng của một mẫu."""
+    real = [_defect(f"{i:03}", i) for i in range(3)]
+    rng, seen = np.random.default_rng(0), 0
+    for i in range(200):
+        faults, x, mask, inside = draw_example(parts[i % 4], parts, LEARNED, rng, real)
+        if faults != ["hole"]:
+            continue
+        seen += 1
+        [defect] = [d for d in real if np.array_equal(x, network_input(d.rgb, d.heat))]
+        assert mask is defect.defect and inside is defect.mask
+    assert seen > 40
+
+
+def test_training_images_are_cut_around_the_defective_part(parts) -> None:
+    real = [_defect("000", 0)]
+    examples = _Examples(parts, LEARNED, 60, 0, real)
+    centres = []
+    for x, _, centre, _ in (examples[i] for i in range(60)):
+        if np.array_equal(x[4] > 0, real[0].defect):
+            centres.append(centre)
+
+    assert len(centres) > 10
+    assert np.abs(np.mean(centres, axis=0) - 13.5).max() < 8  # tâm vật ở góc, không phải giữa ảnh
+
+
+def test_real_defects_change_what_is_learned(parts) -> None:
+    without, again, with_real = (
+        train(parts, LEARNED, steps=3, seed=0, base=2, device="cpu", real=real).state_dict()
+        for real in ((), (), [_defect("000", 0)])
+    )
+
+    assert all(torch.equal(without[name], again[name]) for name in without)
+    assert not all(torch.equal(without[name], with_real[name]) for name in without)
+
+
+def test_probability_is_the_mean_of_the_networks(parts) -> None:
+    nets = [SurfaceNet(base=2).eval() for _ in range(3)]
+    alone = [probability([net], parts[0].rgb, parts[0].heat) for net in nets]
+
+    together = probability(nets, parts[0].rgb, parts[0].heat)
+
+    assert not np.allclose(alone[0], alone[1])
+    np.testing.assert_allclose(together, np.mean(alone, axis=0), atol=1e-6)
+
+
+def test_probability_needs_a_network(parts) -> None:
+    with pytest.raises(ValueError, match="mạng"):
+        probability([], parts[0].rgb, parts[0].heat)
 
 
 def test_refused_faults_are_never_drawn(parts) -> None:
@@ -153,10 +223,10 @@ def test_network_learns_one_obvious_mark(parts) -> None:
     held_back = _part("new", 99)
     fault = next(fault for fault in held_back.shapes if fault.kind == "lost")
 
-    inside = probability(net, held_back.rgb, fault.heat)
+    inside = probability([net], held_back.rgb, fault.heat)
     assert inside.shape == (64, 64)
     assert inside[fault.mask].mean() > 0.5 and inside[~fault.mask].mean() < 0.1
-    assert probability(net, held_back.rgb, held_back.heat).max() < 0.5
+    assert probability([net], held_back.rgb, held_back.heat).max() < 0.5
 
 
 def test_number_of_workers_does_not_change_the_result(parts) -> None:
@@ -188,4 +258,4 @@ def test_finished_network_is_ready_to_score(parts) -> None:
 def test_network_still_in_training_mode_is_refused(parts) -> None:
     """Chấm điểm ở chế độ học vừa sai kết quả, vừa làm hỏng số liệu của BatchNorm."""
     with pytest.raises(ValueError, match="eval"):
-        probability(SurfaceNet(base=2).train(), parts[0].rgb, parts[0].heat)
+        probability([SurfaceNet(base=2).train()], parts[0].rgb, parts[0].heat)

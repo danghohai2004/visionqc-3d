@@ -19,10 +19,7 @@ from visionqc.synthetic import SURFACE_KINDS, paint_defect
 
 MAX_HEAT_MM = 2.0  # lệch hơn mức này thì phép đo hình dạng đã tự loại
 
-# Mạng chỉ học các kiểu ở dòng đầu. Các kiểu ở dòng sau để dành cho cổng kiểm tra,
-# nếu không thì chỉ biết mạng nhớ được lỗi giả, không biết nó có nhận ra lỗi lạ.
-LEARNED = ("stain", "patch", "dent", "hollow", "lost")
-UNSEEN = ("rough", "scratch", "bulge", "cut")
+LEARNED = ("stain", "patch", "rough", "scratch", "dent", "hollow", "lost")  # các kiểu lỗi giả
 SURFACE_SIZES = {  # mm; vết xước tính theo chiều dài
     "stain": (1.5, 8.0),
     "patch": (2.0, 8.0),
@@ -97,18 +94,21 @@ def export_onnx(net: SurfaceNet, path: Path, size: tuple[int, int] = (400, 400))
 
 
 def draw_example(
-    part, others: Sequence, kinds: Sequence[str], rng: np.random.Generator
-) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Tạo một ảnh học từ mẫu tốt ``part``: các kiểu lỗi có trên ảnh, đầu vào, mask lỗi.
+    part, others: Sequence, kinds: Sequence[str], rng: np.random.Generator, real: Sequence = ()
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """Tạo một ảnh học: các kiểu lỗi có trên ảnh, đầu vào, mask lỗi, mask vật.
 
-    Một phần tư số ảnh không có lỗi. Ảnh còn lại có thể mang một lỗi hình dạng đo sẵn và
-    tới MAX_MARKS vết màu: mỗi ảnh chỉ một vết thì lỗi quá thưa, mạng học mãi không thấy.
-    ``part`` và ``others`` là các mẫu do ``scripts/train_network.py`` đo; ``others`` để
-    lấy mảnh dán.
+    Một phần tư số ảnh là mẫu tốt ``part`` không có lỗi. Ảnh còn lại một nửa là một ảnh lỗi
+    thật trong ``real`` (nếu có), một nửa là ``part`` mang lỗi giả: có thể một lỗi hình dạng
+    đo sẵn và tới MAX_MARKS vết màu. Mỗi ảnh chỉ một vết thì lỗi quá thưa, mạng học mãi
+    không thấy. Các mẫu do ``scripts/train_network.py`` đo; ``others`` để lấy mảnh dán.
     """
     rgb, heat, mask, faults = part.rgb, part.heat, np.zeros_like(part.mask), []
     if rng.random() < 0.25:
-        return faults, network_input(rgb, heat), mask
+        return faults, network_input(rgb, heat), mask, part.mask
+    if real and rng.random() < 0.5:
+        seen = real[rng.integers(len(real))]
+        return [seen.kind], network_input(seen.rgb, seen.heat), seen.defect, seen.mask
     shapes = [
         fault
         for fault in part.shapes
@@ -129,14 +129,17 @@ def draw_example(
         rgb, mark = paint_defect(rgb, part.mask, part.ground_xy, kind, size, rng, donor)
         mask = mask | mark
         faults.append(kind)
-    return faults, network_input(rgb, heat), mask
+    return faults, network_input(rgb, heat), mask, part.mask
 
 
 class _Examples(Dataset):
     """Ảnh học thứ ``i`` chỉ phụ thuộc hạt giống và ``i``, không phụ thuộc số tiến trình."""
 
-    def __init__(self, parts: Sequence, kinds: Sequence[str], count: int, seed: int) -> None:
+    def __init__(
+        self, parts: Sequence, kinds: Sequence[str], count: int, seed: int, real: Sequence = ()
+    ) -> None:
         self.parts, self.kinds, self.count, self.seed = parts, kinds, count, seed
+        self.real = real
 
     def __len__(self) -> int:
         return self.count
@@ -144,10 +147,10 @@ class _Examples(Dataset):
     def __getitem__(self, i: int) -> tuple:
         rng = np.random.default_rng((self.seed, i))
         part = self.parts[rng.integers(len(self.parts))]
-        _, x, mask = draw_example(part, self.parts, self.kinds, rng)
+        _, x, mask, inside = draw_example(part, self.parts, self.kinds, rng, self.real)
         # Xoay lệch làm ảnh hơi nhòe, nên một nửa chỉ xoay tròn góc vuông để giữ nét.
         turns = rng.integers(4) + rng.uniform() * rng.integers(2)
-        center = np.round(np.argwhere(part.mask).mean(axis=0) + rng.uniform(-SHIFT, SHIFT, 2))
+        center = np.round(np.argwhere(inside).mean(axis=0) + rng.uniform(-SHIFT, SHIFT, 2))
         return (
             np.concatenate([x, mask[None]], dtype=np.float32),
             np.float32(turns),
@@ -183,6 +186,7 @@ def train(
     base: int = 12,
     device: str | None = None,
     workers: int = 0,
+    real: Sequence = (),
 ) -> SurfaceNet:
     """Huấn luyện từ đầu. Tốc độ học giảm dần về 0, nên bản học 2.000 bước không phải
     là bản học 4.000 bước dừng giữa chừng.
@@ -193,7 +197,8 @@ def train(
     optimizer = torch.optim.AdamW(net.parameters())
     schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 2e-3, total_steps=steps)
     scaler = torch.amp.GradScaler(enabled=device == "cuda")
-    batches = DataLoader(_Examples(parts, kinds, steps * BATCH, seed), BATCH, num_workers=workers)
+    examples = _Examples(parts, kinds, steps * BATCH, seed, real)
+    batches = DataLoader(examples, BATCH, num_workers=workers)
     for batch in batches:
         images, turns, centers, light = (item.to(device) for item in batch)
         images = crop_part(images, turns, centers)
@@ -211,9 +216,11 @@ def train(
 
 
 @torch.no_grad()
-def probability(net: SurfaceNet, rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
-    """Xác suất lỗi của từng pixel (H, W); mạng phải ở chế độ eval()."""
-    if net.training:
+def probability(nets: Sequence[SurfaceNet], rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
+    """Xác suất lỗi của từng pixel (H, W), trung bình của các mạng; mạng phải ở chế độ eval()."""
+    if not nets:
+        raise ValueError("Cần ít nhất một mạng")
+    if any(net.training for net in nets):
         raise ValueError("Phải gọi net.eval() trước khi chấm điểm")
-    x = torch.from_numpy(network_input(rgb, heat))[None].to(next(net.parameters()).device)
-    return net(x).sigmoid()[0, 0].cpu().numpy()
+    x = torch.from_numpy(network_input(rgb, heat))[None].to(next(nets[0].parameters()).device)
+    return torch.stack([net(x).sigmoid()[0, 0] for net in nets]).mean(dim=0).cpu().numpy()
