@@ -98,13 +98,11 @@ TEST_F(ModelFile, RejectsModelFromAnOlderMethod) {
 
 TEST_F(ModelFile, RejectsAPointFarFromTheRest) {
     // Bảng tra phủ hết đám mây; một tọa độ hỏng không được làm chương trình đòi cả terabyte.
-    save_model(path("m.yml"), {{make_template(make_scene())}, 7, 0.5});
-    std::ifstream in(path("m.yml"));
-    std::string text((std::istreambuf_iterator<char>(in)), {});
-    const std::size_t start = text.find("data: [ ") + 8;
-    text.replace(start, text.find(',', start) - start, "1.0e+9");
-    std::ofstream(path("bad.yml")) << text;
-    EXPECT_THROW(load_model(path("bad.yml")), std::runtime_error);
+    Model model{{make_template(make_scene())}, 7, 0.5};
+    Points points = model.templates[0].fine.points();
+    points(0, 0) = 1e9;
+    model.templates[0].fine = NearestNeighbor(points);
+    EXPECT_THROW(save_model(path("m.yml"), model), std::runtime_error);
 }
 
 TEST_F(ModelFile, RejectsReferenceWithoutItsScale) {
@@ -117,8 +115,9 @@ TEST_F(ModelFile, RejectsReferenceWithoutItsScale) {
 }
 
 TEST_F(ModelFile, RoundTripKeepsTheNetwork) {
-    std::ifstream file(TEST_DATA_DIR "/tiny.onnx", std::ios::binary);
+    std::ifstream file(TEST_DATA_DIR "/wide.onnx", std::ios::binary);
     const std::vector<uchar> onnx{std::istreambuf_iterator<char>(file), {}};
+    ASSERT_NE(onnx.size() % 4, 0u);  // độ dài lẻ: số byte phải được giữ đúng
     Model model{{make_template(make_scene())}, 7, 0.5};
     model.appearance = Appearance{SurfaceNetwork(onnx), 0.3387272870540619, 61.5, 203.25, {64, 48}};
     save_model(path("m.yml.gz"), model);
@@ -138,7 +137,8 @@ TEST_F(ModelFile, RejectsANetworkWithoutItsLimits) {
     Model model{{make_template(make_scene())}, 7, 0.5};
     model.appearance = Appearance{SurfaceNetwork(onnx), 0.5, 40, 220, {200, 200}};
     save_model(path("m.yml"), model);
-    for (const std::string key : {"review:", "brightness_min:", "brightness_max:", "width:", "height:"}) {
+    for (const std::string key : {"review:", "brightness_min:", "brightness_max:", "width:", "height:",
+                                 "network_bytes:"}) {
         std::ifstream in(path("m.yml"));
         std::ofstream out(path("cut.yml"));
         int removed = 0;

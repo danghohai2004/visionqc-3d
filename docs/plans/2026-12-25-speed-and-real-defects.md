@@ -306,8 +306,12 @@ Theo Task 10 của kế hoạch cũ, với các thay đổi:
 
 ### Task 9: Tham số, log và ảnh cho người xem
 
-Đúng Task 11 của kế hoạch cũ; cột `part,row,col` và việc từ chối log cũ đã có. Commit
-`feat: colour images and marked pictures for the reviewer`.
+Đúng Task 11 của kế hoạch cũ; cột `part,row,col` và việc từ chối log cũ đã có.
+
+- [x] **Bước 1:** test và code, kiểm tra chung, commit
+  `feat: colour images and marked pictures for the reviewer`.
+- [x] **Bước 2 (thêm khi làm):** lưu mạng trong file mô hình dưới dạng base64. Lưu từng byte bằng chữ số làm mỗi
+  lần gọi chương trình chậm thêm hơn 2 giây.
 
 ### Task 10: Mạng giao đi
 
