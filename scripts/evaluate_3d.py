@@ -99,6 +99,7 @@ def calibrate(
 
     Ngưỡng NG lấy từ mọi mẫu, ngưỡng xem lại chỉ từ nhóm chỉnh. Mẫu của split khác bị bỏ
     qua, để validation còn dùng được làm nhóm kiểm tra. Điểm None là mẫu không đo được.
+    ``other_*`` đếm trên các mẫu không dùng để đặt ngưỡng xem.
     """
     train = [sample for sample in scores if sample.split == "train"]
     _, tune = split_held_out(train)  # chia trước khi bỏ mẫu, để nhóm không bị xô lệch
@@ -110,11 +111,16 @@ def calibrate(
     review = None
     if review_share is not None:
         review = min(review_limits([tuning], review_share)[0], threshold)
+    accept = threshold if review is None else review
+    seen = set(tune)
+    other = [score for sample, score in scores.items() if sample not in seen and score is not None]
     return {
         "threshold_mm": threshold,
         "review_mm": review,
-        "tuning_held": int((tuning > (threshold if review is None else review)).sum()),
+        "tuning_held": int((tuning > accept).sum()),
         "tuning_parts": len(tuning),
+        "other_held": sum(score > accept for score in other),
+        "other_parts": len(other),
     }
 
 

@@ -17,7 +17,7 @@ from visionqc.mvtec3d import Sample
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import evaluate_3d  # noqa: E402
-from characterize_3d import unseen_parts  # noqa: E402
+from characterize_3d import caught_on_ok_parts, unseen_parts  # noqa: E402
 from evaluate_3d import (  # noqa: E402
     calibrate,
     choose_references,
@@ -74,7 +74,9 @@ def test_skip_test_never_reads_the_test_split(tmp_path, monkeypatch) -> None:
     evaluate_3d.main()
 
     metrics = json.loads((out / "metrics.json").read_text())
-    assert set(metrics) == {"threshold_mm", "review_mm", "tuning_held", "tuning_parts"}
+    assert set(metrics) == {
+        "threshold_mm", "review_mm", "tuning_held", "tuning_parts", "other_held", "other_parts",
+    }
     assert metrics["threshold_mm"] > 0
     assert metrics["review_mm"] is None  # bản Python chỉ có một ngưỡng
 
@@ -92,11 +94,38 @@ def test_limits_come_from_the_right_groups() -> None:
     assert (tuning > limits["review_mm"]).sum() == limits["tuning_held"] == 7
     assert limits["tuning_parts"] == 70
 
-    # validation và mẫu học không được kéo ngưỡng xem
+    # validation và mẫu học không được kéo ngưỡng
     other = Sample("validation", "good", "999", Path(), Path(), None)
     changed = {s: v if s in set(tune) else 0.0 for s, v in scores.items()}
-    assert calibrate({**scores, other: 1e6}, 0.99, 0.10) == limits
+    with_other = calibrate({**scores, other: 1e6}, 0.99, 0.10)
+    assert {k: v for k, v in with_other.items() if not k.startswith("other")} == {
+        k: v for k, v in limits.items() if not k.startswith("other")
+    }
     assert calibrate(changed, 0.99, 0.10)["review_mm"] == limits["review_mm"]
+
+
+def test_parts_used_for_the_review_limit_are_not_counted_as_other() -> None:
+    """Tỉ lệ hàng tốt bị giữ chỉ có nghĩa trên các mẫu không dùng để đặt ngưỡng xem."""
+    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(50)]
+    seen = [Sample("validation", "good", f"{i:03}", Path(), Path(), None) for i in range(4)]
+    learn, tune = split_held_out(train)
+    scores = {s: float(i) for i, s in enumerate(tune)}  # ngưỡng xem 17: hai mẫu chỉnh bị giữ
+    scores |= {s: 0.0 for s in learn} | {learn[0]: 17.5, learn[1]: None}
+    scores |= dict(zip(seen, (0.0, 17.0, 17.5, 1e6)))
+
+    limits = calibrate(scores, reject_keep=0.99, review_share=0.10)
+
+    assert limits["review_mm"] == 17.0 and limits["tuning_held"] == 2
+    assert limits["other_held"] == 3  # một mẫu học, hai mẫu validation
+    assert limits["other_parts"] == 30 - 1 + 4  # mẫu không đo được không tính
+
+
+def test_catches_are_also_counted_on_parts_that_were_ok() -> None:
+    """Lỗi đặt trên mẫu vốn đã bị giữ thì luôn "bắt được", không nói lên gì."""
+    untouched = ["OK", "REVIEW", "OK", "NG"]
+
+    assert caught_on_ok_parts(untouched, ["NG", "REVIEW", "OK", "NG"]) == [1, 2]
+    assert caught_on_ok_parts(["NG"], ["NG"]) == [0, 0]
 
 
 def test_unmeasurable_parts_do_not_shift_the_groups() -> None:
