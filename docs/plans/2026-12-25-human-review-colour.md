@@ -281,10 +281,10 @@ def test_network_learns_one_obvious_mark(): ...        # base=2, 200 bước: tr
   `scratch` 3–12; hai kiểu sau chỉ dùng ở Task 12. Bỏ lỗi hình dạng không hiện trên bản đồ lệch. Cắt
   ô 256×256 quanh vật, xoay góc bất kỳ, nhân độ sáng 0,85–1,15. BCE + Dice, AdamW, tốc độ học tăng tới
   2e-3 rồi giảm về 0, 8 ảnh mỗi lượt, độ chính xác hỗn hợp. Lý do của từng lựa chọn nằm trong bản ghi.
-- [ ] **Bước 3: Chọn số bước** với hạt giống 0: huấn luyện riêng 4.000, 8.000 và 16.000 bước, đo trên
+- [x] **Bước 3: Chọn số bước** với hạt giống 0: huấn luyện riêng 4.000, 8.000 và 16.000 bước, đo trên
   `tune` tỉ lệ lỗi giả kiểu đã học không ra `OK` khi 10% mẫu tốt bị giữ lại. Lấy số cao nhất; bằng nhau
   thì lấy số bước ít hơn. **Không đọc nhóm `gate`.**
-- [ ] **Bước 4:** ghi đường cong vào bản ghi thử nghiệm; kiểm tra chung; commit
+- [x] **Bước 4:** ghi đường cong vào bản ghi thử nghiệm; kiểm tra chung; commit
   `feat: train the surface network on simulated faults`.
 
 ### Task 6: Cổng kiểm tra trên `cable_gland`
