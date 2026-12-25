@@ -430,7 +430,8 @@ Ba mạng học cả 85 lỗi thật đo được, cùng công thức đã qua c
 | Như trên, chỉ đo hình dạng, đo cùng buổi | | 1,52 s |
 | Một ảnh một con, không tính nạp mô hình | | 0,37 s (chỉ hình dạng: 0,25 s) |
 | Một ảnh, cả nạp mô hình; bộ nhớ | | 2,8 s; 0,43 GB |
-| Xác suất C++ lệch so với PyTorch, trên 91 mẫu tốt | ≤ 0,001 | 0,00001 |
+| Xác suất từng pixel, C++ so với PyTorch, cùng đầu vào, 91 mẫu tốt | ≤ 0,001 | 0,00001 |
+| Điểm bề mặt cả chương trình C++ so với Python, 91 mẫu tốt | ≤ 0,001 | 0,0005 |
 | Mẫu nhóm chỉnh không ra `OK`: Python / C++ | bằng nhau | 8 / 8 trên 91, đúng cùng các mẫu |
 
 Ngưỡng: `NG` 0,421 mm, xem lại 0,363 mm, bề mặt 0,585; độ sáng của vật 86–171.
@@ -480,3 +481,43 @@ khả năng bắt lỗi.
   là 0,310 mm vì lấy từ 91 mẫu; ở đây là 0,327 mm, lấy từ 68 mẫu, nên có thể sót nhiều hơn một chút.
 - **Đã biết từ trước:** bộ ảnh thi của hai sản phẩm đã được chấm nhiều lần bằng các bản cũ. Kết quả vì vậy là bằng chứng
   yếu hơn một bộ ảnh hoàn toàn mới.
+
+### Kết quả (chấm một lần, 2026-12-25)
+
+Ngưỡng script tính ra đúng như đã chốt. Cả hai sản phẩm chấm bằng chương trình C++, chỉ đo hình dạng.
+
+| `dowel` | `OK` (sót) | `REVIEW` | `NG` | Tổng |
+|---|---|---|---|---|
+| `bent` | 1 | 2 | 24 | 27 |
+| `combined` | 0 | 0 | 26 | 26 |
+| `contamination` | 2 | 3 | 21 | 26 |
+| `cut` | 0 | 0 | 25 | 25 |
+| **Lỗi** | **3** | 5 | 96 | 104 |
+| **Hàng tốt** | 25 | 1 | 0 | 26 |
+
+- **Đạt mức đề ra:** sót 3/104, bằng bản trước. Tỉ lệ sót thật có thể tới 7,3% (cận trên 95%).
+- **Không loại nhầm con nào** (bản trước 1/26). Con tốt đó, `good/012`, giờ được chuyển cho người xem. Tỉ lệ loại nhầm
+  thật có thể tới 10,9%, tỉ lệ bị giữ lại có thể tới 17,0%.
+- Mẫu tốt của `train` không dùng để lấy ngưỡng xem: 16/178 (9%) bị giữ lại, đúng mức 10% đã định.
+- Ba lỗi sót vẫn là ba lỗi cũ: `bent/014`, `contamination/019`, `contamination/021`. Điểm của chúng chỉ 0,19–0,21 mm:
+  muốn bắt cả ba thì phải giữ lại 83/274 hàng tốt của `train` và `validation` (30%).
+
+| `cable_gland`, chỉ đo hình dạng | `OK` (sót) | `REVIEW` | `NG` | Từ chối đo | Tổng |
+|---|---|---|---|---|---|
+| `bent` | 0 | 0 | 20 | 1 | 21 |
+| `cut` | 4 | 3 | 15 | 0 | 22 |
+| `hole` | 13 | 4 | 4 | 1 | 22 |
+| `thread` | 13 | 6 | 3 | 0 | 22 |
+| **Lỗi** | **30** | 13 | 42 | 2 | 87 |
+| **Hàng tốt** | 21 | 0 | 0 | 0 | 21 |
+
+- **Sót 30/87, tệ hơn con số 22/87 ở cổng.** Hai lần dùng cùng cách đo, cùng điểm; chỉ khác ngưỡng xem (0,327 thay vì
+  0,310 mm). Tám lỗi nằm giữa hai ngưỡng đó. Kết luận vì vậy rất nhạy với ngưỡng, và 30/87 là số để dẫn cho bản chỉ
+  đo hình dạng, vì ngưỡng của nó không lấy từ mẫu `validation`.
+- Bản trước sót 35/87. Phần giảm đến từ việc chuyển ca gần ngưỡng cho người xem, không phải từ cách đo: AUROC vẫn 0,866.
+- **Vì vậy `cable_gland` cần mạng nhìn ảnh màu.** Số của bản có mạng là 2/87 ở mục 8, chấm trên ảnh mà mạng chưa học.
+
+### Hai bảng này không so trực tiếp được với bài báo
+
+Các bài báo về bộ dữ liệu này chỉ được học từ hàng tốt. Bản có mạng ở đây học thêm một nửa số lỗi thật rồi chấm nửa còn
+lại, nên 2/87 phải để riêng, không đặt cạnh số của họ.
