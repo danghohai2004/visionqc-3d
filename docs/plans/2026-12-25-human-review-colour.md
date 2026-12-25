@@ -129,12 +129,12 @@ def height_map(xyz, limits) -> tuple[mask, height, ground_xy]      # đổi tên
 
 def paint_defect(
     rgb: np.ndarray, part: np.ndarray, ground_xy: np.ndarray, kind: str, size_mm: float,
-    rng: np.random.Generator, donor: np.ndarray | None = None,
+    rng: np.random.Generator, donor: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:      # ảnh mới và mask lỗi; không sửa ảnh đầu vào
 ```
 
-`size_mm` là đường kính, riêng `scratch` là chiều dài. `donor` là ảnh lấy mảnh cho `patch`; bỏ trống
-thì lấy từ chính `rgb`. Hàm nhận sẵn `part` và `ground_xy` vì tách nền lại cho từng ảnh thì quá chậm.
+`size_mm` là đường kính, riêng `scratch` là chiều dài. `donor` là ảnh lấy mảnh cho `patch` kèm mask
+vật của nó, để không lấy nhầm khay; bỏ trống thì lấy từ chính `rgb`. Hàm nhận sẵn `part` và `ground_xy` vì tách nền lại cho từng ảnh thì quá chậm.
 
 | Kiểu | Giá trị cố định |
 |---|---|
@@ -143,7 +143,7 @@ thì lấy từ chính `rgb`. Hàm nhận sẵn `part` và `ground_xy` vì tách
 | `rough` | Hình tròn; nhân với `1 + 0,2 × nhiễu đã làm mượt, độ lệch chuẩn 1` |
 | `scratch` | Đoạn thẳng rộng 0,5 mm, hướng bất kỳ; nhân với 0,7 hoặc 1,3 |
 
-- [ ] **Bước 1: Viết test**, chạy với cả bốn kiểu trên `make_scene()` và một ảnh màu có vân.
+- [x] **Bước 1: Viết test**, chạy với cả bốn kiểu trên `make_scene()` và một ảnh màu có vân.
 
 ```python
 def test_paint_changes_only_the_mask_on_the_part(kind): ...
@@ -157,11 +157,11 @@ def test_same_seed_paints_the_same(kind): ...
 def test_unknown_surface_kind_is_rejected(): ...      # ValueError có chữ "kind"
 ```
 
-- [ ] **Bước 2: Viết code.** Tâm lấy ngẫu nhiên trên vật; chọn lại tâm tới khi thấy được ít nhất nửa
+- [x] **Bước 2: Viết code.** Tâm lấy ngẫu nhiên trên vật; chọn lại tâm tới khi thấy được ít nhất nửa
   diện tích. Giá trị màu chặn trong 0–255.
-- [ ] **Bước 3: Nhìn bằng mắt.** Lưu mỗi kiểu ba ảnh trên mẫu `train` của `cable_gland` vào `results/`
+- [x] **Bước 3: Nhìn bằng mắt.** Lưu mỗi kiểu ba ảnh trên mẫu `train` của `cable_gland` vào `results/`
   và xem: vết phải nằm trên vật và trông như vết trên bề mặt.
-- [ ] **Bước 4:** kiểm tra chung, commit `feat: simulated surface marks on the colour image`.
+- [x] **Bước 4:** kiểm tra chung, commit `feat: simulated surface marks on the colour image`.
 
 ### Task 3: Chia nhóm mẫu, chọn cặp ngưỡng, điểm bề mặt
 
