@@ -315,12 +315,14 @@ Theo Task 10 của kế hoạch cũ, với các thay đổi:
 
 ### Task 10: Mạng giao đi
 
-- [ ] **Bước 1:** lệnh `final` huấn luyện ba mạng với cả 85 lỗi thật, lấy ngưỡng và khoảng độ sáng (nới 20%)
+- [x] **Bước 1:** lệnh `final` huấn luyện ba mạng với cả 85 lỗi thật, lấy ngưỡng và khoảng độ sáng (nới 20%)
   từ `tune`, xuất ONNX, tạo mô hình.
-- [ ] **Bước 2:** trên 91 mẫu `tune`: xác suất C++ lệch so với PyTorch ≤ 0,001 ở mọi pixel, và số mẫu không ra
+- [x] **Bước 2:** trên 91 mẫu `tune`: xác suất C++ lệch so với PyTorch ≤ 0,001 ở mọi pixel, và số mẫu không ra
   `OK` đúng bằng số Python tính.
-- [ ] **Bước 3:** `measure_speed.py` với ảnh màu: 6 `cable_gland` ≤ 3 giây. Ghi số đo dù đạt hay không. Commit
+- [x] **Bước 3:** `measure_speed.py` với ảnh màu: 6 `cable_gland` ≤ 3 giây. Ghi số đo dù đạt hay không. Commit
   `feat: final network for cable_gland`.
+- [x] **Bước 4 (thêm khi làm):** so kết luận của từng con khi chụp riêng và khi nằm chung khung. Lộ ra công cụ ghép
+  khung làm ảnh màu bị răng cưa; đã sửa, có test.
 
 ### Task 11: Bộ ảnh thi của `dowel`, tài liệu, gộp nhánh
 

@@ -418,3 +418,44 @@ còn 8/85 ảnh vượt ngưỡng, gần bằng tỉ lệ giữ nhầm trên m�
   ngờ, và 12 trong 21 lỗi bắt thêm thuộc hai loại này.
 - **Mạng giao đi sẽ học đủ 87 lỗi**, nên không còn ảnh lỗi nào để chấm chính nó. Kết quả trên là của sáu mạng chỉ học
   một nửa.
+
+## 9. Mạng giao đi và tốc độ khi có ảnh màu (`cable_gland`)
+
+Ba mạng học cả 85 lỗi thật đo được, cùng công thức đã qua cổng ở mục 8. Tạo bằng `train_network.py final`.
+
+| | Mức | Kết quả |
+|---|---|---|
+| 6 con trong một khung, có ảnh màu, mọi nhân (trung vị 5 lần) | ≤ 3 s | **2,34 s** và 2,54 s ở hai lượt đo, đạt |
+| Như trên, một nhân | | 9,6 s và 10,1 s |
+| Như trên, chỉ đo hình dạng, đo cùng buổi | | 1,52 s |
+| Một ảnh một con, không tính nạp mô hình | | 0,37 s (chỉ hình dạng: 0,25 s) |
+| Một ảnh, cả nạp mô hình; bộ nhớ | | 2,8 s; 0,43 GB |
+| Xác suất C++ lệch so với PyTorch, trên 91 mẫu tốt | ≤ 0,001 | 0,00001 |
+| Mẫu nhóm chỉnh không ra `OK`: Python / C++ | bằng nhau | 8 / 8 trên 91, đúng cùng các mẫu |
+
+Ngưỡng: `NG` 0,421 mm, xem lại 0,363 mm, bề mặt 0,585; độ sáng của vật 86–171.
+
+### Vấn đề gặp phải: mạng coi răng cưa là lỗi
+
+Phép thử thêm: đặt 91 mẫu tốt nhóm chỉnh và 85 lỗi thật vào 30 khung sáu con, rồi so kết luận với lúc chụp riêng.
+Lần đầu, **81/83 con tốt đang `OK` bị giữ lại**. Nguyên nhân nằm ở công cụ ghép khung, không ở chương trình: khi đổi
+lưới pixel, nó lấy màu của pixel gần nhất, làm mép vật bị răng cưa. Thử riêng trên 91 mẫu tốt, chỉ đổi cách lấy màu:
+
+| Cách lấy màu | Bị giữ vì bề mặt |
+|---|---|
+| Ảnh gốc | 5/91 |
+| Xoay 90° | 4/91 |
+| Pixel gần nhất | 89/91 |
+| Nội suy bốn pixel | 4/91 |
+
+Sau khi sửa công cụ, 5/176 con đổi kết luận giữa `OK` và không `OK`; mẫu tốt không ra `OK` là 7/91 trong khung và 8/91
+khi chụp riêng. Cả 85 lỗi vẫn không ra `OK`, nhưng mạng này đã học chính các lỗi đó nên đây không phải bằng chứng về
+khả năng bắt lỗi.
+
+### Kết quả này chưa chứng minh điều gì
+
+- **Không có số bắt lỗi của riêng mạng giao đi**, vì nó đã học mọi ảnh lỗi. Số để dẫn là 2/87 ở mục 8. Ngưỡng bề mặt
+  của nó cao hơn hai nửa ở cổng (0,585 so với 0,339 và 0,350), nên lỗi mờ có thể khó bắt hơn; không còn ảnh nào để đo.
+- **Mạng nhạy với chất lượng ảnh.** Đổi máy ảnh, độ phân giải hay cách nén ảnh thì phải thử lại, có thể phải học lại.
+  Chương trình chỉ tự nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, không nhận ra ảnh răng cưa.
+- **Khung sáu con là khung ghép**, không phải ảnh băng chuyền thật: không có bóng của con này đổ lên con kia.
