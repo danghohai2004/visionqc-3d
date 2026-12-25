@@ -26,7 +26,10 @@ constexpr double kMaxScaleError = 0.1;  // các cửa sổ làm mượt tính th
 // Nhiều vật trong một khung. Cỡ là số ô 0,5 mm so với mẫu tham chiếu; mẫu tốt nằm trong
 // 0,89–1,17, hai vật dính nhau khoảng 2.
 constexpr double kMinPartSize = 0.5, kMaxPartSize = 1.3;
-constexpr double kPartMargin = 5.0;  // mm nới quanh vật khi cắt riêng ra
+constexpr double kPartMargin = 5.0;  // mm quanh vật được xét khi tìm chỗ mất điểm
+// mm quanh vật được dùng khi đo. Hẹp hơn thì không đủ mặt khay để quy đổi mm → pixel như
+// lúc đo ảnh một vật: 5 mm làm điểm đổi tới 0,07 mm, 25 mm chỉ còn 0,011 mm.
+constexpr double kViewMargin = 25.0;
 
 // Phân vị nội suy tuyến tính, như numpy.percentile.
 double quantile(std::vector<double> values, double q) {
@@ -334,7 +337,8 @@ Scene cut_out(const Scene& scene, const cv::Mat1i& owner, int part, const cv::Re
 
 // Đo một vật của khung hình; bản đồ và vị trí lỗi trả về theo pixel của cả khung.
 Inspection inspect_part(const Scene& scene, const Model& model, const cv::Mat1i& owner,
-                        int part, const std::vector<int>& cluster, const cv::Rect& box) {
+                        int part, const std::vector<int>& cluster, const cv::Rect& box,
+                        const cv::Rect& view) {
     if (touches_border(scene.mask(cluster))) return unmeasurable("part_out_of_view");
     const Points points = select(scene.points, cluster);
     const Points fine = downsample(transform(canonical_pose(points), points), kFineVoxel);
@@ -344,19 +348,17 @@ Inspection inspect_part(const Scene& scene, const Model& model, const cv::Mat1i&
     if (size < kMinPartSize) return unmeasurable("extra_object");
     if (size > kMaxPartSize) return unmeasurable("parts_touching");
 
-    const Scene alone = cut_out(scene, owner, part, box);
     // Pixel của vật bên cạnh có điểm đo, nên không phải là chỗ mất điểm.
-    const cv::Mat1b mask = alone.mask(alone.clusters[0]);
-    if (missing_share(mask, scene.valid(box)) > model.limits.max_missing_share) {
+    if (missing_share(owner(box) == part, scene.valid(box)) > model.limits.max_missing_share) {
         return unmeasurable("missing_points");
     }
-    Inspection result = measure(alone, model);
+    Inspection result = measure(cut_out(scene, owner, part, view), model);
     for (Defect& defect : result.defects) {
-        defect.row += box.y;
-        defect.col += box.x;
+        defect.row += view.y;
+        defect.col += view.x;
     }
     cv::Mat1d heat = cv::Mat1d::zeros(scene.valid.size());
-    result.heat.copyTo(heat(box));
+    result.heat.copyTo(heat(view));
     result.heat = heat;
     return result;
 }
@@ -452,8 +454,11 @@ std::vector<PartResult> inspect_frame(const cv::Mat3f& xyz_m, const Model& model
 
     cv::Mat1i owner(scene.valid.size(), -1);
     const cv::Rect frame({0, 0}, scene.valid.size());
-    const int margin = int(std::ceil(kPartMargin / pixel_mm(scene)));
-    std::vector<cv::Rect> boxes;
+    const auto grow = [&, step = pixel_mm(scene)](cv::Rect box, double mm) {
+        const int margin = int(std::ceil(mm / step));
+        return (box - cv::Point(margin, margin) + cv::Size(2 * margin, 2 * margin)) & frame;
+    };
+    std::vector<cv::Rect> boxes, views;
     std::vector<cv::Point> centers;
     std::vector<double> areas;
     for (std::size_t i = 0; i < objects.size(); ++i) {
@@ -465,15 +470,16 @@ std::vector<PartResult> inspect_frame(const cv::Mat3f& xyz_m, const Model& model
             owner(pixels.back()) = int(i);
         }
         const cv::Rect tight = cv::boundingRect(pixels);
-        boxes.push_back((tight - cv::Point(margin, margin) + cv::Size(2 * margin, 2 * margin)) &
-                        frame);
+        boxes.push_back(grow(tight, kPartMargin));
+        views.push_back(grow(tight, kViewMargin));
         centers.emplace_back(sum / double(pixels.size()));
         areas.push_back(double(pixels.size()));
     }
     std::vector<PartResult> results;
     for (std::size_t i = 0; i < objects.size(); ++i) {
         results.push_back({centers[i].y, centers[i].x,
-                           inspect_part(scene, model, owner, int(i), *objects[i], boxes[i])});
+                           inspect_part(scene, model, owner, int(i), *objects[i], boxes[i],
+                                        views[i])});
     }
     // Mảng mất điểm nằm ngoài mọi hộp mà đủ lớn thì có thể đang che cả một vật.
     const double large = model.limits.max_missing_share * quantile(areas, 0.5);

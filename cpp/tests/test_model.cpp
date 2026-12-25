@@ -88,6 +88,15 @@ TEST_F(ModelFile, RejectsModelFromAnOlderMethod) {
     }
 }
 
+TEST_F(ModelFile, RejectsReferenceWithoutItsScale) {
+    // Thiếu số này thì ảnh nào cũng bị coi là sai cỡ mà không ai biết lỗi ở mô hình.
+    for (const double pixel_mm : {0.0, -0.2, std::nan("")}) {
+        Model model{{make_template(make_scene())}, 7, 0.5};
+        model.templates[0].pixel_mm = pixel_mm;
+        EXPECT_THROW(save_model(path("m.yml"), model), std::runtime_error) << pixel_mm;
+    }
+}
+
 TEST_F(ModelFile, ReportsUnwritableModel) {
     EXPECT_THROW(save_model(path("no/such/dir/m.yml.gz"), {{make_template(make_scene())}, 7, 0.5}),
                  std::runtime_error);

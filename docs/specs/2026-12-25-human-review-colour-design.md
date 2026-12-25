@@ -251,11 +251,13 @@ báo `UNMEASURABLE` (`extra_object`) cho cả ảnh, nên không dùng được 
 
 ### Cách làm
 
-Tính mặt khay một lần cho cả khung, tách vật như hiện nay, rồi đo từng con trong một hộp cắt quanh nó,
-nới thêm 5 mm. Phép đo hình dạng và ngưỡng giữ nguyên.
+Tính mặt khay một lần cho cả khung, tách vật như hiện nay, rồi đo từng con trong một cửa sổ quanh nó,
+nới thêm 25 mm. Phép đo hình dạng và ngưỡng giữ nguyên. (Bản đầu chỉ nới 5 mm: không đủ mặt khay để quy
+đổi mm sang pixel, làm điểm đổi tới 0,07 mm.)
 
-- Điểm của con bên cạnh bị bỏ ra khỏi hộp, và không tính là "mất điểm".
-- Mảng mất điểm chỉ xét trong hộp của từng con. Chạm mép **khung hình** thì con đó là `part_out_of_view`.
+- Điểm của con bên cạnh bị bỏ ra khỏi cửa sổ, và không tính là "mất điểm".
+- Mảng mất điểm chỉ xét trong hộp nới 5 mm quanh từng con. Mảng nằm ngoài mọi hộp mà đủ lớn để che một
+  con thì có một kết quả `missing_points` riêng. Chạm mép **khung hình** thì con đó là `part_out_of_view`.
 - Mạng nhận ô 400×400 pixel quanh từng con. Chỗ có con bên cạnh, hoặc nằm ngoài khung, được tô bằng
   màu trung vị của khay, vì lúc học mạng chưa từng thấy hai con.
 

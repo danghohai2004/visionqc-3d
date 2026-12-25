@@ -10,7 +10,7 @@ import tifffile
 from scenes import PITCH, make_scene
 from visionqc import cpp_engine
 from visionqc.baseline3d import read_scene
-from visionqc.frames import compose_frame, turn_part
+from visionqc.frames import compose_frame, pixel_pitch, turn_part
 from visionqc.mvtec3d import valid_mask
 
 THRESHOLD = 0.5
@@ -32,6 +32,22 @@ def test_turned_part_is_the_same_part_in_another_pose(turns) -> None:
     assert np.diff(turned[..., 1], axis=0).mean() * 1000 == pytest.approx(PITCH, abs=1e-3)
 
 
+def test_part_pixels_do_not_depend_on_the_other_parts() -> None:
+    """Một camera chỉ có một cỡ pixel, dù con đầu tiên trong khung là con nào."""
+    first, second = make_scene(0), make_scene(20)
+    first[..., :2] *= 1.01  # ảnh của con đầu tiên có bước pixel khác
+    pitch = pixel_pitch(second)
+
+    frame, centres = compose_frame([first, second], (1, 2), CELL, [0, 0], pitch=pitch)
+    alone, [centre] = compose_frame([second], (1, 1), CELL, [0], pitch=pitch)
+
+    def heights(xyz, where):
+        row, col = np.round(where).astype(int)
+        return xyz[row - 60 : row + 60, col - 60 : col + 60, 2]
+
+    np.testing.assert_allclose(heights(frame, centres[1]), heights(alone, centre), atol=5e-4)
+
+
 def test_lost_points_stay_lost_after_turning() -> None:
     xyz = make_scene()
     xyz[90:95, 60:70] = 0.0
@@ -50,6 +66,25 @@ def test_composed_frame_holds_every_part_where_it_says() -> None:
     assert len(found) == 5
     for centre in centres:
         assert min(np.linalg.norm(centre - other) for other in found) < 1.0
+
+
+def test_whole_frame_shares_one_pixel_grid() -> None:
+    """Máy quét thật có bước hàng, bước cột lệch nhau và hơi xiên; xoay 90° thì đổi vai.
+
+    Trong khung ghép, mọi chỗ trên khay phải theo cùng một lưới như ảnh của một camera.
+    """
+    xyz = make_scene(20)
+    xyz[..., 0] = xyz[..., 0] * 1.01 - 0.02 * xyz[..., 1]
+
+    frame, _ = compose_frame([xyz, xyz], (1, 2), CELL, [0, 1])
+
+    scene = read_scene(frame)
+    tray = scene.points[:, 2] < 1.0
+    pixels = np.argwhere(scene.valid)[tray]
+    design = np.column_stack([pixels, np.ones(len(pixels))])
+    fit, *_ = np.linalg.lstsq(design, scene.points[tray][:, :2], rcond=None)
+    error = np.linalg.norm(scene.points[tray][:, :2] - design @ fit, axis=1)
+    assert error.max() < PITCH  # lệch chưa tới một pixel
 
 
 @pytest.mark.parametrize(("gap", "clusters"), [(0, 1), (40, 2)])

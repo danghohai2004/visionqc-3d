@@ -173,3 +173,39 @@ mẫu tốt cao điểm nhất quyết định, và mạng này cho chúng đi�
 chưa cho kết quả ổn định giữa các lần học. `cable_gland` chưa đủ tốt để dùng ở trạm, vì lỗ thủng và
 hỏng ren vẫn bị sót nhiều. Muốn thử lại thì phải có mẫu tốt mới làm nhóm kiểm tra, vì 23 mẫu này đã được
 xem hai lần.
+
+## 4. Hai ngưỡng theo mm, không dùng mạng
+
+Ngưỡng `NG` là mức 99% của mọi mẫu tốt `train` không làm tham chiếu. Ngưỡng "cần người xem" giữ lại
+không quá 10% nhóm chỉnh. `validation` không tham gia chọn ngưỡng nào.
+
+| | Cần người xem | `NG` | Nhóm chỉnh bị giữ lại |
+|---|---|---|---|
+| `dowel` | > 0,234 mm | > 0,331 mm | 9/96 |
+| `cable_gland` | > 0,330 mm | > 0,421 mm | 6/68 |
+
+## 5. Nhiều sản phẩm trong một khung hình
+
+### Cách chạy cổng (chốt trước khi đọc `validation`)
+
+Mỗi mẫu tốt `validation` xuất hiện ở cả bốn hướng, và một lần kèm lỗi giả (cụt hoặc lõm Ø 4 mm), xếp ngẫu
+nhiên vào các khung 3–6 sản phẩm. Thêm ba khung hai con sát hoặc đè nhau cho mỗi mẫu. Bốn điều kiện nằm ở
+mục 12 của thiết kế; "bị giữ lại" tính trung bình bốn hướng. Mỗi sản phẩm chạy **một lần**; trượt thì dừng
+và báo lại.
+
+Điểm "đo riêng" lấy từ ảnh ghép chỉ có sản phẩm đó, cùng hướng và cùng cỡ pixel. Độ lệch so với ảnh quét
+gốc được ghi thêm, vì gồm cả sai số lấy mẫu lại khi ghép.
+
+### Tổng duyệt trên 8 mẫu `train`, và những gì đã sửa
+
+| Thấy gì | Nguyên nhân | Đã làm |
+|---|---|---|
+| Cắt riêng từng con ra khỏi chính ảnh gốc làm điểm đổi tới 0,07 mm | Cửa sổ nới 5 mm không đủ mặt khay để quy đổi mm → pixel | Đo trong cửa sổ nới 25 mm |
+| Điểm đổi tới 0,19 mm trong khung ghép | Máy quét có hai bước pixel lệch nhau và hơi xiên; xoay rồi ghép thì mỗi ô theo một lưới khác nhau | Lấy mẫu lại mọi con theo một lưới chung |
+| Một con lệch 0,115 mm | Khung và ảnh "đo riêng" dùng hai cỡ pixel khác nhau | Một cỡ pixel cho mọi ảnh ghép |
+
+Hai dòng sau là lỗi của ảnh thử, không phải của chương trình. Đã thử quy đổi mm → pixel chỉ từ điểm của
+sản phẩm, nhưng `cable_gland` kém hơn (p95 0,063 mm) nên không giữ.
+
+Lần duyệt cuối: `cable_gland` đạt cả bốn điều kiện; `dowel` trượt điều kiện 2, p95 0,0213 mm so với mức
+0,02. Cách chạy được giữ nguyên từ đây.

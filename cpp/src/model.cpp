@@ -44,9 +44,13 @@ Model read_model(const cv::FileStorage& file) {
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
     if (!file["review_mm"].empty()) model.review_mm = double(file["review_mm"]);
     for (const cv::FileNode& node : file["templates"]) {
+        const double pixel_mm = node["pixel_mm"].empty() ? 0 : double(node["pixel_mm"]);
+        if (!(pixel_mm > 0)) {
+            throw std::runtime_error("mẫu tham chiếu thiếu cỡ pixel; hãy tạo lại mô hình");
+        }
         model.templates.push_back(
             {NearestNeighbor(to_points(node["fine"])),
-             NearestNeighbor(to_points(node["coarse"])), double(node["pixel_mm"])});
+             NearestNeighbor(to_points(node["coarse"])), pixel_mm});
     }
     if (model.templates.empty()) throw std::runtime_error("không có mẫu tham chiếu");
     return model;

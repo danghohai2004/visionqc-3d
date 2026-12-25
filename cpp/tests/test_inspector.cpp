@@ -340,6 +340,31 @@ TEST(InspectFrame, PartScoresLikeItDoesAlone) {
     }
 }
 
+TEST(InspectFrame, SameImageScoresTheSameInBothModes) {
+    // Camera thật nhìn theo phối cảnh, nên phép quy đổi mm → pixel phụ thuộc vào phần khay
+    // được dùng. Cắt quá sát vật làm điểm đổi vài phần trăm milimét.
+    const auto perspective = [](double angle, const Edit& edit) {
+        cv::Mat3f xyz = make_scene(angle, edit);
+        for (cv::Vec3f& p : xyz) {
+            const float scale = p[2] / 0.5f;
+            p[0] = (p[0] + 0.03f) * scale;  // vật lệch khỏi trục nhìn 30 mm
+            p[1] *= scale;
+        }
+        return xyz;
+    };
+    const Model seen{{make_template(perspective(0, {})), make_template(perspective(5, {}))},
+                     7, kThreshold};
+    for (const double angle : {0.0, 40.0, 100.0, 250.0}) {
+        for (const Edit& edit : {Edit{}, Edit{dent}}) {
+            const cv::Mat3f xyz = perspective(angle, edit);
+            const auto parts = inspect_frame(xyz, seen);
+            ASSERT_EQ(parts.size(), 1u);
+            EXPECT_NEAR(parts[0].inspection.score_mm.value(),
+                        inspect(xyz, seen).score_mm.value(), 0.001) << angle;
+        }
+    }
+}
+
 TEST(InspectFrame, TouchingPartsAreNeverOk) {
     std::vector<Placed> parts = six_parts();
     parts[0] = {22.5, 20, 0};
