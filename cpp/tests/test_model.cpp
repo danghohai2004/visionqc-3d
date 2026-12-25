@@ -49,6 +49,8 @@ TEST_F(ModelFile, RoundTripKeepsEverything) {
         EXPECT_NEAR(model.templates[i].pixel_mm, kPitch, 0.01);
         EXPECT_EQ(loaded.templates[i].pixel_mm, model.templates[i].pixel_mm);
     }
+    // Bảng tra không nằm trong file: dựng lại lúc nạp phải cho đúng kết quả cũ.
+    EXPECT_EQ(inspect(make_scene(17), loaded).score_mm, inspect(make_scene(17), model).score_mm);
     model.threshold_mm.reset();
     model.review_mm.reset();
     save_model(path("n.yml.gz"), model);
@@ -71,21 +73,38 @@ TEST_F(ModelFile, RejectsMissingOrBrokenModel) {
 TEST_F(ModelFile, RejectsModelFromAnOlderMethod) {
     // Ngưỡng của cách đo cũ cao hơn nên dùng lại sẽ bỏ sót lỗi mà không báo gì.
     save_model(path("m.yml"), {{make_template(make_scene())}, 7, 0.5});
+    for (const std::string method : {"", "method: 3\n"}) {  // 3: chưa dùng bảng tra
+        std::ifstream in(path("m.yml"));
+        std::ofstream out(path("old.yml"));
+        bool found = false;
+        for (std::string line; std::getline(in, line);) {
+            if (line.rfind("method:", 0) == 0) {
+                found = true;
+                out << method;
+            } else {
+                out << line << "\n";
+            }
+        }
+        out.close();
+        EXPECT_TRUE(found);
+        try {
+            load_model(path("old.yml"));
+            FAIL() << "phải từ chối mô hình cũ: " << method;
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what()).find("hãy tạo lại mô hình"), std::string::npos);
+        }
+    }
+}
+
+TEST_F(ModelFile, RejectsAPointFarFromTheRest) {
+    // Bảng tra phủ hết đám mây; một tọa độ hỏng không được làm chương trình đòi cả terabyte.
+    save_model(path("m.yml"), {{make_template(make_scene())}, 7, 0.5});
     std::ifstream in(path("m.yml"));
-    std::ofstream out(path("old.yml"));
-    bool found = false;
-    for (std::string line; std::getline(in, line);) {
-        if (line.rfind("method:", 0) == 0) found = true;
-        else out << line << "\n";
-    }
-    out.close();
-    EXPECT_TRUE(found);
-    try {
-        load_model(path("old.yml"));
-        FAIL() << "phải từ chối mô hình cũ";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("hãy tạo lại mô hình"), std::string::npos);
-    }
+    std::string text((std::istreambuf_iterator<char>(in)), {});
+    const std::size_t start = text.find("data: [ ") + 8;
+    text.replace(start, text.find(',', start) - start, "1.0e+9");
+    std::ofstream(path("bad.yml")) << text;
+    EXPECT_THROW(load_model(path("bad.yml")), std::runtime_error);
 }
 
 TEST_F(ModelFile, RejectsReferenceWithoutItsScale) {

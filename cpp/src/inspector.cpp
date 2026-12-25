@@ -12,6 +12,7 @@ namespace {
 
 constexpr double kFineVoxel = 0.5, kCoarseVoxel = 1.5;
 constexpr double kFineRadius = 1.0, kCoarseRadius = 3.0;  // bán kính ghép cặp ICP
+constexpr double kFineCell = 0.5, kCoarseCell = 1.0;      // ô của bảng tra điểm gần nhất
 constexpr double kMaxDistance = 3.0;  // để vài điểm nhiễu xa không chi phối điểm số
 constexpr int kSmoothPixels = 15;
 constexpr int kCutPixels = 9;  // phần thiếu nhìn thấy được ít nhiễu hơn nên dùng cửa sổ nhỏ
@@ -153,7 +154,7 @@ std::vector<Fit> nearest_templates(const Points& part, const Model& model) {
         for (const double sign : {1.0, -1.0}) {
             const Eigen::Matrix4d initial =
                 Eigen::Vector4d(sign, sign, 1, 1).asDiagonal().toDenseMatrix();
-            const Eigen::Matrix4d pose = icp(coarse, reference.coarse, kCoarseRadius, initial);
+            const Eigen::Matrix4d pose = icp(coarse, reference.coarse_table, kCoarseRadius, initial);
             const Points moved = transform(pose, coarse);
             const double error =
                 distances(moved, reference.coarse).mean() +
@@ -230,7 +231,8 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
 #pragma omp parallel for schedule(dynamic)
     for (std::size_t i = 0; i < fits.size(); ++i) {
         const NearestNeighbor& reference = fits[i].reference->fine;
-        const Eigen::Matrix4d pose = icp(fine, reference, kFineRadius, fits[i].pose);
+        const Eigen::Matrix4d pose =
+            icp(fine, fits[i].reference->fine_table, kFineRadius, fits[i].pose);
         const Points moved = transform(pose, part);
         extra[i] = distances(moved, reference);
         const Points back = transform(pose.inverse(), reference.points());
@@ -374,6 +376,12 @@ const char* to_string(Verdict verdict) {
     }
 }
 
+Template build_template(Points fine, Points coarse, double pixel_mm) {
+    const NearestNeighbor fine_tree(std::move(fine)), coarse_tree(std::move(coarse));
+    return {fine_tree, coarse_tree, pixel_mm, NearestTable(fine_tree, kFineCell, kFineRadius),
+            NearestTable(coarse_tree, kCoarseCell, kCoarseRadius)};
+}
+
 Template make_template(const cv::Mat3f& xyz_m, const Limits& limits) {
     const Scene scene = read_scene(xyz_m, limits);
     // Mẫu tham chiếu hỏng sẽ khiến sản phẩm hỏng giống nó được báo OK.
@@ -382,8 +390,8 @@ Template make_template(const cv::Mat3f& xyz_m, const Limits& limits) {
     }
     Points part = select(scene.points, scene.clusters.front());
     part = transform(canonical_pose(part), part);
-    return {NearestNeighbor(downsample(part, kFineVoxel)),
-            NearestNeighbor(downsample(part, kCoarseVoxel)), pixel_mm(scene)};
+    return build_template(downsample(part, kFineVoxel), downsample(part, kCoarseVoxel),
+                          pixel_mm(scene));
 }
 
 std::vector<Defect> find_defects(const cv::Mat1d& heat, double threshold, double pixel_mm) {

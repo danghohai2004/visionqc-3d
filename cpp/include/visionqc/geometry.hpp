@@ -49,10 +49,36 @@ public:
     Matches nearest(const Points& queries,
                     double limit = std::numeric_limits<double>::infinity()) const;
     std::vector<int> within(const Eigen::Vector3d& query, double radius) const;
+    // `count` điểm gần nhất quanh mỗi điểm của đám mây, xếp liền nhau; thiếu thì lặp lại nó.
+    std::vector<int> beside(int count) const;
 
 private:
     struct Tree;
     std::shared_ptr<const Tree> tree_;
+};
+
+// Bảng tra điểm gần nhất, phủ hết vùng cách đám mây tới `reach`. Mỗi ô vuông nhớ điểm gần
+// tâm ô nhất; từ đó đi sang điểm kề bên tới khi không còn điểm nào gần hơn. Bỏ bước đi này
+// thì trên mặt phẳng đều, mọi điểm nằm sát mép ô bị ghép lệch về cùng một phía, và vật
+// trượt đi cả một nấc. Nhanh hơn kd-tree nhiều, nhưng khoảng 1% lần tra không ra đúng điểm
+// gần nhất, nên chỉ dùng để khớp hình, không để đo.
+class NearestTable {
+public:
+    // Ném std::invalid_argument nếu đám mây trải quá rộng.
+    NearestTable(const NearestNeighbor& cloud, double cell_mm, double reach_mm);
+
+    const Points& points() const { return cloud_.points(); }
+
+    // Như NearestNeighbor::nearest; `limit` không được vượt `reach`.
+    NearestNeighbor::Matches nearest(const Points& queries, double limit) const;
+
+private:
+    NearestNeighbor cloud_;
+    double cell_;
+    Eigen::Vector3d origin_;
+    Eigen::Array3i size_;
+    std::shared_ptr<const std::vector<int>> cells_;  // theo x, rồi y, rồi z
+    std::shared_ptr<const std::vector<int>> beside_;  // kBeside điểm quanh mỗi điểm
 };
 
 Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits = {});
@@ -62,7 +88,7 @@ Points transform(const Eigen::Matrix4d& pose, const Points& points);
 Points downsample(const Points& points, double voxel);
 
 // ICP điểm–điểm, chỉ ghép các cặp gần hơn `radius`.
-Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
+Eigen::Matrix4d icp(const Points& source, const NearestTable& target, double radius,
                     const Eigen::Matrix4d& initial);
 
 }  // namespace visionqc

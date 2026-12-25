@@ -15,7 +15,10 @@ namespace visionqc {
 struct Template {
     NearestNeighbor fine, coarse;
     double pixel_mm;  // khoảng cách giữa hai pixel kề nhau trong ảnh đã chụp mẫu
+    NearestTable fine_table, coarse_table;  // chỉ để khớp hình; phép đo cuối tìm chính xác
 };
+
+Template build_template(Points fine, Points coarse, double pixel_mm);
 
 struct Model {
     std::vector<Template> templates;

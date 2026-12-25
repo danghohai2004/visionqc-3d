@@ -15,6 +15,8 @@ namespace {
 constexpr std::size_t kClusterMinPoints = 8;
 constexpr int kIcpIterations = 30;
 constexpr double kIcpTolerance = 1e-6;
+constexpr int kBeside = 8;  // số điểm kề bên được xét ở mỗi bước đi trong bảng tra
+constexpr double kMaxTableCells = 5e7;  // 200 MB; sản phẩm thật cần dưới 2 triệu ô
 
 // Fit z = ax + by + c, loại dần điểm xa: nền chiếm đa số điểm nên là đủ.
 Eigen::Vector3d fit_ground(const Points& points) {
@@ -172,6 +174,83 @@ std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double ra
     return std::move(index[0]);
 }
 
+std::vector<int> NearestNeighbor::beside(int count) const {
+    const std::size_t total = points().cols();
+    std::vector<std::vector<int>> found;
+    std::vector<std::vector<double>> squared;
+    // Lấy dư một điểm, vì điểm gần nhất của mỗi điểm là chính nó.
+    tree_->index.knnSearch(view(points()), found, squared,
+                           std::min(std::size_t(count) + 1, total), exact_search());
+    std::vector<int> out;
+    out.reserve(total * count);
+    for (std::size_t i = 0; i < total; ++i) {
+        found[i].erase(std::remove(found[i].begin(), found[i].end(), int(i)), found[i].end());
+        found[i].resize(count, int(i));
+        out.insert(out.end(), found[i].begin(), found[i].end());
+    }
+    return out;
+}
+
+NearestTable::NearestTable(const NearestNeighbor& cloud, double cell_mm, double reach_mm)
+    : cloud_(cloud), cell_(cell_mm) {
+    const Eigen::Vector3d low = points().rowwise().minCoeff().array() - reach_mm;
+    const Eigen::Vector3d high = points().rowwise().maxCoeff().array() + reach_mm;
+    const Eigen::Array3d count = ((high - low) / cell_).array().floor() + 1;
+    if (!(count.prod() <= kMaxTableCells)) {  // cả NaN và vô cùng
+        throw std::invalid_argument("Đám mây điểm quá rộng để lập bảng tra");
+    }
+    origin_ = low;
+    size_ = count.cast<int>();
+    std::vector<int> cells;
+    cells.reserve(std::size_t(size_.prod()));
+    // Điểm hỏi cách đám mây tới `reach` thì tâm ô của nó cách thêm tối đa nửa đường chéo.
+    const double limit = reach_mm + cell_ * std::sqrt(3.0) / 2 + 1e-9;
+    Points centers(3, size_.x());
+    for (int z = 0; z < size_.z(); ++z) {
+        for (int y = 0; y < size_.y(); ++y) {
+            for (int x = 0; x < size_.x(); ++x) {
+                centers.col(x) = origin_ + Eigen::Vector3d(x + 0.5, y + 0.5, z + 0.5) * cell_;
+            }
+            const std::vector<int> row = cloud_.nearest(centers, limit).index;
+            cells.insert(cells.end(), row.begin(), row.end());
+        }
+    }
+    cells_ = std::make_shared<const std::vector<int>>(std::move(cells));
+    beside_ = std::make_shared<const std::vector<int>>(cloud_.beside(kBeside));
+}
+
+NearestNeighbor::Matches NearestTable::nearest(const Points& queries, double limit) const {
+    const std::size_t count = queries.cols();
+    NearestNeighbor::Matches out{
+        std::vector<int>(count, -1),
+        std::vector<double>(count, std::numeric_limits<double>::infinity())};
+    for (std::size_t i = 0; i < count; ++i) {
+        const Eigen::Vector3d query = queries.col(Eigen::Index(i));
+        const Eigen::Array3d cell = ((query - origin_) / cell_).array().floor();
+        // So trước khi đổi sang số nguyên: tọa độ quá lớn hoặc NaN không đổi được.
+        if (!(cell >= 0.0 && cell < size_.cast<double>()).all()) continue;
+        const Eigen::Array3i at = cell.cast<int>();
+        int index =
+            (*cells_)[(std::size_t(at.z()) * size_.y() + at.y()) * size_.x() + at.x()];
+        if (index < 0) continue;
+        double squared = (query - points().col(index)).squaredNorm();
+        for (int from = -1; from != index;) {
+            from = index;
+            const int* beside = beside_->data() + std::size_t(from) * kBeside;
+            for (int k = 0; k < kBeside; ++k) {
+                const double other = (query - points().col(beside[k])).squaredNorm();
+                if (other >= squared) continue;
+                squared = other;
+                index = beside[k];
+            }
+        }
+        if (squared >= limit * limit) continue;
+        out.index[i] = index;
+        out.squared[i] = squared;
+    }
+    return out;
+}
+
 Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits) {
     Scene scene;
     scene.valid = cv::Mat1b(xyz_m.size(), uchar{0});
@@ -232,7 +311,7 @@ Points downsample(const Points& points, double voxel) {
     return out;
 }
 
-Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
+Eigen::Matrix4d icp(const Points& source, const NearestTable& target, double radius,
                     const Eigen::Matrix4d& initial) {
     Eigen::Matrix4d pose = initial;
     Points moved = transform(pose, source);

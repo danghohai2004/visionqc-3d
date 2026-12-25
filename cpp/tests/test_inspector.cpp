@@ -119,6 +119,16 @@ TEST(Inspect, RejectsAReviewLimitAboveTheThreshold) {
     }
 }
 
+TEST(Inspect, PartLargerThanEveryReferenceIsNg) {
+    // Hai đầu vật nằm ngoài vùng của bảng tra.
+    const auto longer = [](double& height, double u, double v) {
+        if (std::abs(u) < 22 && std::abs(v) < 5) height = std::max(height, 5.0);
+    };
+    for (const double angle : {0.0, 30.0, 200.0}) {
+        EXPECT_EQ(inspect(make_scene(angle, longer), model()).verdict, Verdict::NG) << angle;
+    }
+}
+
 TEST(Inspect, MissingWingIsNg) {
     const auto no_wing = [](double& height, double, double v) {
         if (v >= 5) height = 0.0;
@@ -264,7 +274,7 @@ TEST(Inspect, PartHiddenInThisViewIsOk) {
         for (int i = 0; i < 81; ++i) {
             points.col(points.cols() - 81 + i) << (i % 9) * 0.5 - 2, (i / 9) * 0.5 - 2, 6;
         }
-        item.fine = NearestNeighbor(points);
+        item = build_template(points, item.coarse.points(), item.pixel_mm);
     }
     const Inspection plain = inspect(make_scene(), model());
     const Inspection result = inspect(make_scene(), seen_more);

@@ -3,7 +3,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 
 using namespace visionqc;
 
@@ -71,8 +74,90 @@ TEST(Icp, RecoversKnownMotion) {
     const Points source = transform(motion.inverse(), target);
     ASSERT_LT((source - target).colwise().norm().maxCoeff(), 0.18);
     const Eigen::Matrix4d found =
-        icp(source, NearestNeighbor(target), 1.0, Eigen::Matrix4d::Identity());
-    EXPECT_LT((transform(found, source) - target).colwise().norm().maxCoeff(), 0.01);
+        icp(source, NearestTable(NearestNeighbor(target), 0.5, 1.0), 1.0,
+            Eigen::Matrix4d::Identity());
+    // Mặt phẳng đều là ca khó nhất của bảng tra: ghép sai thì mọi điểm sai về cùng một phía.
+    EXPECT_LT((transform(found, source) - target).colwise().norm().maxCoeff(), 0.05);
+}
+
+TEST(NearestTable, FindsAPointAlmostAsCloseAsTheNearest) {
+    std::srand(0);
+    const NearestNeighbor cloud(Points::Random(3, 2000) * 10.0);
+    const double cell = 0.5, diagonal = cell * std::sqrt(3.0);
+    const NearestTable table(cloud, cell, 3.0);
+    const Points queries = Points::Random(3, 3000) * 14.0;  // nhiều điểm nằm ngoài đám mây
+    const auto exact = cloud.nearest(queries);
+    for (const double limit : {0.5, 1.0, 3.0}) {
+        const auto found = table.nearest(queries, limit);
+        int matched = 0;
+        for (std::size_t i = 0; i < exact.index.size(); ++i) {
+            const double best = std::sqrt(exact.squared[i]);
+            if (found.index[i] < 0) {
+                EXPECT_GE(best + diagonal, limit);  // không bỏ điểm nào chắc chắn đủ gần
+                EXPECT_TRUE(std::isinf(found.squared[i]));
+                continue;
+            }
+            ++matched;
+            const Eigen::Vector3d point = cloud.points().col(found.index[i]);
+            EXPECT_EQ(found.squared[i], (queries.col(Eigen::Index(i)) - point).squaredNorm());
+            EXPECT_LT(found.squared[i], limit * limit);
+            EXPECT_LE(std::sqrt(found.squared[i]), best + diagonal + 1e-9);
+        }
+        EXPECT_GT(matched, 0);
+        EXPECT_LT(matched, 3000);
+    }
+}
+
+TEST(NearestTable, AgreesWithTheExactSearchNearARealSurface) {
+    // Lưới điểm như bề mặt sản phẩm, dời đủ mọi hướng so với các ô của bảng.
+    const Points part = [] {
+        const Scene scene = read_scene(make_scene());
+        return downsample(select(scene.points, scene.clusters.at(0)), 0.5);
+    }();
+    const NearestNeighbor cloud(part);
+    const NearestTable table(cloud, 0.5, 1.0);
+    std::size_t wrong = 0, total = 0;
+    for (int step = 0; step < 20; ++step) {
+        Points queries = part;
+        queries.colwise() += Eigen::Vector3d(0.043 * step, -0.031 * step, 0.017 * step);
+        const auto exact = cloud.nearest(queries, 1.0), found = table.nearest(queries, 1.0);
+        for (std::size_t i = 0; i < exact.index.size(); ++i) {
+            total += exact.index[i] >= 0;
+            wrong += exact.squared[i] < found.squared[i];  // hoà nhau thì điểm nào cũng được
+        }
+    }
+    EXPECT_GT(total, 20000u);
+    EXPECT_LT(double(wrong) / double(total), 0.02);
+}
+
+TEST(NearestTable, WorksOnATinyCloud) {  // ít điểm hơn số điểm kề bên cần nhớ
+    Points points = Points::Zero(3, 2);
+    points(0, 1) = 1.0;
+    const NearestTable table{NearestNeighbor(points), 0.5, 1.0};
+    const auto found = table.nearest(points, 1.0);
+    EXPECT_EQ(found.index, (std::vector<int>{0, 1}));
+}
+
+TEST(NearestTable, PointsOutsideTheGridHaveNoMatch) {
+    // Sản phẩm to hơn mẫu tham chiếu có điểm nằm ngoài bảng: không được đọc ra ngoài mảng.
+    const NearestTable table(NearestNeighbor(Points::Random(3, 100) * 5.0), 0.5, 1.0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const std::vector<double> far{-7, 7, -1e9, 1e9, 1e300, -infinity, infinity, nan};
+    for (int axis = 0; axis < 3; ++axis) {
+        Points queries = Points::Zero(3, Eigen::Index(far.size()));
+        for (std::size_t i = 0; i < far.size(); ++i) queries(axis, Eigen::Index(i)) = far[i];
+        for (const int index : table.nearest(queries, 1.0).index) EXPECT_EQ(index, -1);
+    }
+}
+
+TEST(NearestTable, RefusesACloudTooWideToTabulate) {
+    Points points = Points::Zero(3, 2);
+    for (const double far : {1e6, 1e300, std::numeric_limits<double>::infinity()}) {
+        points(0, 1) = far;
+        EXPECT_THROW(NearestTable(NearestNeighbor(points), 0.5, 1.0), std::invalid_argument)
+            << far;
+    }
 }
 
 TEST(NearestNeighbor, DistanceLimitOnlyDropsFarPoints) {

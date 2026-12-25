@@ -3,13 +3,15 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include <exception>
+#include <optional>
 #include <stdexcept>
 
 namespace visionqc {
 namespace {
 
 // Tăng khi cách tính điểm hoặc cách kết luận đổi: ngưỡng chỉ đúng với cách đã tạo ra nó.
-constexpr int kMethod = 3;
+constexpr int kMethod = 4;
 
 // Eigen 3×N theo cột trùng bố cục bộ nhớ với cv::Mat N×3 theo hàng.
 cv::Mat to_mat(const Points& points) {
@@ -43,16 +45,34 @@ Model read_model(const cv::FileStorage& file) {
                     double(file["min_height_mm"])};
     if (!file["threshold_mm"].empty()) model.threshold_mm = double(file["threshold_mm"]);
     if (!file["review_mm"].empty()) model.review_mm = double(file["review_mm"]);
+    struct Reference {
+        Points fine, coarse;
+        double pixel_mm;
+    };
+    std::vector<Reference> references;
     for (const cv::FileNode& node : file["templates"]) {
         const double pixel_mm = node["pixel_mm"].empty() ? 0 : double(node["pixel_mm"]);
         if (!(pixel_mm > 0)) {
             throw std::runtime_error("mẫu tham chiếu thiếu cỡ pixel; hãy tạo lại mô hình");
         }
-        model.templates.push_back(
-            {NearestNeighbor(to_points(node["fine"])),
-             NearestNeighbor(to_points(node["coarse"])), pixel_mm});
+        references.push_back({to_points(node["fine"]), to_points(node["coarse"]), pixel_mm});
     }
-    if (model.templates.empty()) throw std::runtime_error("không có mẫu tham chiếu");
+    if (references.empty()) throw std::runtime_error("không có mẫu tham chiếu");
+    // Bảng tra không nằm trong file để file không lớn thêm.
+    std::vector<std::optional<Template>> built(references.size());
+    std::exception_ptr failure;  // ngoại lệ không được thoát ra khỏi vùng song song
+#pragma omp parallel for schedule(dynamic)
+    for (std::size_t i = 0; i < built.size(); ++i) {
+        try {
+            Reference& item = references[i];
+            built[i] = build_template(std::move(item.fine), std::move(item.coarse), item.pixel_mm);
+        } catch (...) {
+#pragma omp critical
+            failure = std::current_exception();
+        }
+    }
+    if (failure) std::rethrow_exception(failure);
+    for (auto& item : built) model.templates.push_back(std::move(*item));
     return model;
 }
 
