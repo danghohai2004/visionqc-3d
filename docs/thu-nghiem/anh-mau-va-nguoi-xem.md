@@ -657,3 +657,29 @@ mặt 0,347. Số mẫu tốt nhóm chỉnh bị giữ lại, trên 91, dùng ng
 - **Sáu con trong một khung ghép:** 5/176 con đổi kết luận so với lúc chụp riêng, bằng bản cũ. Cả 85 lỗi không ra `OK`, nhưng
   mạng đã học chính các lỗi đó.
 - Mạng này không có số bắt lỗi của riêng nó, như đã nói ở mục 9. Số để dẫn là 1/87 ở cổng, hoặc 2/87 khi ảnh kém đi.
+
+## 12. Cắt ảnh sát từng con trước khi cho mạng nhìn
+
+### Vì sao
+
+Sáu con trong một khung mất khoảng 2,5 s khi có ảnh màu và 1,5 s khi không có. Đo riêng mạng: một ô 400 × 400 mất 0,13 s, một ô
+256 × 256 mất 0,056 s. Con lớn nhất trong 300 ảnh dài 218 pixel, phần còn lại của ô 400 chỉ là khay đen. Lúc học, mạng cũng
+được nhìn ô 256 pixel.
+
+### Cách làm
+
+Mạng chỉ nhìn ô 256 × 256 có vật ở giữa, cả khi ảnh có một con lẫn nhiều con. Con nào không vừa ô (thêm lề 8 pixel mỗi bên)
+thì vẫn nhìn ô 400 như cũ, nên không con nào bị từ chối thêm. **Không huấn luyện lại.** Ngưỡng bề mặt được tính lại từ 91 mẫu tốt
+nhóm chỉnh, vì điểm có thể đổi chút ít.
+
+### Mức đạt (chốt trước khi sửa code)
+
+1. **Tốc độ:** sáu con có ảnh màu nhanh hơn bản cũ ít nhất 0,35 s, đo xen kẽ hai bản trong cùng một buổi.
+2. **Sáu mạng của cổng, ảnh gốc:** không lỗi nào ngoài `cut/013` (vốn đã sót) và `cut/017` (vốn sát ngưỡng) ra `OK`; mỗi nửa giữ
+   lại không quá 5/21 mẫu tốt.
+3. **Sáu mạng của cổng, 12 kiểu ảnh nhẹ:** mỗi kiểu không quá 3/87 lỗi ra `OK` và không quá 18/91 mẫu tốt nhóm chỉnh bị giữ lại.
+4. **Mạng giao đi:** không quá 4/91 mẫu tốt nhóm chỉnh đổi kết luận; C++ và Python cho cùng kết luận ở mọi mẫu.
+5. **Sáu con trong một khung ghép:** không quá 9/176 con đổi kết luận so với lúc chụp riêng (bản cũ 5).
+
+Trượt bất kỳ mức nào thì giữ bản cũ và báo lại. Các ảnh lỗi ở đây chỉ để kiểm tra rằng kết quả không kém đi, không để chọn
+cỡ ô hay lề. Vì vậy số để dẫn vẫn là kết quả ở mục 11.
