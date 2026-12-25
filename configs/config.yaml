@@ -12,3 +12,6 @@ inspection:                 # đo trên mẫu tốt của sản phẩm này
 
 threshold:
   good_keep: 0.95           # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt không dùng làm tham chiếu
+
+network:
+  gate_max_held: 7          # số mẫu tốt validation tối đa được giữ lại ở cổng kiểm tra
