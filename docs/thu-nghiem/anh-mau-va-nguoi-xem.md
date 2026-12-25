@@ -459,3 +459,24 @@ khả năng bắt lỗi.
 - **Mạng nhạy với chất lượng ảnh.** Đổi máy ảnh, độ phân giải hay cách nén ảnh thì phải thử lại, có thể phải học lại.
   Chương trình chỉ tự nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, không nhận ra ảnh răng cưa.
 - **Khung sáu con là khung ghép**, không phải ảnh băng chuyền thật: không có bóng của con này đổ lên con kia.
+
+## 10. Lần chấm cuối trên bộ ảnh thi
+
+### Chốt trước khi chấm
+
+- **Code:** commit `f4bc73e`. Từ đó tới lúc chấm không đổi code, tham số hay ngưỡng.
+- **Hai lần chạy, mỗi sản phẩm một lần:** `evaluate_3d.py` cho `dowel` và cho `cable_gland`, cả hai chỉ đo hình dạng.
+  Bản `cable_gland` có mạng không chấm ở đây, vì mạng đã học các ảnh lỗi đó; số của nó là kết quả cổng ở mục 8.
+- **Ngưỡng** đã có từ mẫu `train`, script phải tính ra đúng các số này:
+
+| | `NG` (mm) | Xem lại (mm) | Mẫu tham chiếu |
+|---|---|---|---|
+| `dowel` | 0,3314 | 0,2368 | 48 |
+| `cable_gland` | 0,4214 | 0,3274 | 47 |
+
+- **Mức đề ra cho `dowel`:** không quá 3/104 lỗi ra `OK`, bằng bản trước. Khoảng 10% hàng tốt không ra `OK` là đúng thiết
+  kế, tức là 2–3 con trên 26.
+- **`cable_gland` không có mức đề ra.** Cổng ở mục 8 đã cho biết bản chỉ đo hình dạng sót khoảng 22/87. Ở đó ngưỡng xem
+  là 0,310 mm vì lấy từ 91 mẫu; ở đây là 0,327 mm, lấy từ 68 mẫu, nên có thể sót nhiều hơn một chút.
+- **Đã biết từ trước:** bộ ảnh thi của hai sản phẩm đã được chấm nhiều lần bằng các bản cũ. Kết quả vì vậy là bằng chứng
+  yếu hơn một bộ ảnh hoàn toàn mới.

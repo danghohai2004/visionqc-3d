@@ -326,7 +326,7 @@ Theo Task 10 của kế hoạch cũ, với các thay đổi:
 
 ### Task 11: Bộ ảnh thi của `dowel`, tài liệu, gộp nhánh
 
-- [ ] **Bước 1: Chốt.** Ghi commit và ngưỡng của từng sản phẩm vào bản ghi, commit.
+- [x] **Bước 1: Chốt.** Ghi commit và ngưỡng của từng sản phẩm vào bản ghi, commit.
 - [ ] **Bước 2:** chạy `evaluate_3d.py` cho `dowel` một lần, và cho `cable_gland` bản chỉ đo hình dạng một lần.
   Sau bước này không chỉnh gì nữa.
 - [ ] **Bước 3: Công bố:** lỗi sót kèm cận trên 95%, từng loại lỗi; hàng tốt bị giữ và bị loại; mẫu không đo
