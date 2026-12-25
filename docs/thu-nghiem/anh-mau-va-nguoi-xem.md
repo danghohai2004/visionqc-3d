@@ -568,3 +568,20 @@ Không đạt điều kiện 1 thì giữ mạng cũ. Đạt 1 mà trượt 2 th
 **Đây là lần chấm thứ hai trên cùng 87 ảnh lỗi.** Thiết kế cũ ghi "không chạy lần hai". Chủ dự án đã đồng ý làm lại, biết rằng
 kết quả là bằng chứng yếu hơn lần đầu. Kiểu ảnh xấu được chọn sau khi thấy mạng cũ hỏng trên mẫu tốt, không phải sau khi nhìn
 lỗi nào bị sót. Kết quả của cả hai lần đều được giữ.
+
+### Mạng thử (2026-12-25): đạt
+
+Một mạng, hạt giống 0, chấm nửa A; so với mạng cũ cùng hạt giống. Số mẫu tốt nhóm chỉnh bị giữ lại, trên 91:
+
+| Ảnh màu | Mạng cũ | Mạng mới |
+|---|---|---|
+| Ảnh gốc | 8 | 8 |
+| Nhiễu 3/255, JPEG 90, răng cưa | 34, 35, 85 | 8, 9, 10 |
+| Sáu kiểu nhẹ khác có trong lúc học | 7–12 | 7–10 |
+| Ba kiểu không có trong lúc học (nhòe chuyển động, gamma, lệch 2 pixel) | 6–8 | 7–9 |
+| Nặng: nhiễu 6/255, JPEG 70, mờ, tối hơn 30% | 39, 60, 5, 7 | 7, 7, 6, 11 |
+| Nặng: 0,2% pixel chết | 90 | **42** |
+
+Vết giả vẽ trên nhóm chỉnh, chỉ tính mẫu vốn ra `OK`: bắt được 64% (mạng cũ 55%), nên mạng không phải trả giá bằng khả năng
+bắt lỗi. Riêng vết xước giả vẫn kém: 14/83 (mạng cũ 3/83), vì ngưỡng của một mạng đơn lẻ gần bằng 1.
+
