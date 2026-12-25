@@ -335,6 +335,9 @@ không có mạng.
 
 # Phần B — Đưa vào chương trình
 
+**Cổng không đạt cả hai lần (2026-12-25): bỏ Task 10–13, làm Task 7–9 rồi Task 14 cho mô hình không có
+mạng.**
+
 ### Task 7: Kết luận `REVIEW` theo mm
 
 **File:** sửa `inspector.hpp/.cpp`, `model.cpp`, `main.cpp`, `cpp_engine.py`, `inspection.py` (chỉ thêm

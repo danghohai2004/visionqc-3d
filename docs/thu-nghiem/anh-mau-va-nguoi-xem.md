@@ -144,3 +144,32 @@ mẫu của cổng, nên lần 2 nếu đạt là bằng chứng yếu hơn lầ
 - Ba điều kiện của cổng, mức cần đạt và cách quyết định theo hạt giống 0 giữ nguyên. Công bố kèm cách
   đếm chỉ trên mẫu vốn ra `OK`.
 - Đây là lần cuối. Không đạt thì không đưa mạng vào chương trình C++.
+
+### Lần 2 (2026-12-25, lần cuối): không đạt
+
+Trên nhóm chỉnh, tỉ lệ bắt được trung bình đi từ 83,2% xuống 82,9%, trong mức đã chốt, nên cổng được chạy.
+
+| Không ra `OK`, trên 184 lần | Cần | **Hạt giống 0** | 1 | 2 |
+|---|---|---|---|---|
+| Vết sần Ø 3 mm | ≥ 166 | 177 | 181 | 182 |
+| Vết sần Ø 7 mm | ≥ 166 | 184 | 184 | 184 |
+| Vết xước 5 mm | ≥ 166 | **147, trượt** | 178 | 175 |
+| Vết xước 10 mm | ≥ 166 | **151, trượt** | 177 | 178 |
+| Lồi Ø 4 mm | ≥ 24 | 69 | 95 | 73 |
+| Cụt Ø 3 mm | ≥ 171 | 175 | 175 | 175 |
+| Mẫu tốt bị giữ lại | ≤ 5/23 | 4 | 6, trượt | 4 |
+| Kết luận | | **Không đạt** | Không đạt | Đạt |
+
+Chỉ đếm trên mẫu vốn ra `OK`, hạt giống 0 bắt được 115/152 (76%) vết xước 5 mm và 119/152 (78%) vết
+xước 10 mm: không hơn lần 1.
+
+**Chẩn đoán sau lần 1 chưa đủ.** Bỏ ô vuông thì điểm của vết xước tăng, nhưng điểm của vài mẫu tốt bị
+nghi oan cũng tăng, kéo ngưỡng của hạt giống 0 từ 0,73 lên 0,96. Vấn đề chính là ngưỡng bề mặt do vài
+mẫu tốt cao điểm nhất quyết định, và mạng này cho chúng điểm gần tuyệt đối. Hai hạt giống kia có ngưỡng
+0,05 và 0,14 nên bắt được 94–96% vết xước.
+
+**Kết luận.** Theo điều kiện đã chốt, không đưa mạng vào chương trình C++ và không chạy cổng lần ba.
+Ảnh màu có ích: cả ba mạng thấy những vết mà phép đo hình dạng không thấy. Nhưng cách huấn luyện này
+chưa cho kết quả ổn định giữa các lần học. `cable_gland` chưa đủ tốt để dùng ở trạm, vì lỗ thủng và
+hỏng ren vẫn bị sót nhiều. Muốn thử lại thì phải có mẫu tốt mới làm nhóm kiểm tra, vì 23 mẫu này đã được
+xem hai lần.
