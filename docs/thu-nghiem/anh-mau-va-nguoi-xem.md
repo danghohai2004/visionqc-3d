@@ -585,3 +585,51 @@ Một mạng, hạt giống 0, chấm nửa A; so với mạng cũ cùng hạt g
 Vết giả vẽ trên nhóm chỉnh, chỉ tính mẫu vốn ra `OK`: bắt được 64% (mạng cũ 55%), nên mạng không phải trả giá bằng khả năng
 bắt lỗi. Riêng vết xước giả vẫn kém: 14/83 (mạng cũ 3/83), vì ngưỡng của một mạng đơn lẻ gần bằng 1.
 
+
+### Cổng, sáu mạng (2026-12-25): đạt
+
+Ảnh gốc, 87 lỗi thật, mỗi nửa chấm bằng mạng chưa học nó:
+
+| Ra `OK` (sót) | Chỉ đo hình dạng | Mạng cũ (mục 8) | Mạng mới |
+|---|---|---|---|
+| `bent` | 0/21 | 0/21 | 0/21 |
+| `cut` | 4/22 | 1/22 | 1/22 |
+| `hole` | 9/22 | 1/22 | 0/22 |
+| `thread` | 9/22 | 0/22 | 0/22 |
+| **Tổng** | **22/87** | **2/87** | **1/87** |
+| Mẫu tốt không ra `OK`, hai nửa | 0 và 0 trên 21 | 4 và 2 trên 21 | 2 và 1 trên 21 |
+
+| Điều kiện | Mức | Kết quả |
+|---|---|---|
+| Ảnh gốc: lỗi thật ra `OK` | ≤ 4/87 | 1, đạt |
+| Ảnh gốc: mẫu tốt không ra `OK` | ≤ 5/21 | trung bình 1,5, đạt |
+| `bent` và `cut` không kém bản chỉ đo hình dạng | 0 và 4 | 0 và 1, đạt |
+| 12 kiểu nhẹ: mẫu tốt nhóm chỉnh bị giữ lại, kiểu tệ nhất | ≤ 18/91 | 11 (làm nét), đạt |
+| 12 kiểu nhẹ: lỗi thật ra `OK`, kiểu tệ nhất | ≤ 8/87 | 2, đạt |
+
+Kiểu nặng, chỉ công bố:
+
+| Ảnh màu | Mẫu tốt nhóm chỉnh bị giữ, trên 91 | Mẫu tốt `test` bị giữ, trên 21 | Lỗi ra `OK`, trên 87 |
+|---|---|---|---|
+| Nhiễu 6/255 | 8 | 0 | 2 |
+| JPEG 70 | 10 | 2 | 2 |
+| Mờ 1,2 pixel | 8 | 0 | 2 |
+| Tối hơn 30% | 11 | 3 | 2 |
+| 0,2% pixel chết | **81** | **17** | 1 |
+
+**Chỗ còn yếu**
+
+- **Nên hiểu là sót 1–2/87, không phải mạng mới giỏi gấp đôi.** Hơn kém một lỗi trên 87 nằm trong mức may rủi. `cut/017`
+  chỉ vừa vượt ngưỡng trên ảnh gốc (0,63 so với 0,60) và ra `OK` ở 13 trong 17 kiểu ảnh xấu. `cut/013` bị sót ở mọi kiểu.
+- **Pixel chết vẫn làm hỏng việc.** Máy ảnh có pixel chết phải được sửa pixel trước khi đưa ảnh vào. Chương trình chưa tự
+  nhận ra trường hợp này.
+- **Tỉ lệ sót thật có thể tới 5,3%** (cận trên 95%, tính với 1/87), hoặc 7,1% nếu tính 2/87. Lần chấm thứ hai trên cùng ảnh nên các
+  số này còn hơi lạc quan.
+- Ảnh xấu ở đây do máy tính tạo ra. Máy ảnh thật có thể xấu theo cách khác.
+
+**Mẫu tốt bị giữ lại:** `good/015` (cả hai nửa) và `good/002` (một nửa), đều đã gặp ở mục 8: con đầu có ren sờn thấy rõ, con sau
+không thấy hỏng.
+
+**Mạng có nhìn đúng chỗ hỏng không?** Kiểm tra sau khi chấm, không đổi kết quả: 84/85 lỗi đo được vượt ngưỡng bề mặt, và cả 84
+có pixel đáng ngờ nhất nằm trong vùng lỗi được đánh dấu hoặc cách không quá 5 pixel. Che vùng lỗi đi thì chỉ còn 4/85 ảnh
+vượt ngưỡng.
