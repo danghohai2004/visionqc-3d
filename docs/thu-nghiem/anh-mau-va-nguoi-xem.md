@@ -358,3 +358,14 @@ Không đạt thì `cable_gland` dùng bản chỉ đo hình dạng.
 
 Điều đã biết từ trước: điểm hình dạng của các ảnh `test` này đã được chấm hai lần và vài ảnh lỗi đã được xem khi
 thiết kế cách đo. Mạng thì chưa từng thấy ảnh nào trong số đó.
+
+### Trước khi huấn luyện
+
+- Code của cổng ở commit `72aec2e`. Đã diễn tập trọn vẹn bằng lỗi giả đặt trên mẫu nhóm chỉnh, không đọc ảnh
+  `test`. Để chắc quy trình thật sự học được, một lần diễn tập 2.000 bước với một mạng bắt được 12/17 vết xước 8 mm;
+  phép đo hình dạng bắt được 2/17.
+- **Tìm con bị chụp nhiều lần.** Đã xem cả 87 ảnh lỗi, xoay về cùng chiều và phóng to chỗ hỏng. Chỉ so các cặp nằm ở
+  hai bên ranh giới của hai khối, dùng chữ CE và M32X1.5 đúc trên thân để định vị chỗ hỏng. Không có cặp nào chắc
+  chắn là cùng một con. Có 6 cặp **không loại trừ được**, nên coi như cùng một con và xếp về một nửa: `bent` 002–013,
+  005–012, 007–014, 008–017; `thread` 009–020, 010–016. Đây là đánh giá bằng mắt, vẫn có thể sót.
+- Vì vậy hai nửa không đều: nửa đầu có 15 `bent` và 13 `thread`, nửa sau có 6 và 9.
