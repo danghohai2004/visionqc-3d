@@ -276,8 +276,8 @@ def test_gate_runs_once(tiny_run): ...                      # có real_gate.json
   nhau thì cũng ghi thành một nhóm.
 - [x] **Bước 3:** chạy `data`. Phải thấy `learn` 103, `tune` 91, `real` 85 ảnh đo được và 2 ảnh `extra_object`,
   `good` 21. Khác thì tìm nguyên nhân trước.
-- [ ] **Bước 4:** chạy `real-gate`: sáu lần huấn luyện, ước tính 2 giờ, chạy ở nền.
-- [ ] **Bước 5:** xem ảnh mọi lỗi bị sót và mọi mẫu tốt bị giữ lại, ghi nguyên nhân. Ghi kết quả dù đạt hay
+- [x] **Bước 4:** chạy `real-gate`: sáu lần huấn luyện, ước tính 2 giờ, chạy ở nền.
+- [x] **Bước 5:** xem ảnh mọi lỗi bị sót và mọi mẫu tốt bị giữ lại, ghi nguyên nhân. Ghi kết quả dù đạt hay
   không, commit `docs: result of learning from real defects`.
 
 **DỪNG và báo kết quả.** Không đạt: bỏ Task 8–10, làm Task 11 với bản chỉ đo hình dạng.

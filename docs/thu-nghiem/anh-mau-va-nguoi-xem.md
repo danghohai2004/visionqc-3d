@@ -365,7 +365,56 @@ thiết kế cách đo. Mạng thì chưa từng thấy ảnh nào trong số đ
   `test`. Để chắc quy trình thật sự học được, một lần diễn tập 2.000 bước với một mạng bắt được 12/17 vết xước 8 mm;
   phép đo hình dạng bắt được 2/17.
 - **Tìm con bị chụp nhiều lần.** Đã xem cả 87 ảnh lỗi, xoay về cùng chiều và phóng to chỗ hỏng. Chỉ so các cặp nằm ở
-  hai bên ranh giới của hai khối, dùng chữ CE và M32X1.5 đúc trên thân để định vị chỗ hỏng. Không có cặp nào chắc
-  chắn là cùng một con. Có 6 cặp **không loại trừ được**, nên coi như cùng một con và xếp về một nửa: `bent` 002–013,
-  005–012, 007–014, 008–017; `thread` 009–020, 010–016. Đây là đánh giá bằng mắt, vẫn có thể sót.
+  hai bên ranh giới của hai khối, dùng chữ CE và M32X1.5 đúc trên thân để định vị chỗ hỏng. Có 6 cặp
+  **không loại trừ được**, nên coi như cùng một con và xếp về một nửa: `bent` 002–013, 005–012, 007–014, 008–017;
+  `thread` 009–020, 010–016. Giống nhất là `bent` 007–014, rất có thể đúng là một con. Đây là đánh giá bằng mắt, vẫn có thể sót.
 - Vì vậy hai nửa không đều: nửa đầu có 15 `bent` và 13 `thread`, nửa sau có 6 và 9.
+
+### Kết quả: đạt
+
+| 87 lỗi thật, ra `OK` (sót) | Chỉ đo hình dạng | Có mạng học lỗi thật |
+|---|---|---|
+| `bent` | 0/21 | 0/21 |
+| `cut` | 4/22 | 1/22 |
+| `hole` | 9/22 | 1/22 |
+| `thread` | 9/22 | 0/22 |
+| **Tổng** | **22/87** | **2/87** |
+| Mẫu tốt không ra `OK` | 0/21 | trung bình 3/21 (4 và 2) |
+
+Hai cột dùng cùng ảnh và cùng mức 10% mẫu tốt được phép giữ lại trên nhóm chỉnh. Hai lỗi máy từ chối đo
+(`bent/013`, `hole/009`) nằm trong mẫu số và không tính là sót. Mạng bắt thêm 21 lỗi và làm mất 1 lỗi (`hole/018`).
+
+| Điều kiện | Mức | Kết quả |
+|---|---|---|
+| Lỗi thật ra `OK` | ≤ 11/87 | 2, đạt |
+| Mẫu tốt không ra `OK` | ≤ 5/21 | 3, đạt |
+| `bent` và `cut` không kém bản chỉ đo hình dạng | 0 và 4 | 0 và 1, đạt |
+
+**Mẫu bị sót, xem bằng mắt**
+
+- `cut/013`: vết cắt nông sát chân ren, màu gần giống nhựa xung quanh, nằm cạnh vệt lóa. Lệch hình dạng 0,22 mm, ngang
+  mẫu tốt. Mạng gần như không thấy (0,13, ngưỡng 0,35).
+- `hole/018`: hai lỗ nhỏ trên mặt lục giác, mắt người thấy rõ. Mạng chỉ đúng chỗ nhưng điểm 0,345, ngay dưới ngưỡng
+  0,350. Bản chỉ đo hình dạng giữ được lỗi này; bản có mạng thì không, vì phải chia 10% cho hai điểm nên ngưỡng
+  hình dạng tăng từ 0,31 lên 0,36 mm.
+
+**Mẫu tốt bị giữ lại, xem bằng mắt**
+
+- `good/015` (cả hai nửa giữ): ren bị sờn thấy rõ ở mép, dù bộ ảnh ghi là tốt. Vẫn tính là giữ nhầm.
+- `good/003`: một chấm nhỏ có thật trên mặt lục giác.
+- `good/002` (cả hai nửa giữ) và `good/018`: không thấy hỏng. Mạng nhầm một khe trên vòng ngón và vệt lóa trên ren.
+
+**Mạng có nhìn đúng chỗ hỏng không?** Kiểm tra sau khi chấm, không đổi kết quả: 83/85 lỗi đo được vượt ngưỡng bề mặt,
+và cả 83 có pixel đáng ngờ nhất nằm trong vùng lỗi được đánh dấu hoặc cách không quá 5 pixel. Che vùng lỗi đi thì chỉ
+còn 8/85 ảnh vượt ngưỡng, gần bằng tỉ lệ giữ nhầm trên mẫu tốt.
+
+### Kết quả này chưa chứng minh điều gì
+
+- **Tỉ lệ sót thật có thể tới 7,1%** (cận trên 95%), vì chỉ có 87 lỗi.
+- **Giữ nhầm 3/21 là 14%, cao hơn mức 10% mong muốn.** 21 mẫu quá ít để biết con số thật.
+- **Chỉ đúng với bốn kiểu lỗi đã học.** Lỗi trong bộ ảnh do người tạo ra, các ảnh cùng loại khá giống nhau. Kiểu lỗi mới
+  chưa được thử với các mạng này.
+- **Hai nửa không độc lập hoàn toàn:** việc tìm con bị chụp hai lần làm bằng mắt. `cut` và `hole` không có cặp nào đáng
+  ngờ, và 12 trong 21 lỗi bắt thêm thuộc hai loại này.
+- **Mạng giao đi sẽ học đủ 87 lỗi**, nên không còn ảnh lỗi nào để chấm chính nó. Kết quả trên là của sáu mạng chỉ học
+  một nửa.
