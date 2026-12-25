@@ -421,6 +421,8 @@ còn 8/85 ảnh vượt ngưỡng, gần bằng tỉ lệ giữ nhầm trên m�
 
 ## 9. Mạng giao đi và tốc độ khi có ảnh màu (`cable_gland`)
 
+Mục này nói về mạng giao đi đầu tiên. Nó đã được thay bằng mạng ở mục 11, cùng cỡ và cùng chương trình.
+
 Ba mạng học cả 85 lỗi thật đo được, cùng công thức đã qua cổng ở mục 8. Tạo bằng `train_network.py final`.
 
 | | Mức | Kết quả |
@@ -633,3 +635,25 @@ không thấy hỏng.
 **Mạng có nhìn đúng chỗ hỏng không?** Kiểm tra sau khi chấm, không đổi kết quả: 84/85 lỗi đo được vượt ngưỡng bề mặt, và cả 84
 có pixel đáng ngờ nhất nằm trong vùng lỗi được đánh dấu hoặc cách không quá 5 pixel. Che vùng lỗi đi thì chỉ còn 4/85 ảnh
 vượt ngưỡng.
+
+### Mạng giao đi mới (2026-12-25)
+
+Ba mạng học cả 85 lỗi thật đo được, tạo bằng `train_network.py final`. Ngưỡng `NG` 0,421 mm và xem lại 0,363 mm như cũ, ngưỡng bề
+mặt 0,347. Số mẫu tốt nhóm chỉnh bị giữ lại, trên 91, dùng ngưỡng của từng mạng:
+
+| Ảnh màu | Mạng giao đi cũ | Mạng giao đi mới |
+|---|---|---|
+| Ảnh gốc | 8 | 9 |
+| Nhiễu 3/255, JPEG 90, làm nét, răng cưa | 91, 44, 33, 90 | 9, 10, 13, 9 |
+| Năm kiểu nhẹ khác có trong lúc học | 6–12 | 8–10 |
+| Ba kiểu không có trong lúc học (nhòe chuyển động, gamma, lệch 2 pixel) | 8, 9, 8 | 12, 11, 11 |
+| Nặng: nhiễu 6/255, JPEG 70, mờ, tối hơn 30% | 91, 74, 6, 8 | 7, 9, 7, 10 |
+| Nặng: 0,2% pixel chết | 91 | **74** |
+
+- **Ba kiểu chưa học tăng nhẹ** (8–9 lên 11–12), vẫn quanh mức 10% đã định. Đây là cái giá của ngưỡng bề mặt thấp hơn.
+- **C++ và Python cho cùng kết luận** ở cả 91 mẫu; điểm bề mặt lệch nhiều nhất 0,0006.
+- **Tốc độ:** sáu con một khung 2,62 s mọi nhân, 10,2 s một nhân; một con 0,39 s. Bản cũ đo được 2,34 s và 2,54 s. Cỡ mạng không
+  đổi; lần này máy vừa chạy huấn luyện ba tiếng, và bản chỉ đo hình dạng đo cùng lúc cũng chậm hơn 5–10%.
+- **Sáu con trong một khung ghép:** 5/176 con đổi kết luận so với lúc chụp riêng, bằng bản cũ. Cả 85 lỗi không ra `OK`, nhưng
+  mạng đã học chính các lỗi đó.
+- Mạng này không có số bắt lỗi của riêng nó, như đã nói ở mục 9. Số để dẫn là 1/87 ở cổng, hoặc 2/87 khi ảnh kém đi.

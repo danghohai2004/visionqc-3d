@@ -43,7 +43,7 @@ kém đi một chút là lọt.
 Đo hình dạng đã bắt được 101 trên 104 lỗi, nên tôi để dành công cho ốc siết cáp. Mạng cho tắc kê chưa được thử.
 
 **Có chậm đi không?**
-Sáu con ốc trong một khung mất 2,3 giây khi có ảnh màu, 1,7 giây khi không có. Trước đó riêng phần đo hình dạng
+Sáu con ốc trong một khung mất khoảng 2,5 giây khi có ảnh màu, 1,7 giây khi không có. Trước đó riêng phần đo hình dạng
 đã mất 6 giây. Phần lớn thời gian là đi tìm điểm gần nhất trên mẫu, nên chương trình giờ tính sẵn một bảng tra thay vì
 tìm lại từng lần.
 

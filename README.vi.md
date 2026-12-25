@@ -61,6 +61,18 @@ Riêng phép đo hình dạng khó đi xa hơn nữa. Các con tốt vốn đã 
 
 Hai cột dùng ngưỡng hơi khác nhau (0,327 mm, và 0,363 mm cộng với mạng). Khi lấy ngưỡng từ cùng một nhóm hàng tốt thì bản chỉ đo hình dạng sót 22, bản có mạng sót 1. Có tám lỗi nằm giữa 0,310 và 0,327 mm, nên kết quả đo hình dạng rất nhạy với ngưỡng.
 
+**Khi ảnh màu kém đi.** Mạng đầu tiên giữ lại gần hết hàng tốt chỉ vì ảnh có chút nhiễu hoặc bị nén, nên khó dùng được với máy ảnh thật. Mạng được học lại, với một nửa số ảnh học bị làm xấu ngẫu nhiên. Số con tốt bị giữ lại, trên 91 con không dùng để học:
+
+| Ảnh màu (làm xấu bằng phần mềm) | Mạng đầu tiên | Mạng hiện tại |
+|---|---|---|
+| Ảnh gốc | 8 | 9 |
+| Nhiễu, JPEG 90, làm nét, mép răng cưa | 91, 44, 33, 90 | 9, 10, 13, 9 |
+| Tám thay đổi nhẹ khác, như ánh sáng, độ mờ, độ phân giải | 6–12 | 8–12 |
+| Nhiễu mạnh, JPEG 70 | 91, 74 | 7, 9 |
+| 0,2% điểm ảnh chết | 91 | **74** |
+
+Điểm ảnh chết vẫn làm mạng hỏng, nên phải sửa trước khi đưa ảnh vào chương trình. Một vết cắt chỉ vừa đủ điểm để bị giữ lại trên ảnh gốc thì bị sót ở 13 trong 17 kiểu ảnh kém.
+
 **Những cách đã thử và bỏ,** vì không đạt mức đặt trước: PatchCore (anomalib) trên ảnh màu; và một mạng chỉ học từ lỗi giả, trượt cả hai lượt vì kết quả thay đổi quá nhiều giữa các lần huấn luyện. Chi tiết trong [bản ghi thử nghiệm](docs/thu-nghiem/anh-mau-va-nguoi-xem.md).
 
 ### `dowel`
@@ -101,7 +113,7 @@ Laptop Ryzen 7 5800H, không dùng card đồ họa, tính cả đọc file, kh�
 |---|---|---|---|
 | `dowel` | 0,10 s | 0,82 s | 2,9 s |
 | `cable_gland`, hình dạng | 0,24 s | 1,67 s | 7,3 s |
-| `cable_gland`, hình dạng và ảnh màu | 0,38 s | 2,34 s | 9,6 s |
+| `cable_gland`, hình dạng và ảnh màu | 0,39 s | 2,3–2,6 s | 9,6–10,2 s |
 
 Nạp mô hình mất thêm 0,6 giây (`dowel`) tới 2,5 giây (`cable_gland` có ảnh màu), nên ở trạm phải nạp một lần rồi kiểm tra nhiều ảnh. Dùng nhiều nhất 0,43 GB bộ nhớ.
 
@@ -250,7 +262,7 @@ Những việc còn phải làm, gần đúng theo thứ tự:
 | Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
 | Người xem lại | Khoảng 10% hàng tốt bị giữ lại, tức cứ 1.000 cái có khoảng 100 cái phải xem | Chọn người xem, hoặc chấp nhận sót nhiều hơn để xem ít đi |
 | Kết nối dây chuyền | Chương trình đọc file, chưa có tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực để chỉ nạp mô hình một lần |
-| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 150 `cable_gland` có ảnh màu mỗi phút, sáu con một khung, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
+| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 140 `cable_gland` có ảnh màu mỗi phút, sáu con một khung, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
 | Theo dõi trôi lệch | Khuôn mòn hoặc máy quét bị xê dịch làm điểm đổi dần | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
 
 Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng. Chưa đủ để thay người kiểm hàng.
@@ -259,7 +271,7 @@ Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm ki
 
 - Dữ liệu phòng thí nghiệm. Ảnh quét hỏng, lỗi theo cỡ và khung nhiều con là giả lập hoặc ghép.
 - Mạng mới biết bốn kiểu lỗi thật, do người tạo ra cho bộ dữ liệu. Kiểu hư hại khác chưa được thử.
-- Mạng nhạy với chất lượng ảnh. Mép răng cưa do đổi cỡ ảnh cẩu thả từng làm nó giữ lại 81/83 con tốt. Chương trình nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, nhưng không nhận ra trường hợp này.
+- Mạng chịu được các kiểu ảnh kém ở bảng trên, nhưng chúng do phần mềm tạo ra; máy ảnh thật có thể kém theo cách khác. Chương trình nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, nhưng không nhận ra điểm ảnh chết, thứ làm mạng giữ lại phần lớn hàng tốt.
 - `dowel` chỉ dùng hình dạng, nên vết xước và lỗi màu sẽ bị sót.
 - Mỗi sản phẩm mới cần bộ mẫu tốt và giới hạn đầu vào riêng.
 - Mặt khay phải chiếm hơn nửa số điểm đo được.

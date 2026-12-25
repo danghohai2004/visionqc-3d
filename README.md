@@ -61,6 +61,18 @@ The shape check alone cannot get much further. Good parts already differ from ea
 
 The two columns use slightly different limits (0.327 mm and 0.363 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 1. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
 
+**Poorer colour images.** The first network held almost every good part as soon as the image had a little noise or compression, so it would hardly have worked with a real camera. It was trained again, with half of the training images made worse at random. Good parts held for a person, of 91 not used for training:
+
+| Colour image (changed by software) | First network | Current network |
+|---|---|---|
+| Original | 8 | 9 |
+| Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 9, 10, 13, 9 |
+| Eight other small changes, such as light, blur and resolution | 6–12 | 8–12 |
+| Strong noise, JPEG 70 | 91, 74 | 7, 9 |
+| 0.2% dead pixels | 91 | **74** |
+
+Dead pixels still break it, so they must be repaired before the image reaches the program. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions.
+
 **What did not work.** Two approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images, and a network trained only on simulated damage. The network failed both rounds, because its result changed too much from one training run to the next. The full record, in Vietnamese, is in [docs/thu-nghiem](docs/thu-nghiem/).
 
 ### `dowel`
@@ -101,7 +113,7 @@ Laptop with a Ryzen 7 5800H, no graphics card, including reading the files but n
 |---|---|---|---|
 | `dowel` | 0.10 s | 0.82 s | 2.9 s |
 | `cable_gland`, shape | 0.24 s | 1.67 s | 7.3 s |
-| `cable_gland`, shape and colour | 0.38 s | 2.34 s | 9.6 s |
+| `cable_gland`, shape and colour | 0.39 s | 2.3–2.6 s | 9.6–10.2 s |
 
 Loading the model takes another 0.6 s (`dowel`) to 2.5 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.43 GB of memory.
 
@@ -240,7 +252,7 @@ What still has to be done, roughly in this order:
 | An agreed defect list | "Good enough" depends on what each miss costs | Agree with quality control on the smallest defect that must be caught, then test exactly that |
 | People for the review | About 10% of good parts are held, so about 100 of every 1,000 | Agree on who checks them, or accept more misses for fewer checks |
 | Line connection | The program reads files. It has no scanner trigger and no signal to a reject gate | Keep it running as a service, so the model is loaded only once |
-| Speed for the station | On the laptop used here, computing alone allows about 150 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
+| Speed for the station | On the laptop used here, computing alone allows about 140 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
 | Watching for drift | Tool wear or a moved scanner slowly changes the scores | Check one reference part every shift and plot its score |
 
 With these numbers, the realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
@@ -249,7 +261,7 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
 - The network knows four kinds of real defects, made by hand for the dataset. Other kinds of damage have not been tested on it.
-- The network reacts to image quality. Jagged edges from a careless image resize made it hold 81 of 83 good parts. The program detects images that are too dark, too bright or the wrong size, but not this.
+- The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
 - `dowel` uses shape only, so scratches and colour defects are missed.
 - Each new product needs its own good parts and its own input limits.
 - The tray must cover more than half of the measured points.
