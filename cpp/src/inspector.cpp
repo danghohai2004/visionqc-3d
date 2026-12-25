@@ -34,6 +34,7 @@ constexpr double kPartMargin = 5.0;  // mm quanh vật được xét khi tìm ch
 // mm quanh vật được dùng khi đo. Hẹp hơn thì không đủ mặt khay để quy đổi mm → pixel như
 // lúc đo ảnh một vật: 5 mm làm điểm đổi tới 0,07 mm, 25 mm chỉ còn 0,011 mm.
 constexpr double kViewMargin = 25.0;
+constexpr int kTileMargin = 8;  // pixel; mạng cần thấy một chút khay quanh vật
 constexpr int kNeighbourEdge = 11;  // pixel; mép vật bên cạnh thấy trên ảnh màu nhưng mất điểm đo
 
 // Phân vị nội suy tuyến tính, như numpy.percentile.
@@ -380,7 +381,7 @@ void look_at_surface(Inspection& result, const Appearance& appearance, const cv:
     }
 }
 
-// Ô cỡ ảnh lúc học, có vật ở giữa. Ô được dời vào trong khung nếu khung đủ lớn, nên ảnh một
+// Ô cỡ `size`, có vật ở giữa. Ô được dời vào trong khung nếu khung đủ lớn, nên ảnh một
 // vật chụp đúng cỡ lúc học được giữ nguyên.
 cv::Rect tile_around(const cv::Rect& part, cv::Size size, cv::Size frame) {
     const auto start = [](int middle, int length, int total) {
@@ -389,6 +390,14 @@ cv::Rect tile_around(const cv::Rect& part, cv::Size size, cv::Size frame) {
     };
     return {start(part.x + part.width / 2, size.width, frame.width),
             start(part.y + part.height / 2, size.height, frame.height), size.width, size.height};
+}
+
+// Phần khung hình đưa cho mạng. Phần lớn ảnh lúc học là khay trống, bỏ đi thì mạng chạy nhanh hơn.
+// Ngưỡng của mạng phụ thuộc vào ô này: phải giống network_tile trong src/visionqc/inspection.py.
+cv::Rect network_tile(const cv::Rect& part, const Appearance& appearance, cv::Size frame) {
+    const bool fits = std::max(part.width, part.height) + 2 * kTileMargin <= appearance.tile;
+    const cv::Size size = fits ? cv::Size(appearance.tile, appearance.tile) : appearance.image_size;
+    return tile_around(part, size, frame);
 }
 
 template <typename Pixel>
@@ -473,7 +482,7 @@ Inspection inspect_part(const Scene& scene, const Model& model, const cv::Mat1i&
     cv::Rect tile;
     if (model.appearance) {
         const cv::Rect tight = cv::boundingRect(mask);
-        tile = tile_around(tight, model.appearance->image_size, bgr.size());
+        tile = network_tile(tight, *model.appearance, bgr.size());
         // Phần vật nằm ngoài ô thì mạng không nhìn thấy, nên không được báo OK.
         if ((tile & tight) != tight) return unmeasurable("part_out_of_view");
         if (!colour_is_usable(bgr, mask, *model.appearance)) return unmeasurable("bad_colour_image");
@@ -591,6 +600,10 @@ void check_appearance(const Appearance& appearance) {
     if (appearance.image_size.width <= 0 || appearance.image_size.height <= 0) {
         throw std::invalid_argument("Thiếu cỡ ảnh lúc mạng học");
     }
+    if (appearance.tile <= 0 ||
+        appearance.tile > std::min(appearance.image_size.width, appearance.image_size.height)) {
+        throw std::invalid_argument("Ô cho mạng nhìn phải lớn hơn 0 và không lớn hơn ảnh lúc học");
+    }
 }
 
 Inspection inspect(const cv::Mat3f& xyz_m, const Model& model, const cv::Mat3b& bgr) {
@@ -611,8 +624,10 @@ Inspection inspect(const cv::Mat3f& xyz_m, const Model& model, const cv::Mat3b& 
     const cv::Mat1b mask = scene.mask(scene.clusters.front());
     if (!colour_is_usable(bgr, mask, *model.appearance)) return unmeasurable("bad_colour_image");
     Inspection result = measure(scene, model);
-    look_at_surface(result, *model.appearance, bgr, result.heat, part_region(mask), {},
-                    pixel_mm(scene));
+    // Ảnh đúng cỡ lúc học nên ô luôn nằm trọn trong ảnh.
+    const cv::Rect tile = network_tile(cv::boundingRect(mask), *model.appearance, bgr.size());
+    look_at_surface(result, *model.appearance, bgr(tile), result.heat(tile),
+                    part_region(mask)(tile), tile.tl(), pixel_mm(scene));
     return result;
 }
 

@@ -47,6 +47,7 @@ from visionqc.inspection import (  # noqa: E402
     Verdict,
     brightness,
     input_problem,
+    network_tile,
     part_region,
     surface_score,
 )
@@ -366,8 +367,11 @@ def _scores(nets: list, items: Sequence[Part | RealDefect]) -> np.ndarray:
     """Điểm hình dạng (hàng 0) và điểm bề mặt (hàng 1)."""
     from visionqc import appearance
 
-    seen = (appearance.probability(nets, item.rgb, item.heat) for item in items)
-    surface = [surface_score(image, item.region) for image, item in zip(seen, items)]
+    surface = []
+    for item in items:
+        tile = network_tile(item.mask, appearance.CROP)
+        seen = appearance.probability(nets, item.rgb[tile], item.heat[tile])
+        surface.append(surface_score(seen, item.region[tile]))
     return np.array([[item.score for item in items], surface])
 
 
@@ -506,8 +510,13 @@ def make_final(
     review = [min(shape + 1e-6, threshold), surface + 1e-4]
     held = _not_ok(scores, review)
     light = [brightness(part.rgb, part.mask) for part in data.tune]
+    size = data.tune[0].rgb.shape[:2]
     network = cpp_engine.NetworkModel(
-        out / "network.onnx", review[1], 0.8 * min(light), 1.2 * max(light)
+        out / "network.onnx",
+        review[1],
+        0.8 * min(light),
+        1.2 * max(light),
+        min(appearance.CROP, *size),
     )
     samples = {
         _name("tune", sample): sample
@@ -516,7 +525,7 @@ def make_final(
     }
 
     out.mkdir(parents=True, exist_ok=True)
-    appearance.export_onnx(nets, network.onnx, data.tune[0].rgb.shape[:2])
+    appearance.export_onnx(nets, network.onnx, size)
     model = out / MODEL_NAME
     cpp_engine.build_model(
         model,

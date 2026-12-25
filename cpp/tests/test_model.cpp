@@ -119,7 +119,7 @@ TEST_F(ModelFile, RoundTripKeepsTheNetwork) {
     const std::vector<uchar> onnx{std::istreambuf_iterator<char>(file), {}};
     ASSERT_NE(onnx.size() % 4, 0u);  // độ dài lẻ: số byte phải được giữ đúng
     Model model{{make_template(make_scene())}, 7, 0.5};
-    model.appearance = Appearance{SurfaceNetwork(onnx), 0.3387272870540619, 61.5, 203.25, {64, 48}};
+    model.appearance = Appearance{SurfaceNetwork(onnx), 0.3387272870540619, 61.5, 203.25, {64, 48}, 32};
     save_model(path("m.yml.gz"), model);
     const Model loaded = load_model(path("m.yml.gz"));
     ASSERT_TRUE(loaded.appearance.has_value());
@@ -128,6 +128,7 @@ TEST_F(ModelFile, RoundTripKeepsTheNetwork) {
     EXPECT_EQ(loaded.appearance->brightness_min, 61.5);
     EXPECT_EQ(loaded.appearance->brightness_max, 203.25);
     EXPECT_EQ(loaded.appearance->image_size, cv::Size(64, 48));
+    EXPECT_EQ(loaded.appearance->tile, 32);
 }
 
 TEST_F(ModelFile, RejectsANetworkWithoutItsLimits) {
@@ -135,10 +136,10 @@ TEST_F(ModelFile, RejectsANetworkWithoutItsLimits) {
     std::ifstream file(TEST_DATA_DIR "/marker.onnx", std::ios::binary);
     const std::vector<uchar> onnx{std::istreambuf_iterator<char>(file), {}};
     Model model{{make_template(make_scene())}, 7, 0.5};
-    model.appearance = Appearance{SurfaceNetwork(onnx), 0.5, 40, 220, {200, 200}};
+    model.appearance = Appearance{SurfaceNetwork(onnx), 0.5, 40, 220, {200, 200}, 144};
     save_model(path("m.yml"), model);
     for (const std::string key : {"review:", "brightness_min:", "brightness_max:", "width:", "height:",
-                                 "network_bytes:"}) {
+                                 "tile:", "network_bytes:"}) {
         std::ifstream in(path("m.yml"));
         std::ofstream out(path("cut.yml"));
         int removed = 0;

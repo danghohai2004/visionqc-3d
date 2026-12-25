@@ -10,6 +10,7 @@ from visionqc.inspection import (
     brightness,
     find_defects,
     inspect,
+    network_tile,
     part_region,
     surface_score,
 )
@@ -232,3 +233,41 @@ def test_surface_score_works_on_a_region_smaller_than_the_window() -> None:
     region[0, :10] = True
 
     assert surface_score(np.ones((40, 40)), region) == pytest.approx(10 / 25)
+
+
+@pytest.mark.parametrize(
+    "box, expected",
+    [
+        ((100, 160, 90, 170), (50, 50)),  # vật ở giữa ô
+        ((10, 60, 230, 295), (0, 140)),  # ô không được ra ngoài ảnh
+        ((100, 221, 90, 100), (80, 15)),  # cạnh 121 + lề 2 × 8 = 137: ô 160 vẫn đủ
+    ],
+)
+def test_network_sees_a_square_around_the_part(box, expected) -> None:
+    top, bottom, left, right = box
+    mask = np.zeros((300, 300), dtype=bool)
+    mask[top:bottom, left:right] = True
+
+    rows, cols = network_tile(mask, 160)
+
+    assert (rows.start, cols.start) == expected
+    assert rows.stop - rows.start == cols.stop - cols.start == 160
+    assert mask[rows, cols].sum() == mask.sum()
+
+
+@pytest.mark.parametrize("length, whole", [(144, False), (145, True)])
+def test_part_too_long_for_the_square_is_seen_in_the_whole_image(length, whole) -> None:
+    """Cắt mất một đầu của vật thì mạng không thấy lỗi ở đó mà vẫn báo tốt."""
+    mask = np.zeros((300, 200), dtype=bool)
+    mask[50 : 50 + length, 60:80] = True
+
+    seen = np.ones(mask.shape)[network_tile(mask, 160)]
+
+    assert seen.shape == ((300, 200) if whole else (160, 160))
+
+
+def test_square_larger_than_the_image_is_the_whole_image() -> None:
+    mask = np.zeros((96, 96), dtype=bool)
+    mask[20:40, 20:40] = True
+
+    assert np.ones(mask.shape)[network_tile(mask, 256)].shape == (96, 96)

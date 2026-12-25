@@ -29,6 +29,7 @@ MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao 
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
 
 SURFACE_PIXELS = 25  # khoảng 1 mm²: vài pixel lẻ không đủ để nghi ngờ
+TILE_MARGIN = 8  # pixel; mạng cần thấy một chút khay quanh vật
 
 
 class Verdict(str, Enum):
@@ -87,6 +88,22 @@ def part_region(part: np.ndarray) -> np.ndarray:
     from_left = np.maximum.accumulate(part, axis=1)
     from_right = np.maximum.accumulate(part[:, ::-1], axis=1)[:, ::-1]
     return from_left & from_right
+
+
+def network_tile(part: np.ndarray, side: int) -> tuple[slice, slice]:
+    """Phần ảnh đưa cho mạng: ô vuông cạnh ``side`` có vật ở giữa, không ra ngoài ảnh.
+
+    Vật không vừa ô thì lấy cả ảnh. Phải giống network_tile trong cpp/src/inspector.cpp.
+    """
+    spans = [np.flatnonzero(part.any(axis=other)) for other in (1, 0)]
+    lengths = [int(span[-1] - span[0] + 1) for span in spans]
+    if max(lengths) + 2 * TILE_MARGIN > side or side > min(part.shape):
+        return slice(0, part.shape[0]), slice(0, part.shape[1])
+    starts = [
+        min(max(int(span[0]) + length // 2 - side // 2, 0), total - side)
+        for span, length, total in zip(spans, lengths, part.shape)
+    ]
+    return slice(starts[0], starts[0] + side), slice(starts[1], starts[1] + side)
 
 
 def surface_score(probability: np.ndarray, region: np.ndarray) -> float:

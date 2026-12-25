@@ -32,6 +32,7 @@ class NetworkModel:
     review: float  # điểm bề mặt cao hơn mức này: cần người xem
     brightness_min: float  # độ xám trung vị của vật; ngoài khoảng là ảnh màu hỏng
     brightness_max: float
+    tile: int  # pixel; mạng chỉ nhìn ô vuông cạnh này quanh vật
 
 
 def _call(arguments: Sequence[object]) -> None:
@@ -74,6 +75,7 @@ def build_model(
         options += ["--network", network.onnx, "--review-network", repr(float(network.review))]
         options += ["--brightness-min", repr(float(network.brightness_min))]
         options += ["--brightness-max", repr(float(network.brightness_max))]
+        options += ["--network-tile", network.tile]
     _call(["build-model", *options, *xyz_paths])
 
 

@@ -42,7 +42,7 @@ std::vector<uchar> unpack(const cv::Mat& packed, int size) {
 
 Appearance read_appearance(const cv::FileNode& node) {
     for (const char* name : {"network", "network_bytes", "review", "brightness_min",
-                             "brightness_max", "width", "height"}) {
+                             "brightness_max", "width", "height", "tile"}) {
         if (node[name].empty()) {
             throw std::runtime_error(std::string("mạng nhìn bề mặt thiếu ") + name);
         }
@@ -53,7 +53,8 @@ Appearance read_appearance(const cv::FileNode& node) {
             double(node["review"]),
             double(node["brightness_min"]),
             double(node["brightness_max"]),
-            {int(node["width"]), int(node["height"])}};
+            {int(node["width"]), int(node["height"])},
+            int(node["tile"])};
 }
 
 Model read_model(const cv::FileStorage& file) {
@@ -157,7 +158,7 @@ void save_model(const std::string& path, const Model& model) {
             const Appearance& item = *model.appearance;
             file << "appearance" << "{" << "review" << item.review << "brightness_min"
                  << item.brightness_min << "brightness_max" << item.brightness_max << "width"
-                 << item.image_size.width << "height" << item.image_size.height
+                 << item.image_size.width << "height" << item.image_size.height << "tile" << item.tile
                  << "network_bytes" << int(item.network.onnx().size()) << "network"
                  << pack(item.network.onnx()) << "}";
         }

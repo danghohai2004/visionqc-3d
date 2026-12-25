@@ -4,6 +4,7 @@ import json
 import shutil
 import sys
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -278,6 +279,28 @@ def blind(monkeypatch, small_nets) -> None:
     monkeypatch.setattr(
         "visionqc.appearance.probability", lambda nets, rgb, heat: np.zeros(heat.shape)
     )
+
+
+def test_scoring_shows_the_network_only_the_tile(small_nets, monkeypatch) -> None:
+    """Ngưỡng chỉ đúng khi điểm được tính trên đúng phần ảnh mà chương trình C++ cho mạng xem."""
+    part = _square_part("000")
+    mask = np.zeros_like(part.mask)
+    mask[50:80, 40:70] = True
+    rgb = part.rgb.copy()
+    rgb[60:65, 45:50] = 250
+    shapes = []
+
+    def fake_probability(nets, rgb, heat):
+        shapes.append((rgb.shape, heat.shape))
+        return (rgb[..., 0] > 200).astype(float)
+
+    monkeypatch.setattr("visionqc.appearance.probability", fake_probability)
+    monkeypatch.setattr("visionqc.appearance.CROP", 48)
+
+    scores = train_network._scores([], [replace(part, rgb=rgb, mask=mask, region=mask)])
+
+    assert shapes == [((48, 48, 3), (48, 48))]
+    assert scores.tolist() == [[part.score], [1.0]]
 
 
 def test_each_half_is_judged_by_networks_that_never_saw_it(

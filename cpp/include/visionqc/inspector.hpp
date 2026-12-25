@@ -27,6 +27,7 @@ struct Appearance {
     double review;  // điểm bề mặt cao hơn mức này: người xem lại
     double brightness_min, brightness_max;  // độ xám trung vị của vật; ngoài khoảng là ảnh hỏng
     cv::Size image_size;                    // cỡ ảnh lúc học
+    int tile;  // pixel; mạng chỉ nhìn ô vuông cạnh này quanh vật, hoặc cả image_size nếu vật không vừa
 };
 
 struct Model {

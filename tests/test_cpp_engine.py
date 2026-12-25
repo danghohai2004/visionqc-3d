@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(
 )
 THRESHOLD = 0.5
 DATA = Path(__file__).resolve().parents[1] / "cpp/tests/data"
-MARKER = cpp_engine.NetworkModel(DATA / "marker.onnx", 0.5, 40.0, 220.0)  # chỉ nghi ngờ pixel đỏ
+MARKER = cpp_engine.NetworkModel(DATA / "marker.onnx", 0.5, 40.0, 220.0, 144)  # chỉ nghi ngờ pixel đỏ
 RED, YELLOW, GREY = (255, 0, 0), (255, 255, 0), 120
 REJECT = 0.9  # vết lõm 0,8 mm nằm giữa hai ngưỡng, vết lõm 2 mm vượt cả hai
 
@@ -314,6 +314,7 @@ def _network_options(**changes) -> list:
         "--review-network": MARKER.review,
         "--brightness-min": MARKER.brightness_min,
         "--brightness-max": MARKER.brightness_max,
+        "--network-tile": MARKER.tile,
     } | {f"--{name.replace('_', '-')}": value for name, value in changes.items()}
     return [str(word) for pair in options.items() if pair[1] is not None for word in pair]
 
@@ -321,9 +322,11 @@ def _network_options(**changes) -> list:
 @pytest.mark.parametrize(
     "changes",
     [
-        *({name: None} for name in ("network", "review_network", "brightness_min", "brightness_max")),
+        *({name: None} for name in ("network", "review_network", "brightness_min", "brightness_max", "network_tile")),
         {"review_network": 1},
         {"brightness_min": 230},
+        {"network_tile": 144.5},
+        {"network_tile": 208},  # lớn hơn ảnh
         {"network": DATA / "nan.onnx"},
         {"network": DATA / "make_data.py"},
         {"network": DATA / "none.onnx"},

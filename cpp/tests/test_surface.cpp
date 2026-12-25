@@ -28,7 +28,14 @@ Model model(const std::string& network = "marker.onnx") {
                                                  make_template(make_scene(5))};
     Model instance{templates, 7, 0.5};
     instance.appearance = Appearance{SurfaceNetwork(read_bytes(network)), 0.5, 40, 220,
-                                     {kSize, kSize}};
+                                     {kSize, kSize}, kSize};
+    return instance;
+}
+
+// Vật dài 120 pixel; cộng lề 8 pixel mỗi bên thì vừa ô 144.
+Model tiled(int side, const std::string& network = "marker.onnx") {
+    Model instance = model(network);
+    instance.appearance->tile = side;
     return instance;
 }
 
@@ -151,6 +158,43 @@ TEST(Inspect, BadColourImageIsUnmeasurable) {
     EXPECT_EQ(inspect(make_scene(), model(), dark_tray).verdict, Verdict::OK);
 }
 
+TEST(Inspect, NetworkSeesOnlyTheTileAroundThePart) {
+    // Mạng này nhìn rộng 20 pixel quanh mỗi điểm. Ô nhỏ thì nó không thấy dải đỏ bên trái vật.
+    const cv::Mat3f xyz = make_scene(0);
+    cv::Mat3b bgr = picture();
+    bgr(cv::Rect(0, 0, 26, kSize)) = kRed;  // ô 144 bắt đầu từ cột 28
+    const Model whole = model("wide.onnx"), small = tiled(144, "wide.onnx");
+    const double clean = inspect(xyz, small, picture()).appearance.value();
+    EXPECT_GT(inspect(xyz, whole, bgr).appearance.value(), clean + 1e-4);
+    EXPECT_EQ(inspect(xyz, small, bgr).appearance.value(), clean);
+}
+
+TEST(Inspect, MarkSeenInTheTileIsReportedInImagePixels) {
+    const cv::Mat3b bgr = marked({68, 100});
+    const Inspection whole = inspect(make_scene(), model(), bgr);
+    const Inspection small = inspect(make_scene(), tiled(144), bgr);
+    EXPECT_EQ(small.verdict, Verdict::REVIEW);
+    EXPECT_NEAR(small.appearance.value(), whole.appearance.value(), 1e-6);
+    ASSERT_EQ(small.defects.size(), 1u);
+    EXPECT_EQ(small.defects[0].row, whole.defects[0].row);
+    EXPECT_EQ(small.defects[0].col, whole.defects[0].col);
+}
+
+TEST(Inspect, PartTooLongForTheTileIsSeenInTheWholeImage) {
+    // Cắt mất một đầu của vật thì mạng không thấy lỗi ở đó mà vẫn báo OK.
+    for (const int left : {44, 156}) {
+        const Inspection result = inspect(make_scene(), tiled(96), marked({left, 100}));
+        EXPECT_EQ(result.verdict, Verdict::REVIEW) << left;
+        EXPECT_NEAR(result.defects.at(0).col, left, 6);
+    }
+}
+
+TEST(Inspect, RefusesAnUnusableTile) {
+    for (const int side : {0, -16, kSize + 16}) {
+        EXPECT_THROW(inspect(make_scene(), tiled(side), picture()), std::invalid_argument) << side;
+    }
+}
+
 TEST(Inspect, RefusesToGuessAboutColour) {
     const cv::Mat3f xyz = make_scene();
     EXPECT_THROW(inspect(xyz, model()), std::invalid_argument) << "thiếu ảnh";
@@ -224,6 +268,25 @@ TEST(InspectFrame, ImageOfTheTrainingSizeIsSeenAsItIs) {
     EXPECT_EQ(parts[0].inspection.appearance, inspect(xyz, wide, bgr).appearance);
 }
 
+TEST(InspectFrame, SeesTheSameTileAsASingleImage) {
+    // Vật lệch về bên phải; dải đỏ sát bên trái ô chỉ thấy được khi nhìn cả ảnh.
+    const cv::Mat3f xyz = make_frame({kSize, kSize}, {{32, 25, 0}});
+    cv::Mat3b bgr = picture();
+    bgr(cv::Rect(0, 0, 54, kSize)) = kRed;
+    const Model small = tiled(144, "wide.onnx");
+    const auto parts = inspect_frame(xyz, small, bgr);
+    ASSERT_EQ(parts.size(), 1u);
+    EXPECT_EQ(parts[0].inspection.appearance, inspect(xyz, small, bgr).appearance);
+    EXPECT_NE(parts[0].inspection.appearance, inspect(xyz, model("wide.onnx"), bgr).appearance);
+}
+
+TEST(InspectFrame, PartTooLongForTheTileIsStillInspected) {
+    const auto parts = inspect_frame(three_parts(), tiled(96), marked({270 - 56, 100}, {540, 200}));
+    ASSERT_EQ(parts.size(), 3u);
+    EXPECT_EQ(parts[0].inspection.verdict, Verdict::OK);
+    EXPECT_EQ(parts[1].inspection.reason, "appearance");
+}
+
 TEST(InspectFrame, NeighbourIsHiddenFromTheNetwork) {
     // Hai vật cách nhau 3 mm, vật bên phải đỏ rực.
     const cv::Mat3f xyz = make_frame({340, 200}, {{25, 25, 0}, {58, 25, 0}});
@@ -247,6 +310,7 @@ TEST(InspectFrame, FrameSmallerThanTheTrainingImageStillWorks) {
 TEST(InspectFrame, PartThatDoesNotFitTheNetworkImageIsNeverOk) {
     Model narrow = model();
     narrow.appearance->image_size = {96, 96};  // vật dài 120 pixel
+    narrow.appearance->tile = 96;
     for (const PartResult& part : inspect_frame(three_parts(), narrow, picture({540, 200}))) {
         EXPECT_EQ(part.inspection.verdict, Verdict::UNMEASURABLE);
         EXPECT_EQ(part.inspection.reason, "part_out_of_view");

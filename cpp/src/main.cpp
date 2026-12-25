@@ -32,7 +32,8 @@ constexpr const char* kUsage =
     "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
     "                       [--min-height <mm>] [--review-mm <mm>]\n"
     "                       [--network <mạng.onnx> --review-network <0–1>\n"
-    "                        --brightness-min <x> --brightness-max <x>] <xyz.tiff...>\n"
+    "                        --brightness-min <x> --brightness-max <x>\n"
+    "                        --network-tile <pixel>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
     "                   [--rgb-dir <thư mục>] [--heatmap-dir <thư mục>] [--multi] <xyz.tiff...>\n"
     "  --rgb-dir: nơi có ảnh màu <tên file XYZ>.png; phải có khi mô hình có mạng\n"
@@ -87,6 +88,14 @@ double to_number(const std::string& name, const std::string& text) {
         throw std::invalid_argument(name + " phải là số lớn hơn 0, nhận được: " + text);
     }
     return value;
+}
+
+int to_whole_number(const std::string& name, const std::string& text) {
+    const double value = to_number(name, text);
+    if (value != std::floor(value) || value > 1e6) {
+        throw std::invalid_argument(name + " phải là số nguyên");
+    }
+    return int(value);
 }
 
 std::string quote(const std::string& text) {
@@ -195,7 +204,8 @@ std::ofstream open_log(const std::string& path) {
 
 // Mạng và các giới hạn của nó phải đi cùng nhau. Cỡ ảnh lúc học lấy từ các mẫu tham chiếu.
 std::optional<Appearance> read_network(const Arguments& arguments) {
-    const char* names[] = {"--network", "--review-network", "--brightness-min", "--brightness-max"};
+    const char* names[] = {"--network", "--review-network", "--brightness-min", "--brightness-max",
+                           "--network-tile"};
     if (std::none_of(std::begin(names), std::end(names),
                      [&](const char* name) { return arguments.options.count(name); })) {
         return {};
@@ -204,14 +214,18 @@ std::optional<Appearance> read_network(const Arguments& arguments) {
     const auto number = [&](const char* name) { return to_number(name, arguments.require(name)); };
     const double review = number("--review-network");
     const double darkest = number("--brightness-min"), brightest = number("--brightness-max");
+    const int tile = to_whole_number("--network-tile", arguments.require("--network-tile"));
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Không mở được " + path);
     const cv::Size size = load_xyz(arguments.files.front()).size();
     Appearance appearance{
-        SurfaceNetwork({std::istreambuf_iterator<char>(file), {}}), review, darkest, brightest, size};
+        SurfaceNetwork({std::istreambuf_iterator<char>(file), {}}), review, darkest, brightest, size,
+        tile};
     check_appearance(appearance);
-    // Chạy thử một lần: mạng không hợp với cỡ ảnh này thì phải biết ngay, không đợi tới trạm.
-    appearance.network.probability(cv::Mat3b::zeros(size), cv::Mat1d::zeros(size));
+    // Chạy thử: mạng không hợp với hai cỡ ảnh này thì phải biết ngay, không đợi tới trạm.
+    for (const cv::Size& seen : {size, cv::Size(tile, tile)}) {
+        appearance.network.probability(cv::Mat3b::zeros(seen), cv::Mat1d::zeros(seen));
+    }
     return appearance;
 }
 
@@ -228,11 +242,7 @@ int build_model(const Arguments& arguments) {
         }
     }
     if (const std::string text = arguments.get("--nearest"); !text.empty()) {
-        const double value = to_number("--nearest", text);
-        if (value != std::floor(value) || value > 1e6) {
-            throw std::invalid_argument("--nearest phải là số nguyên");
-        }
-        model.nearest = int(value);
+        model.nearest = to_whole_number("--nearest", text);
     }
     if (const std::string text = arguments.get("--cluster-radius"); !text.empty()) {
         model.limits.cluster_radius_mm = to_number("--cluster-radius", text);
@@ -358,7 +368,8 @@ int main(int argc, char** argv) {
             return build_model(parse(argc, argv, {"--out", "--threshold", "--nearest",
                                                   "--cluster-radius", "--max-missing", "--min-height",
                                                   "--review-mm", "--network", "--review-network",
-                                                  "--brightness-min", "--brightness-max"}));
+                                                  "--brightness-min", "--brightness-max",
+                                                  "--network-tile"}));
         }
         if (command == "inspect") {
             return inspect_files(
