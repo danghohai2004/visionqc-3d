@@ -4,10 +4,7 @@ Máy bắt được 50 trên 85 lỗi của ốc siết cáp, trước đó là 
 trong 21 cái tốt. Đổi lại, trên tắc kê máy sót 3 trên 104 lỗi và loại nhầm 1 trên 26 cái tốt,
 trước đó là 0 và 0.
 
-![Kết quả mới trên ốc siết cáp](../images/cable_gland.jpg)
-
-*Ảnh phỏng theo MVTec 3D-AD, CC BY-NC-SA 4.0. Hàng dưới: càng sáng là càng lệch so với
-hàng tốt. Lỗ nhỏ và chỗ ren mòn trong ảnh này vẫn bị sót.*
+Đây là con số lúc xong giai đoạn 4. Lỗ nhỏ và ren mòn được giải quyết ở [giai đoạn 5](giai-doan-5.md).
 
 ## Chuyện gì đã xảy ra
 

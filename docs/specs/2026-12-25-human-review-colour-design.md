@@ -1,6 +1,7 @@
 # Thêm ảnh màu và kết luận "cần người xem" — Thiết kế
 
-Ngày: 2026-12-25 · Trạng thái: đang làm, không có mạng vì [cổng ở bước 1 không đạt](../thu-nghiem/anh-mau-va-nguoi-xem.md)
+Ngày: 2026-12-25 · Trạng thái: đã làm xong. Mạng học từ lỗi giả không đạt [cổng](../thu-nghiem/anh-mau-va-nguoi-xem.md);
+mạng đang dùng học theo [thiết kế sau](2026-12-25-speed-and-real-defects-design.md). Mức sót ≤ 1% ở mục 2 **chưa đạt**
 
 Bản này bổ sung cho [thiết kế bộ kiểm tra](2026-12-24-visionqc-inspection-design.md). Dòng
 "Deep learning 2D, ONNX: chưa có số đo nào đòi hỏi" ở mục 2 của bản đó không còn đúng: phép

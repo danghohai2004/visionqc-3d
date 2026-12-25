@@ -1,6 +1,6 @@
 # Đo nhanh hơn, và học từ lỗi thật — Thiết kế
 
-Ngày: 2026-12-25 · Trạng thái: đã duyệt, chưa làm
+Ngày: 2026-12-25 · Trạng thái: đã làm xong, đạt mọi mức ở mục 2
 
 Tiếp nối [thiết kế ảnh màu và người xem](2026-12-25-human-review-colour-design.md). Mọi số đo dẫn ở đây nằm
 trong [bản ghi thử nghiệm](../thu-nghiem/anh-mau-va-nguoi-xem.md).
