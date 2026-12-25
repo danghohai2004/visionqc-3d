@@ -209,3 +209,30 @@ sản phẩm, nhưng `cable_gland` kém hơn (p95 0,063 mm) nên không giữ.
 
 Lần duyệt cuối: `cable_gland` đạt cả bốn điều kiện; `dowel` trượt điều kiện 2, p95 0,0213 mm so với mức
 0,02. Cách chạy được giữ nguyên từ đây.
+
+### Kết quả trên `validation` (2026-12-25, chạy một lần): `cable_gland` đạt, `dowel` không đạt
+
+| | Cần | `dowel` | `cable_gland` |
+|---|---|---|---|
+| Khung tách đúng số con | mọi khung | 38/38 | 24/24 |
+| Vị trí lệch nhiều nhất | ≤ 2 mm | 0,13 mm | 0,17 mm |
+| Điểm lệch so với đo riêng, mốc 95% | ≤ 0,02 mm | **0,027 mm, trượt** | 0,015 mm |
+| Lệch nhiều nhất | | 0,088 mm | 0,071 mm |
+| Kết luận đổi khi điểm cách ngưỡng hơn 0,02 mm | 0 | **1/170, trượt** | 0/115 |
+| Hai con bị gộp mà ra `OK` | 0 | 0/76 | 0/35 |
+| Mẫu tốt bị giữ lại, trung bình bốn hướng | ≤ 7/34 và ≤ 5/23 | 5,0 | 2,0 |
+
+Ở `dowel` có hai lượt đổi kết luận, đều là mẫu tốt, đổi giữa `OK` và `REVIEW`; một lượt có điểm sát ngưỡng
+nên được phép. Không mẫu mang lỗi giả nào đổi kết luận, và không mẫu nào thành `NG` oan.
+
+**Nguyên nhân: chưa chắc chắn.** Khi bóc bốn ca tệ nhất của `dowel` trên `train`, bỏ hết các con bên cạnh
+thì ba ca vẫn lệch như cũ. Điểm đổi theo phần khay quanh sản phẩm nhiều hơn là theo con bên cạnh. Chưa biết
+điều này nằm ở phép đo hay ở khay ghép.
+
+**Mức 0,02 mm được đặt từ một lần thử chỉ có sáu con,** nên có thể quá chặt cho 170 lượt. Mức đó vẫn giữ
+nguyên, vì nới ra sau khi thấy kết quả thì cổng không còn ý nghĩa.
+
+Độ lệch giữa ảnh ghép và ảnh quét gốc (mốc 95%: 0,053 và 0,035 mm) lớn hơn độ lệch do có con bên cạnh: ảnh
+ghép chỉ gần đúng với ảnh thật.
+
+**Kết luận.** Theo quy tắc đã chốt: dừng, chưa công bố khả năng kiểm tra nhiều con.

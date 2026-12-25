@@ -411,7 +411,7 @@ def inspect_frames(paths, model, threshold, workers) -> list[list[dict]]: ...   
 - Ghép khung: đưa từng con về hệ mặt khay, xoay, dời vào ô, lấp khay phẳng, rồi đổi sang mét với z ngược dấu
   bằng phép quay **không** đổi hướng đặt trên ảnh. Quay nhầm 180° làm điểm đổi tới 0,1 mm.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```cpp
 TEST(InspectFrame, EachPartGetsItsOwnVerdict)        // 6 con, con thứ 3 bị lõm: chỉ con đó NG, đúng vị trí
@@ -430,8 +430,8 @@ def test_multi_writes_one_row_per_part(...): ...              # khung trống: m
 def test_composed_part_scores_like_the_original(...): ...     # turns = 0: lệch ≤ 0,02 mm
 ```
 
-- [ ] **Bước 2: Viết code**, kiểm tra chung, commit `feat: inspect several parts in one frame`.
-- [ ] **Bước 3: Chạy cổng của mục 12** bằng `scripts/evaluate_frames.py`, cho cả hai sản phẩm, mỗi mẫu tốt
+- [x] **Bước 2: Viết code**, kiểm tra chung, commit `feat: inspect several parts in one frame`.
+- [x] **Bước 3: Chạy cổng của mục 12** bằng `scripts/evaluate_frames.py`, cho cả hai sản phẩm, mỗi mẫu tốt
   `validation` xuất hiện ở đủ bốn hướng. Ghi kết quả dù đạt hay không, commit
   `docs: gate result for frames with several parts`. **Trượt thì dừng và báo lại.**
 
