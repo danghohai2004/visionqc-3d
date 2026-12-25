@@ -321,10 +321,10 @@ def test_gate_needs_all_three_conditions(): ...
 def test_gate_refuses_a_third_run(tmp_path): ...   # gate.json có 2 mục → SystemExit, không huấn luyện
 ```
 
-- [ ] **Bước 2: Viết code, commit, rồi mới chạy cổng.** Huấn luyện hạt giống 0, 1, 2 với số bước đã
+- [x] **Bước 2: Viết code, commit, rồi mới chạy cổng.** Huấn luyện hạt giống 0, 1, 2 với số bước đã
   chọn; quyết định theo hạt giống 0, công bố cả ba.
-- [ ] **Bước 3: Xem ảnh** của vài lỗi bị sót và mọi mẫu tốt bị giữ lại, ghi nguyên nhân.
-- [ ] **Bước 4:** ghi kết quả vào bản ghi thử nghiệm dù đạt hay không; commit
+- [x] **Bước 3: Xem ảnh** của vài lỗi bị sót và mọi mẫu tốt bị giữ lại, ghi nguyên nhân.
+- [x] **Bước 4:** ghi kết quả vào bản ghi thử nghiệm dù đạt hay không; commit
   `docs: gate result for the surface network`.
 
 **DỪNG và báo kết quả.** Không đạt lần đầu thì đề xuất đúng một thay đổi dựa trên nguyên nhân đã thấy,

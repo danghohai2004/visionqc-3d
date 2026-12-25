@@ -86,4 +86,51 @@ Ngưỡng lấy từ nhóm chỉnh ngưỡng, sao cho 10% mẫu tốt ở nhóm 
 
 Chạy tối đa hai lần, ghi lại cả hai. Không đạt thì không đưa mạng vào chương trình C++.
 
-Kết quả: chưa chạy.
+### Lần 1 (2026-12-25): không đạt
+
+Quyết định theo hạt giống 0, như đã chốt. Hạt giống 2 đạt cả ba điều kiện, nhưng chọn lại hạt giống
+sau khi xem kết quả thì cổng không còn ý nghĩa.
+
+| Không ra `OK`, trên 184 lần | Cần | **Hạt giống 0** | 1 | 2 | Chỉ đo hình dạng |
+|---|---|---|---|---|---|
+| Vết sần Ø 3 mm | ≥ 166 | 180 | 181 | 182 | 16 |
+| Vết sần Ø 7 mm | ≥ 166 | 184 | 184 | 184 | 16 |
+| Vết xước 5 mm | ≥ 166 | **150, trượt** | 177 | 175 | 16 |
+| Vết xước 10 mm | ≥ 166 | **153, trượt** | 177 | 178 | 16 |
+| Lồi Ø 4 mm | ≥ 24 | 76 | 95 | 74 | 27 |
+| Cụt Ø 3 mm | ≥ 171 | 176 | 175 | 175 | 174 |
+| Mẫu tốt bị giữ lại | ≤ 5/23 | 5 | 6, trượt | 4 | 2 |
+| Kết luận | | **Không đạt** | Không đạt | Đạt | |
+
+**Cách đếm trên làm số đẹp hơn thực tế.** Mẫu tốt vốn đã bị giữ lại thì vết nào đặt lên nó cũng được
+đếm là bắt được. Chỉ đếm trên những mẫu vốn ra `OK`:
+
+| Bắt được | **Hạt giống 0** | 1 | 2 | Chỉ đo hình dạng |
+|---|---|---|---|---|
+| Vết sần Ø 3 mm | 140/144 (97%) | 98% | 99% | 0% |
+| Vết sần Ø 7 mm | 144/144 (100%) | 100% | 100% | 0% |
+| Vết xước 5 mm | 110/144 (76%) | 95% | 94% | 0% |
+| Vết xước 10 mm | 113/144 (78%) | 96% | 96% | 0% |
+| Lồi Ø 4 mm | 39/144 (27%) | 35% | 28% | 7% |
+| Cụt Ø 3 mm | 136/144 (94%) | 93% | 94% | 94% |
+
+Điều kiện của cổng giữ nguyên như đã chốt, nhưng mọi kết quả sau này phải ghi kèm cách đếm này. Bảng
+ở mục 2 cũng bị ảnh hưởng: 6/68 mẫu chỉnh bị giữ lại, nên có sẵn 9%.
+
+**Vì sao sót vết xước** (hạt giống 0, 65 lần sót):
+
+- 35 lần mạng đã thấy rõ, nhưng bước làm mượt kéo điểm xuống. Vết xước rộng khoảng hai pixel; dù mạng
+  tô đúng từng pixel thì trung bình trong ô 5×5 cũng chỉ khoảng 0,5–0,6, dưới ngưỡng 0,73.
+- 19 lần mạng không thấy, 11 lần chỉ thấy yếu.
+
+**Điều chưa ổn, kể cả ở phần đạt:**
+
+- Mẫu tốt bị giữ lại là 4–6/23 (17–26%), trong khi mục tiêu là 10%. Nhóm này nhỏ, nhưng cả ba lần đều cao.
+- Ngưỡng điểm bề mặt dao động từ 0,04 đến 0,73 giữa ba hạt giống, vì nó do vài mẫu tốt cao điểm nhất
+  quyết định.
+- Lồi 1 mm vẫn bị sót khoảng 70%. Điều kiện số 2 chỉ đòi không kém hơn trước.
+- Vết giả vẽ bằng máy tính, chưa có số nào trên lỗi thật.
+
+**Đề xuất cho lần 2, chưa chạy:** chỉ đổi cách tính điểm bề mặt, từ trung bình ô 5×5 sang 25 pixel đáng
+ngờ nhất trên vật, để vết mảnh không bị thiệt. Đề xuất này có sau khi đã xem lỗi bị sót trên chính các
+mẫu của cổng, nên lần 2 nếu đạt là bằng chứng yếu hơn lần 1.
