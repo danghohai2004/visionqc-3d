@@ -5,7 +5,14 @@ import pytest
 
 from scenes import SIZE, make_scene
 from visionqc.baseline3d import Limits, make_template
-from visionqc.inspection import Verdict, find_defects, inspect
+from visionqc.inspection import (
+    Verdict,
+    brightness,
+    find_defects,
+    inspect,
+    part_region,
+    surface_score,
+)
 
 THRESHOLD = 0.5
 
@@ -172,3 +179,40 @@ def test_hole_without_returned_points_is_ng(templates) -> None:
     assert result.verdict is Verdict.NG
     peak = result.defects[0]
     assert np.hypot(peak.row - 100, peak.col - 100) <= 10
+
+
+def test_part_region_covers_lost_points_inside_the_part() -> None:
+    part = np.zeros((6, 10), dtype=bool)
+    part[2, [3, 4, 7]] = True  # hàng 2 mất điểm ở cột 5 và 6
+    part[4, 5] = True
+
+    expected = np.zeros_like(part)
+    expected[2, 3:8] = True
+    expected[4, 5] = True
+    np.testing.assert_array_equal(part_region(part), expected)
+
+
+def test_surface_score_ignores_marks_off_the_part() -> None:
+    probability, region = np.zeros((40, 40)), np.zeros((40, 40), dtype=bool)
+    region[10:30, 10:30] = True
+    probability[0:5, 0:5] = 1.0
+
+    assert surface_score(probability, region) == 0.0
+
+
+def test_surface_score_averages_a_5x5_window() -> None:
+    probability, region = np.zeros((40, 40)), np.ones((40, 40), dtype=bool)
+    probability[20, 20] = 1.0
+    assert surface_score(probability, region) == pytest.approx(1 / 25)
+
+    probability[:] = 1.0
+    assert surface_score(probability, region) == pytest.approx(1.0)
+
+
+def test_brightness_is_the_median_grey_on_the_part_only() -> None:
+    rgb, part = np.full((20, 20, 3), 255, np.uint8), np.zeros((20, 20), dtype=bool)
+    part[5:15, 5:15] = True
+    rgb[part] = (200, 100, 50)
+    rgb[5, 5:15] = 255  # một hàng lóa sáng không kéo lệch trung vị
+
+    assert brightness(rgb, part) == pytest.approx(0.299 * 200 + 0.587 * 100 + 0.114 * 50, abs=1)

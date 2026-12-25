@@ -82,6 +82,15 @@ def split_train(train: list[Sample], count: int) -> tuple[list[Sample], list[Sam
     )
 
 
+def split_held_out(held_out: list[Sample]) -> tuple[list[Sample], list[Sample]]:
+    """Chia phần còn lại của train: 3/5 để huấn luyện mạng, 2/5 để chỉnh ngưỡng."""
+    ordered = sorted(held_out, key=lambda sample: sample.stem)
+    return (
+        [sample for i, sample in enumerate(ordered) if i % 5 < 3],
+        [sample for i, sample in enumerate(ordered) if i % 5 >= 3],
+    )
+
+
 def build_templates(samples: list[Sample], workers: int, limits: Limits) -> list[Template]:
     with get_context("spawn").Pool(workers) as pool:
         return pool.map(partial(_template_of, limits), samples)

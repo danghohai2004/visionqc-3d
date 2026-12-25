@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import evaluate_3d  # noqa: E402
 from characterize_3d import unseen_parts  # noqa: E402
-from evaluate_3d import choose_references, output_dir  # noqa: E402
+from evaluate_3d import choose_references, output_dir, split_held_out  # noqa: E402
 from inspect_dataset import check_labels  # noqa: E402
 
 
@@ -76,3 +76,13 @@ def test_unseen_parts_are_late_and_never_references() -> None:
 
     assert parts and all(int(part.stem) >= 120 for part in parts)
     assert not set(parts) & set(references)
+
+
+def test_good_parts_are_split_three_to_two() -> None:
+    parts = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(175)]
+
+    learn, tune = split_held_out(parts)
+
+    assert (len(learn), len(tune)) == (105, 70)
+    assert not set(learn) & set(tune) and set(learn) | set(tune) == set(parts)
+    assert split_held_out(parts[::-1]) == (learn, tune)  # thứ tự đầu vào không ảnh hưởng

@@ -177,7 +177,7 @@ def review_limits(scores: ArrayLike, share: float) -> list[float]: ...
     # để tỉ lệ mẫu có ít nhất một điểm lớn hơn ngưỡng của nó không vượt quá share.
 
 # inspection.py
-def part_region(scene: Scene) -> np.ndarray: ...       # từ pixel đầu tới pixel cuối của vật ở mỗi hàng
+def part_region(part: np.ndarray) -> np.ndarray: ...   # từ pixel đầu tới pixel cuối của vật ở mỗi hàng
 def surface_score(probability: np.ndarray, region: np.ndarray) -> float: ...
 def brightness(rgb: np.ndarray, part: np.ndarray) -> float: ...    # trung vị độ xám trên vật
 
@@ -185,7 +185,7 @@ def brightness(rgb: np.ndarray, part: np.ndarray) -> float: ...    # trung vị 
 def split_held_out(held_out: list[Sample]) -> tuple[list[Sample], list[Sample]]: ...   # học, chỉnh
 ```
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_one_score_keeps_the_requested_share():
@@ -202,10 +202,10 @@ def test_good_parts_are_split_three_to_two():
     # 175 mẫu → 105 và 70; không trùng; thứ tự đầu vào không ảnh hưởng (xếp theo stem trước)
 ```
 
-- [ ] **Bước 2: Viết code.** `part_region` tách từ `_missing_share`, và `_missing_share` dùng lại nó.
+- [x] **Bước 2: Viết code.** `part_region` tách từ `_missing_share`, và `_missing_share` dùng lại nó.
   `split_held_out`: xếp theo `stem`, vị trí `i % 5 < 3` vào nhóm học. `brightness` dùng công thức xám
   của PIL (`convert("L")`), cùng công thức với OpenCV, lệch tối đa 1 mức do làm tròn.
-- [ ] **Bước 3:** kiểm tra chung, commit `feat: paired review limits and surface score`.
+- [x] **Bước 3:** kiểm tra chung, commit `feat: paired review limits and surface score`.
 
 ### Task 4: Tạo dữ liệu huấn luyện
 

@@ -197,7 +197,7 @@ def _splat(pixels: np.ndarray, values: np.ndarray, shape: tuple[int, int]) -> np
     return image
 
 
-def _box_mean(image: np.ndarray, size: int) -> np.ndarray:
+def box_mean(image: np.ndarray, size: int) -> np.ndarray:
     half = size // 2
     total = np.pad(image, ((half + 1, half), (half + 1, half))).cumsum(0).cumsum(1)
     window = total[size:, size:] - total[:-size, size:] - total[size:, :-size]
@@ -258,8 +258,8 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
     extra_map[tuple(pixels[index].T)] = np.min(extra, axis=0)
     return np.maximum.reduce(
         [
-            _box_mean(extra_map, SMOOTH_PIXELS),
-            _box_mean(np.min(cuts, axis=0), CUT_PIXELS),
-            _box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
+            box_mean(extra_map, SMOOTH_PIXELS),
+            box_mean(np.min(cuts, axis=0), CUT_PIXELS),
+            box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
         ]
     )

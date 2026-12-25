@@ -12,14 +12,24 @@ from enum import Enum
 import numpy as np
 import open3d as o3d
 from numpy.lib.stride_tricks import sliding_window_view
+from PIL import Image
 
-from visionqc.baseline3d import Limits, Scene, Template, deviation_map, read_scene
+from visionqc.baseline3d import (
+    Limits,
+    Scene,
+    Template,
+    box_mean,
+    deviation_map,
+    read_scene,
+)
 from visionqc.mvtec3d import valid_mask
 
 # Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
 MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
 MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
+
+SURFACE_WINDOW = 5  # pixel, khoảng 1 mm: một pixel lẻ không đủ để nghi ngờ
 
 
 class Verdict(str, Enum):
@@ -72,6 +82,23 @@ def _without_specks(mask: np.ndarray) -> np.ndarray:
     return sliding_window_view(np.pad(core, 1), (3, 3)).any((-1, -2))
 
 
+def part_region(part: np.ndarray) -> np.ndarray:
+    """Từ pixel đầu tới pixel cuối của vật trên mỗi hàng, kể cả chỗ mất điểm ở giữa."""
+    from_left = np.maximum.accumulate(part, axis=1)
+    from_right = np.maximum.accumulate(part[:, ::-1], axis=1)[:, ::-1]
+    return from_left & from_right
+
+
+def surface_score(probability: np.ndarray, region: np.ndarray) -> float:
+    """Điểm bề mặt: xác suất lỗi đã làm mượt, lấy lớn nhất trong vùng vật."""
+    return float(box_mean(probability.astype(np.float64), SURFACE_WINDOW)[region].max())
+
+
+def brightness(rgb: np.ndarray, part: np.ndarray) -> float:
+    """Độ xám trung vị trên vật, để nhận ra đèn tắt hoặc ảnh cháy sáng."""
+    return float(np.median(np.asarray(Image.fromarray(rgb).convert("L"))[part]))
+
+
 def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     """Phần điểm bị mất so với vật, lấy giá trị lớn hơn của hai cách đo.
 
@@ -79,9 +106,7 @@ def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     Mất cả mảng: mảng trống lớn nhất trong ảnh, vì nó có thể che một đầu vật
     hoặc một vật lạ mà cách đầu không thấy.
     """
-    from_left = np.maximum.accumulate(mask, axis=1)
-    from_right = np.maximum.accumulate(mask[:, ::-1], axis=1)[:, ::-1]
-    span = from_left & from_right
+    span = part_region(mask)
     scattered = (span & ~valid).sum() / span.sum()
     # Không bỏ đốm lẻ thì một khay lấm tấm sẽ nối thành một mảng lớn.
     lost = np.argwhere(_without_specks(~valid))
