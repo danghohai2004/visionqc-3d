@@ -267,6 +267,19 @@ Khoảng 88% thời gian một nhân của `cable_gland` là tìm điểm gần 
 9 ảnh, mọi nhân): `cable_gland` 1,01 → 0,75 giây, `dowel` không đổi, 0,22 giây. Một nhân: `cable_gland`
 5,0 → 3,6 giây.
 
-Chỗ còn lại đáng làm nhất là bước gom cụm: 1,1 giây và chỉ dùng một nhân. Kể cả bỏ hẳn được bước này
-và giữ thay đổi thứ hai thì vẫn còn khoảng 3,2 giây; muốn dưới 3 giây trên máy này phải giảm số lượt khớp,
-tức là có thể đổi kết quả đo.
+Chỗ còn lại: bước gom cụm mất 1,1 giây và chỉ dùng một nhân.
+
+### Thử nháp sau đó: bảng tra điểm gần nhất (chưa đưa vào chương trình)
+
+Tính sẵn cho mỗi mẫu tham chiếu một lưới ô vuông, mỗi ô nhớ điểm gần tâm ô nhất. Lúc khớp chỉ tra bảng;
+phép đo cuối vẫn tìm chính xác. Mẫu `train`, mọi nhân:
+
+| | Hiện tại | Ô 0,5 mm | Ô 0,25 mm |
+|---|---|---|---|
+| 6 con `cable_gland` | 5,2 s | 2,3 s | 2,3 s |
+| 6 con `dowel` | 1,5 s | 0,83 s | 0,83 s |
+| Điểm lệch nhiều nhất, 14 mẫu mỗi sản phẩm | | 0,045 mm | 0,017 mm |
+| Đổi kết luận | | 1/28 | 1/28 |
+
+Như vậy 3 giây là đạt được mà không phải bớt lượt khớp. Đổi lại điểm thay đổi quá mức 0,005 mm, nên phải
+lấy lại ngưỡng và kiểm tra lại khả năng bắt lỗi trước khi dùng.
