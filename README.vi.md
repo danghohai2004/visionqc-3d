@@ -27,18 +27,19 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 |---|---|---|---|---|
 | `dowel` (tắc kê) | Hình dạng | **3/104** | 1/26 | 0/26 |
 | `cable_gland` (ốc siết cáp) | Hình dạng | 30/87 | 0/21 | 0/21 |
-| `cable_gland` | Hình dạng và ảnh màu | **2/87** | 3/21 | 0/21 |
+| `cable_gland` | Hình dạng và ảnh màu | **1/87**, có thể thành 2 khi ảnh hơi kém đi | 1–2/21 | 0/21 |
 
 Đọc các số này cần dè dặt:
 
-- **Ít mẫu.** Với độ tin cậy 95%, tỉ lệ sót thật dưới 7,3% (`dowel`) và dưới 7,1% (`cable_gland` có ảnh màu). Chưa chứng minh được là dưới 1%.
-- **Kết quả có ảnh màu là chấm chéo.** Ảnh lỗi được chia đôi. Mạng học nửa này thì chấm nửa kia, chấm đúng một lần, theo mức đã viết trước. Số hàng tốt là trung bình của hai nửa (4 và 2).
+- **Ít mẫu.** Với độ tin cậy 95%, tỉ lệ sót thật dưới 7,3% (`dowel`) và dưới 7,1% (`cable_gland` có ảnh màu, tính là sót 2). Chưa chứng minh được là dưới 1%.
+- **Kết quả có ảnh màu là chấm chéo.** Ảnh lỗi được chia đôi. Mạng học nửa này thì chấm nửa kia, theo mức đạt đã viết trước. Một nửa giữ lại 2 con tốt, nửa kia 1 con.
 - **Không so được với các bài báo về bộ dữ liệu này**, vì họ chỉ học từ hàng tốt.
+- **Đây là lần chấm thứ hai trên cùng ảnh lỗi.** Mạng đầu tiên sót 2 và giữ lại 4 và 2 con tốt, nhưng hỏng khi ảnh có nhiễu (xem bên dưới), nên phải học lại và chấm lại. Hơn kém một lỗi trên 87 là may rủi, không phải tiến bộ.
 - **Mạng giao đi không có số của riêng nó.** Nó đã học mọi ảnh lỗi, nên không còn ảnh nào để chấm.
 - **Bộ ảnh `test` đã được chấm nhiều lần** bằng các bản cũ, nên không còn hoàn toàn khách quan.
 - Ngưỡng được đặt để giữ lại khoảng 10% hàng tốt cho người xem. Đó là một lựa chọn: xem lại ít hơn thì sót nhiều hơn.
 
-### `cable_gland`: từ không đo được tới sót 2
+### `cable_gland`: từ không đo được tới sót 1–2
 
 | Bước | Lỗi bị sót, trên 87 |
 |---|---|
@@ -47,6 +48,7 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 | Bề mặt bị che khuất không còn bị tính là thiếu vật liệu | 35 |
 | Ca gần ngưỡng được chuyển cho người thay vì cho qua | 30 |
 | Thêm mạng nhỏ nhìn ảnh màu và bản đồ lệch | 2 |
+| Cho mạng đó học thêm ảnh xấu | 1 |
 
 Riêng phép đo hình dạng khó đi xa hơn nữa. Các con tốt vốn đã lệch nhau tới 0,3 mm, và phần lớn lỗ thủng, ren mòn lệch ít hơn mức đó. Trên ảnh màu thì nhìn thấy dễ dàng.
 
@@ -54,10 +56,10 @@ Riêng phép đo hình dạng khó đi xa hơn nữa. Các con tốt vốn đã 
 |---|---|---|
 | Cong | 0/21 | 0/21 |
 | Khuyết | 4/22 | 1/22 |
-| Thủng | 13/22 | 1/22 |
+| Thủng | 13/22 | 0/22 |
 | Hỏng ren | 13/22 | 0/22 |
 
-Hai cột dùng ngưỡng hơi khác nhau (0,327 mm, và 0,363 mm cộng với mạng). Khi lấy ngưỡng từ cùng một nhóm hàng tốt thì bản chỉ đo hình dạng sót 22, bản có mạng sót 2. Có tám lỗi nằm giữa 0,310 và 0,327 mm, nên kết quả đo hình dạng rất nhạy với ngưỡng.
+Hai cột dùng ngưỡng hơi khác nhau (0,327 mm, và 0,363 mm cộng với mạng). Khi lấy ngưỡng từ cùng một nhóm hàng tốt thì bản chỉ đo hình dạng sót 22, bản có mạng sót 1. Có tám lỗi nằm giữa 0,310 và 0,327 mm, nên kết quả đo hình dạng rất nhạy với ngưỡng.
 
 **Những cách đã thử và bỏ,** vì không đạt mức đặt trước: PatchCore (anomalib) trên ảnh màu; và một mạng chỉ học từ lỗi giả, trượt cả hai lượt vì kết quả thay đổi quá nhiều giữa các lần huấn luyện. Chi tiết trong [bản ghi thử nghiệm](docs/thu-nghiem/anh-mau-va-nguoi-xem.md).
 

@@ -113,6 +113,7 @@ Cách này cũng bỏ hẳn việc chọn hạt giống. Tốn thêm khoảng 0,
 Báo cáo ghi kèm bản chỉ đo hình dạng trên cùng các ảnh, từng loại lỗi, cận trên 95%, và số bắt được chỉ tính
 trên phần mạng thêm vào. Không đạt thì `cable_gland` dùng bản chỉ đo hình dạng, README ghi là chưa đủ để dùng ở
 trạm. **Không chạy lần hai:** mọi ảnh lỗi đều đã dùng.
+(Sau này đã chạy lần hai, vì mạng đầu hỏng khi ảnh có nhiễu; lý do và cả hai kết quả ở mục 11 của bản ghi thử nghiệm.)
 
 **Mạng giao đi.** Nếu đạt, huấn luyện lại ba mạng với cả 87 lỗi. Con số công bố vẫn là của hai nửa, vì mạng
 giao đi không còn lỗi nào chưa thấy để chấm.

@@ -27,18 +27,19 @@ MVTec 3D-AD test images. A defect counts as missed when it gets OK, because then
 |---|---|---|---|---|
 | `dowel` (wall plug) | Shape | **3 / 104** | 1 / 26 | 0 / 26 |
 | `cable_gland` | Shape | 30 / 87 | 0 / 21 | 0 / 21 |
-| `cable_gland` | Shape and colour | **2 / 87** | 3 / 21 | 0 / 21 |
+| `cable_gland` | Shape and colour | **1 / 87**, up to 2 on slightly poorer images | 1–2 / 21 | 0 / 21 |
 
 Please read these with the following in mind:
 
-- **The samples are small.** With 95% confidence, the true miss rate is below 7.3% for `dowel` and below 7.1% for `cable_gland` with colour. This does not show that fewer than 1% are missed.
-- **The colour result comes from cross-checking.** The defect images were split into two halves. Networks trained on one half were scored on the other, once, against limits written down beforehand. The good parts are the average of the two halves (4 and 2).
+- **The samples are small.** With 95% confidence, the true miss rate is below 7.3% for `dowel` and below 7.1% for `cable_gland` with colour (counting 2 missed). This does not show that fewer than 1% are missed.
+- **The colour result comes from cross-checking.** The defect images were split into two halves. Networks trained on one half were scored on the other, against pass levels written down beforehand. One half held 2 good parts, the other 1.
 - **It cannot be compared with published results on this dataset**, which train on good parts only.
+- **This is the second scoring on the same defect images.** The first network missed 2 and held 4 and 2 good parts, but failed on noisy images (see below), so it was retrained and scored again. One defect more or less out of 87 is chance, not progress.
 - **The delivered network has no score of its own.** It was trained on all the defect images, so none are left to test it on.
 - **The test images were scored several times** with earlier versions during development, so they are not fully independent any more.
 - The limits are set so that about 10% of good parts are held for a person. That is a choice: fewer checks mean more missed defects.
 
-### `cable_gland`: from unusable to 2 missed
+### `cable_gland`: from unusable to 1 or 2 missed
 
 | Step | Defects missed, of 87 |
 |---|---|
@@ -47,6 +48,7 @@ Please read these with the following in mind:
 | Surface hidden from the camera no longer counts as missing material | 35 |
 | Parts close to the limit go to a person instead of passing | 30 |
 | Small network that looks at the colour image and the shape map | 2 |
+| The same network, also trained on degraded images | 1 |
 
 The shape check alone cannot get much further. Good parts already differ from each other by up to 0.3 mm, and most holes and worn threads change the shape by less than that. In the colour image they are easy to see.
 
@@ -54,10 +56,10 @@ The shape check alone cannot get much further. Good parts already differ from ea
 |---|---|---|
 | Bent | 0 / 21 | 0 / 21 |
 | Cut | 4 / 22 | 1 / 22 |
-| Hole | 13 / 22 | 1 / 22 |
+| Hole | 13 / 22 | 0 / 22 |
 | Thread | 13 / 22 | 0 / 22 |
 
-The two columns use slightly different limits (0.327 mm and 0.363 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 2. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
+The two columns use slightly different limits (0.327 mm and 0.363 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 1. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
 
 **What did not work.** Two approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images, and a network trained only on simulated damage. The network failed both rounds, because its result changed too much from one training run to the next. The full record, in Vietnamese, is in [docs/thu-nghiem](docs/thu-nghiem/).
 
