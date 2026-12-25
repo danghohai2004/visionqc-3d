@@ -6,13 +6,34 @@ C++ đọc file ONNX bằng OpenCV.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch import Tensor, nn
+from torch.nn import functional as F
+from torch.utils.data import DataLoader, Dataset
+
+from visionqc.synthetic import SURFACE_KINDS, paint_defect
 
 MAX_HEAT_MM = 2.0  # lệch hơn mức này thì phép đo hình dạng đã tự loại
+
+# Mạng chỉ học các kiểu ở dòng đầu. Các kiểu ở dòng sau để dành cho cổng kiểm tra,
+# nếu không thì chỉ biết mạng nhớ được lỗi giả, không biết nó có nhận ra lỗi lạ.
+LEARNED = ("stain", "patch", "dent", "hollow", "lost")
+UNSEEN = ("rough", "scratch", "bulge", "cut")
+SURFACE_SIZES = {  # mm; vết xước tính theo chiều dài
+    "stain": (1.5, 8.0),
+    "patch": (2.0, 8.0),
+    "rough": (2.0, 8.0),
+    "scratch": (3.0, 12.0),
+}
+BATCH = 8
+MAX_MARKS = 4  # số vết màu nhiều nhất trên một ảnh học
+CROP = 256  # pixel; đủ chứa trọn vật, bỏ bớt khay đen
+SHIFT = 20  # pixel; ô cắt lệch ngẫu nhiên quanh tâm vật
+VISIBLE_MM = 0.2  # lỗi hình dạng làm bản đồ lệch tăng ít hơn mức này thì mạng không thể thấy
 
 
 def network_input(rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
@@ -46,6 +67,8 @@ class SurfaceNet(nn.Module):
         )
         self.merge = nn.ModuleList(_block(2 * width, width) for width in widths[-2::-1])
         self.head = nn.Conv2d(base, 1, 1)
+        # Khởi đầu coi gần như mọi pixel là tốt (1% là lỗi), vì lỗi luôn chiếm rất ít pixel.
+        nn.init.constant_(self.head.bias, -4.6)
 
     def forward(self, x: Tensor) -> Tensor:
         """(N, 4, H, W) → logit (N, 1, H, W)."""
@@ -71,3 +94,126 @@ def export_onnx(net: SurfaceNet, path: Path, size: tuple[int, int] = (400, 400))
         opset_version=11,
         dynamo=False,  # bộ xuất mới mặc định ghi opset 18, mới hơn OpenCV 4.6
     )
+
+
+def draw_example(
+    part, others: Sequence, kinds: Sequence[str], rng: np.random.Generator
+) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Tạo một ảnh học từ mẫu tốt ``part``: các kiểu lỗi có trên ảnh, đầu vào, mask lỗi.
+
+    Một phần tư số ảnh không có lỗi. Ảnh còn lại có thể mang một lỗi hình dạng đo sẵn và
+    tới MAX_MARKS vết màu: mỗi ảnh chỉ một vết thì lỗi quá thưa, mạng học mãi không thấy.
+    ``part`` và ``others`` là các mẫu do ``scripts/train_network.py`` đo; ``others`` để
+    lấy mảnh dán.
+    """
+    rgb, heat, mask, faults = part.rgb, part.heat, np.zeros_like(part.mask), []
+    if rng.random() < 0.25:
+        return faults, network_input(rgb, heat), mask
+    shapes = [
+        fault
+        for fault in part.shapes
+        if fault.kind in kinds
+        and np.isfinite(fault.score)
+        and (fault.heat - part.heat)[fault.mask].max() > VISIBLE_MM
+    ]
+    if shapes and rng.random() < 0.5:
+        fault = shapes[rng.integers(len(shapes))]
+        heat, mask = fault.heat, fault.mask
+        faults.append(fault.kind)
+    surface = [kind for kind in kinds if kind in SURFACE_KINDS]
+    for _ in range(rng.integers(0 if faults else 1, MAX_MARKS + 1) if surface else 0):
+        kind = str(rng.choice(surface))
+        other = others[rng.integers(len(others))]
+        donor = (other.rgb, other.mask) if rng.random() < 0.5 else None
+        size = rng.uniform(*SURFACE_SIZES[kind])
+        rgb, mark = paint_defect(rgb, part.mask, part.ground_xy, kind, size, rng, donor)
+        mask = mask | mark
+        faults.append(kind)
+    return faults, network_input(rgb, heat), mask
+
+
+class _Examples(Dataset):
+    """Ảnh học thứ ``i`` chỉ phụ thuộc hạt giống và ``i``, không phụ thuộc số tiến trình."""
+
+    def __init__(self, parts: Sequence, kinds: Sequence[str], count: int, seed: int) -> None:
+        self.parts, self.kinds, self.count, self.seed = parts, kinds, count, seed
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __getitem__(self, i: int) -> tuple:
+        rng = np.random.default_rng((self.seed, i))
+        part = self.parts[rng.integers(len(self.parts))]
+        _, x, mask = draw_example(part, self.parts, self.kinds, rng)
+        # Xoay lệch làm ảnh hơi nhòe, nên một nửa chỉ xoay tròn góc vuông để giữ nét.
+        turns = rng.integers(4) + rng.uniform() * rng.integers(2)
+        center = np.round(np.argwhere(part.mask).mean(axis=0) + rng.uniform(-SHIFT, SHIFT, 2))
+        return (
+            np.concatenate([x, mask[None]], dtype=np.float32),
+            np.float32(turns),
+            center[::-1].astype(np.float32),
+            np.float32(rng.uniform(0.85, 1.15)),
+        )
+
+
+def crop_part(images: Tensor, turns: Tensor, centers: Tensor) -> Tensor:
+    """Cắt ô vuông quanh ``centers`` (cột, hàng), xoay ``turns`` góc vuông; chỗ trống tô 0."""
+    side = images.shape[-1]
+    size = min(CROP, side)
+    angles, shift = turns * torch.pi / 2, centers * 2 / side - 1
+    cos, sin = angles.cos() * size / side, angles.sin() * size / side
+    rows = [cos, -sin, shift[:, 0], sin, cos, shift[:, 1]]
+    matrix = torch.stack(rows, dim=1).view(-1, 2, 3)
+    grid = F.affine_grid(matrix, [*images.shape[:2], size, size], align_corners=False)
+    return F.grid_sample(images, grid, align_corners=False)
+
+
+def _loss(logits: Tensor, target: Tensor) -> Tensor:
+    """BCE cho từng pixel, cộng Dice để vết nhỏ không bị nền lấn át."""
+    seen = logits.sigmoid()
+    overlap = (2 * (seen * target).sum() + 1) / (seen.sum() + target.sum() + 1)
+    return F.binary_cross_entropy_with_logits(logits, target) + 1 - overlap
+
+
+def train(
+    parts: Sequence,
+    kinds: Sequence[str],
+    steps: int,
+    seed: int,
+    base: int = 12,
+    device: str | None = None,
+    workers: int = 0,
+) -> SurfaceNet:
+    """Huấn luyện từ đầu. Tốc độ học giảm dần về 0, nên bản học 2.000 bước không phải
+    là bản học 4.000 bước dừng giữa chừng.
+    """
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(seed)
+    net = SurfaceNet(base).to(device).train()
+    optimizer = torch.optim.AdamW(net.parameters())
+    schedule = torch.optim.lr_scheduler.OneCycleLR(optimizer, 2e-3, total_steps=steps)
+    scaler = torch.amp.GradScaler(enabled=device == "cuda")
+    batches = DataLoader(_Examples(parts, kinds, steps * BATCH, seed), BATCH, num_workers=workers)
+    for batch in batches:
+        images, turns, centers, light = (item.to(device) for item in batch)
+        images = crop_part(images, turns, centers)
+        color = (images[:, :3] * light[:, None, None, None]).clamp(max=1)
+        target = (images[:, 4:] > 0.5).float()
+        with torch.autocast(device, torch.float16, enabled=device == "cuda"):
+            logits = net(torch.cat([color, images[:, 3:4]], dim=1))
+        loss = _loss(logits.float(), target)
+        optimizer.zero_grad()
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+        schedule.step()
+    return net.eval()
+
+
+@torch.no_grad()
+def probability(net: SurfaceNet, rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
+    """Xác suất lỗi của từng pixel (H, W); mạng phải ở chế độ eval()."""
+    if net.training:
+        raise ValueError("Phải gọi net.eval() trước khi chấm điểm")
+    x = torch.from_numpy(network_input(rgb, heat))[None].to(next(net.parameters()).device)
+    return net(x).sigmoid()[0, 0].cpu().numpy()

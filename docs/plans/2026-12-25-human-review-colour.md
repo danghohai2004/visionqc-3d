@@ -221,7 +221,7 @@ def test_good_parts_are_split_three_to_two():
 class Part:                # một mẫu tốt đo được
     stem: str; rgb: np.ndarray; heat: np.ndarray; score: float
     mask: np.ndarray; region: np.ndarray; ground_xy: np.ndarray
-    shapes: list[ShapeFault]     # kind, heat, mask, score của mỗi lỗi hình dạng giả
+    shapes: list[ShapeFault]     # kind, heat, mask, region, score của mỗi lỗi hình dạng giả
 
 def load_group(folder: Path, group: str) -> list[Part]: ...    # group: "learn", "tune", "gate"
 ```
@@ -235,10 +235,10 @@ Lưu ở `results/<sản phẩm>/network/data/`. Mỗi mẫu tốt có một l�
 | `gate` | 8 × `bulge` Ø 4 mm cao 1 mm, 8 × `cut` Ø 3 mm |
 
 Với `cable_gland` là khoảng 1.380 lần đo, mỗi lần 5,3 giây một nhân: chừng 15–20 phút với 8 tiến
-trình, chạy ở nền.
+trình, chạy ở nền. (Đo thật: 31 phút, vì tám tiến trình tranh nhau bộ nhớ.)
 
-- [ ] **Bước 1: Viết test** với chương trình C++ và cảnh `make_scene`. Mở đầu file bằng
-  `pytest.importorskip("torch")`, vì script này dùng `appearance.py`.
+- [x] **Bước 1: Viết test** với chương trình C++ và cảnh `make_scene`. Script chỉ nạp
+  PyTorch khi huấn luyện, nên test này chạy được cả trên CI.
 
 ```python
 def test_unmeasurable_parts_are_left_out_and_counted(): ...
@@ -246,11 +246,11 @@ def test_unfinished_data_is_not_used(tmp_path): ...    # xoá index.json → loa
 def test_groups_do_not_share_parts(): ...
 ```
 
-- [ ] **Bước 2: Viết code.** `index.json` ghi sau cùng, gồm số mẫu mỗi nhóm và mẫu bị bỏ; `load_group`
+- [x] **Bước 2: Viết code.** `index.json` ghi sau cùng, gồm số mẫu mỗi nhóm và mẫu bị bỏ; `load_group`
   chỉ đọc khi có file này. Hạt giống của lỗi thứ `j` trên mẫu thứ `i` là `(i, j)`.
-- [ ] **Bước 3:** chạy cho `cable_gland`. Phải thấy: `learn` 103, `tune` 68, `gate` 23 mẫu đo được, 5
+- [x] **Bước 3:** chạy cho `cable_gland`. Phải thấy: `learn` 103, `tune` 68, `gate` 23 mẫu đo được, 5
   mẫu bị bỏ kèm lý do. Khác số này thì tìm nguyên nhân trước.
-- [ ] **Bước 4:** kiểm tra chung, commit `feat: training data from good parts`.
+- [x] **Bước 4:** kiểm tra chung, commit `feat: training data from good parts`.
 
 ### Task 5: Huấn luyện và chọn số bước
 
@@ -262,13 +262,13 @@ def test_groups_do_not_share_parts(): ...
 LEARNED = ("stain", "patch", "dent", "hollow", "lost")
 UNSEEN = ("rough", "scratch", "bulge", "cut")
 
-def train(parts, kinds, steps, seed, on_step=None) -> SurfaceNet: ...
+def train(parts, kinds, steps, seed, base=12, device=None, workers=0) -> SurfaceNet: ...
 def probability(net: SurfaceNet, rgb: np.ndarray, heat: np.ndarray) -> np.ndarray: ...   # (H, W)
 ```
 
 Lệnh `python scripts/train_network.py steps --config <yaml>` ghi `steps.json`.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_training_never_draws_an_unseen_kind(): ...    # ghi lại kiểu của 500 lượt lấy mẫu
@@ -276,13 +276,14 @@ def test_same_seed_gives_the_same_network(): ...       # 3 bước, base=2, CPU
 def test_network_learns_one_obvious_mark(): ...        # base=2, 200 bước: trong vết > 0,5, ngoài < 0,5
 ```
 
-- [ ] **Bước 2: Viết code.** Mỗi ảnh học: một nửa số lần không có lỗi, nửa còn lại chọn đều một kiểu
-  trong `kinds`. Cỡ lấy đều trong khoảng: `stain` 1,5–8 mm, `patch` 2–8, `rough` 2–8, `scratch` 3–12;
-  hai kiểu sau chỉ dùng ở Task 12. Xoay góc bất kỳ, nhân độ sáng 0,85–1,15. Khởi đầu với BCE + Dice, AdamW 1e-3, 8 ảnh mỗi
-  lượt, độ chính xác hỗn hợp. Được đổi các giá trị này theo nhóm `learn` và `tune`; ghi lại mọi lần đổi.
-- [ ] **Bước 3: Chọn số bước** với hạt giống 0, tối đa 6.000 bước. Cứ 500 bước đo trên `tune`: tỉ lệ
-  lỗi giả kiểu đã học không ra `OK` khi 10% mẫu tốt bị giữ lại. Lấy mốc cao nhất; bằng nhau thì lấy mốc
-  sớm hơn. **Không đọc nhóm `gate`.**
+- [x] **Bước 2: Viết code.** Một phần tư số ảnh học không có lỗi; ảnh còn lại có tới bốn vết màu và có
+  thể kèm một lỗi hình dạng. Cỡ lấy đều trong khoảng: `stain` 1,5–8 mm, `patch` 2–8, `rough` 2–8,
+  `scratch` 3–12; hai kiểu sau chỉ dùng ở Task 12. Bỏ lỗi hình dạng không hiện trên bản đồ lệch. Cắt
+  ô 256×256 quanh vật, xoay góc bất kỳ, nhân độ sáng 0,85–1,15. BCE + Dice, AdamW, tốc độ học tăng tới
+  2e-3 rồi giảm về 0, 8 ảnh mỗi lượt, độ chính xác hỗn hợp. Lý do của từng lựa chọn nằm trong bản ghi.
+- [ ] **Bước 3: Chọn số bước** với hạt giống 0: huấn luyện riêng 4.000, 8.000 và 16.000 bước, đo trên
+  `tune` tỉ lệ lỗi giả kiểu đã học không ra `OK` khi 10% mẫu tốt bị giữ lại. Lấy số cao nhất; bằng nhau
+  thì lấy số bước ít hơn. **Không đọc nhóm `gate`.**
 - [ ] **Bước 4:** ghi đường cong vào bản ghi thử nghiệm; kiểm tra chung; commit
   `feat: train the surface network on simulated faults`.
 
@@ -312,7 +313,7 @@ def gate_passed(result: dict, max_held: int) -> dict[str, bool]: ...   # đúng 
 
 So bằng số lượng, không so bằng tỉ lệ: `0.91 - 0.93 >= -0.02` là sai vì làm tròn.
 
-- [ ] **Bước 1: Viết test.**
+- [x] **Bước 1: Viết test.**
 
 ```python
 def test_gate_needs_all_three_conditions(): ...
