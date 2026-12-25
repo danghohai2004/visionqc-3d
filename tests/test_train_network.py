@@ -302,6 +302,7 @@ def test_each_half_is_judged_by_networks_that_never_saw_it(
 
     monkeypatch.setattr(appearance, "train", recording_train)
     monkeypatch.setattr(appearance, "probability", recording_probability)
+    monkeypatch.setattr(train_network, "CONDITIONS", {})  # làm xấu ảnh thì mất dấu nhận ra ảnh
     run_real_gate(tmp_path, tiny_data, [["hole/001", "hole/002", "hole/003"]], steps=1)
 
     measured = {f"{defect.kind}/{defect.stem}" for defect in tiny_data.defects}
@@ -332,8 +333,37 @@ def test_gate_counts_every_defect_once(tiny_data, blind, tmp_path) -> None:
     assert result["status"] == "done"
 
 
-def _result(bent=0, cut=0, hole=0, held=0.0, bent_alone=0, cut_alone=0) -> dict:
+def test_gate_also_judges_degraded_images_with_the_clean_limits(
+    tiny_data, small_nets, tmp_path, monkeypatch
+) -> None:
+    """Mạng giả nghi mọi pixel sáng hơn 200: ảnh gốc chỉ lộ vùng lỗi (250), ảnh sáng lên lộ cả vật."""
+    monkeypatch.setattr(
+        "visionqc.appearance.probability",
+        lambda nets, rgb, heat: (rgb.min(axis=2) > 200).astype(float),
+    )
+    changes = {"mild/bright": lambda rgb: np.minimum(rgb * 2.0, 255).astype(np.uint8),
+               "severe/black": lambda rgb: np.zeros_like(rgb)}
+    monkeypatch.setattr(train_network, "CONDITIONS", changes)
+
+    result = run_real_gate(tmp_path, tiny_data, [], steps=1)
+
+    # Ảnh gốc: thấy mọi lỗi, và chỉ mẫu tốt không đo được bị giữ (mẫu thứ hai có điểm 0,4 mm).
+    assert result["missed_total"] == 0 and result["good_held"] == 2
+    assert result["conditions"]["mild/bright"] == {"tune_held": 20, "good_held": 3, "missed": 0}
+    # Ảnh đen: mạng không thấy gì, chỉ còn phép đo hình dạng, như test_gate_counts_every_defect_once.
+    assert result["conditions"]["severe/black"] == {"tune_held": 2, "good_held": 2, "missed": 12}
+    assert not result["passed"]["mild_images"]
+
+
+def _result(
+    bent=0, cut=0, hole=0, held=0.0, bent_alone=0, cut_alone=0, mild=(0, 0), severe=(0, 0)
+) -> dict:
     return {
+        "conditions": {
+            name: {"tune_held": tune_held, "good_held": 21, "missed": missed}
+            for name, (tune_held, missed) in (
+                ("mild/noise", mild), ("mild/jpeg", (0, 0)), ("severe/noise", severe))
+        },
         "missed": {"bent": [bent, 21], "cut": [cut, 22], "hole": [hole, 22], "thread": [0, 22]},
         "missed_by_shape_only": {"bent": bent_alone, "cut": cut_alone, "hole": 16, "thread": 14},
         "good_held": held,
@@ -341,10 +371,13 @@ def _result(bent=0, cut=0, hole=0, held=0.0, bent_alone=0, cut_alone=0) -> dict:
 
 
 def test_gate_conditions_at_their_edges() -> None:
-    everything = {"missed": True, "good": True, "bent_and_cut": True}
+    everything = {"missed": True, "good": True, "bent_and_cut": True, "mild_images": True}
 
-    assert real_gate_passed(_result(cut=2, cut_alone=2, hole=9, held=5.0)) == everything
-    assert real_gate_passed(_result(hole=12)) == {**everything, "missed": False}
+    assert real_gate_passed(_result(cut=2, cut_alone=2, hole=2, held=5.0, mild=(18, 8))) == everything
+    assert real_gate_passed(_result(hole=5)) == {**everything, "missed": False}
+    assert real_gate_passed(_result(mild=(19, 0))) == {**everything, "mild_images": False}
+    assert real_gate_passed(_result(mild=(0, 9))) == {**everything, "mild_images": False}
+    assert real_gate_passed(_result(severe=(91, 87))) == everything  # kiểu nặng chỉ để công bố
     assert real_gate_passed(_result(held=5.5)) == {**everything, "good": False}
     assert real_gate_passed(_result(cut=3, cut_alone=2)) == {**everything, "bent_and_cut": False}
     assert real_gate_passed(_result(bent=1, cut_alone=5)) == {**everything, "bent_and_cut": False}

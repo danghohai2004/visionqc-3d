@@ -15,6 +15,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset
 
+from visionqc.camera import degrade
 from visionqc.synthetic import SURFACE_KINDS, paint_defect
 
 MAX_HEAT_MM = 2.0  # lệch hơn mức này thì phép đo hình dạng đã tự loại
@@ -169,11 +170,13 @@ class _Examples(Dataset):
         # Xoay lệch làm ảnh hơi nhòe, nên một nửa chỉ xoay tròn góc vuông để giữ nét.
         turns = rng.integers(4) + rng.uniform() * rng.integers(2)
         center = np.round(np.argwhere(inside).mean(axis=0) + rng.uniform(-SHIFT, SHIFT, 2))
+        light = rng.uniform(0.85, 1.15)
+        rgb = degrade(np.round(x[:3].transpose(1, 2, 0) * 255).astype(np.uint8), rng)
         return (
-            np.concatenate([x, mask[None]], dtype=np.float32),
+            np.concatenate([network_input(rgb, x[3]), mask[None]], dtype=np.float32),
             np.float32(turns),
             center[::-1].astype(np.float32),
-            np.float32(rng.uniform(0.85, 1.15)),
+            np.float32(light),
         )
 
 

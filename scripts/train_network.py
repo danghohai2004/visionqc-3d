@@ -18,8 +18,8 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import shutil  # noqa: E402
 from collections import Counter  # noqa: E402
-from collections.abc import Sequence  # noqa: E402
-from dataclasses import dataclass  # noqa: E402
+from collections.abc import Callable, Sequence  # noqa: E402
+from dataclasses import dataclass, replace  # noqa: E402
 from functools import partial  # noqa: E402
 from multiprocessing import get_context  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -37,6 +37,7 @@ from inspect_dataset import (  # noqa: E402  (cũng thêm src/ vào sys.path)
 )
 from visionqc import cpp_engine  # noqa: E402
 from visionqc.baseline3d import NEAREST_TEMPLATES, Limits, read_scene  # noqa: E402
+from visionqc.camera import MILD, SEVERE  # noqa: E402
 from visionqc.evaluate import (  # noqa: E402
     review_limits,
     threshold_from_good,
@@ -77,7 +78,14 @@ FAULT_SIZES = {  # khoảng đường kính, khoảng độ sâu (mm)
 BASE, STEPS, SEEDS = 12, 16000, (0, 1, 2)  # cỡ mạng và số bước đã chọn ở các thử nghiệm trước
 WORKERS = 6  # tiến trình chuẩn bị ảnh học; không ảnh hưởng tới kết quả
 REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
-MAX_MISSED, MAX_GOOD_HELD = 11, 5
+MAX_MISSED, MAX_GOOD_HELD = 4, 5
+# Ảnh màu xấu đi: mọi kiểu nhẹ phải đạt, kiểu nặng chỉ để công bố. Ngưỡng vẫn lấy từ ảnh sạch.
+MAX_MILD_MISSED, MAX_MILD_HELD = 8, 18  # trên 87 lỗi thật và trên 91 mẫu tốt nhóm chỉnh
+CONDITIONS = {
+    f"{group}/{name}": change
+    for group, changes in (("mild", MILD), ("severe", SEVERE))
+    for name, change in changes.items()
+}
 MAX_GAP = 1e-3  # chênh lệch cho phép giữa điểm bề mặt của PyTorch và của chương trình C++
 SHAPE_KINDS = ("bent", "cut")  # phép đo hình dạng vốn đã bắt tốt, mạng không được làm kém đi
 
@@ -330,7 +338,7 @@ def _trained(folder: Path, label: str, data: GateData, names: list[str], steps: 
     from visionqc import appearance
 
     real = [defect for name, defect in zip(_names(data.defects), data.defects) if name in names]
-    recipe = {"steps": steps, "base": BASE, "real": _names(real)}
+    recipe = {"steps": steps, "base": BASE, "real": _names(real), "images": "degraded"}
     nets = []
     for seed in SEEDS:
         path = folder / f"real_{label}_seed{seed}.pt"
@@ -370,8 +378,21 @@ def _judge(nets: list, data: GateData, names: list[str]) -> dict:
     seen = _scores(nets, defects)
     limits = review_limits(tune, REVIEW_SHARE)
     shape_only = review_limits(tune[:1], REVIEW_SHARE)
+
+    def held(items: Sequence[Part | RealDefect], change: Callable) -> int:
+        changed = [replace(item, rgb=change(item.rgb)) for item in items]
+        return int(_not_ok(_scores(nets, changed), limits).sum())
+
     return {
         "limits": limits,
+        "conditions": {
+            name: {
+                "tune_held": held(data.tune, change),
+                "good_held": held(data.good, change) + data.good_refused,
+                "missed": len(defects) - held(defects, change),
+            }
+            for name, change in CONDITIONS.items()
+        },
         "shape_only_limit": shape_only[0],
         "tune_held": int(_not_ok(tune, limits).sum()),
         "good_held": int(_not_ok(good, limits).sum()) + data.good_refused,
@@ -390,12 +411,16 @@ def _judge(nets: list, data: GateData, names: list[str]) -> dict:
 
 
 def real_gate_passed(result: dict) -> dict[str, bool]:
-    """Ba điều kiện của cổng."""
+    """Bốn điều kiện của cổng."""
     missed, alone = result["missed"], result["missed_by_shape_only"]
+    mild = [seen for name, seen in result["conditions"].items() if name.startswith("mild/")]
     return {
         "missed": sum(count for count, _ in missed.values()) <= MAX_MISSED,
         "good": result["good_held"] <= MAX_GOOD_HELD,
         "bent_and_cut": all(missed[kind][0] <= alone[kind] for kind in SHAPE_KINDS),
+        "mild_images": all(
+            seen["missed"] <= MAX_MILD_MISSED and seen["tune_held"] <= MAX_MILD_HELD for seen in mild
+        ),
     }
 
 
@@ -424,6 +449,7 @@ def run_real_gate(
 
     missed = [name for name, defect in judged.items() if defect["ok"]]
     totals = per_kind(names)
+    both = result["halves"].values()
     result |= {
         "defects": len(names),
         "refused": data.refused,
@@ -434,6 +460,15 @@ def run_real_gate(
         # Lỗi bản chỉ đo hình dạng cho qua mà mạng giữ lại, và ngược lại.
         "gained": sorted(n for n, d in judged.items() if d["ok_by_shape_only"] and not d["ok"]),
         "lost": sorted(n for n, d in judged.items() if d["ok"] and not d["ok_by_shape_only"]),
+        # Mẫu tốt bị giữ: lấy nửa tệ hơn. Lỗi sót: cộng cả hai nửa, mỗi lỗi được chấm một lần.
+        "conditions": {
+            name: {
+                "tune_held": max(half["conditions"][name]["tune_held"] for half in both),
+                "good_held": max(half["conditions"][name]["good_held"] for half in both),
+                "missed": sum(half["conditions"][name]["missed"] for half in both),
+            }
+            for name in CONDITIONS
+        },
         "good_parts": len(data.good) + data.good_refused,
         "good_held": float(np.mean([half["good_held"] for half in result["halves"].values()])),
         "good_held_by_shape_only": float(

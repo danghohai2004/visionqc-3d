@@ -164,6 +164,20 @@ def test_training_images_are_cut_around_the_defective_part(parts) -> None:
     assert np.abs(np.mean(centres, axis=0) - 13.5).max() < 8  # tâm vật ở góc, không phải giữa ảnh
 
 
+def test_half_of_the_training_images_are_degraded(parts, monkeypatch) -> None:
+    """Chỉ ảnh màu bị làm xấu; bản đồ lệch, vùng lỗi, góc xoay và tâm cắt giữ nguyên."""
+    real = [_defect(f"{i:03}", i) for i in range(3)]
+    now = [_Examples(parts, LEARNED, 200, 0, real)[i] for i in range(200)]
+    monkeypatch.setattr("visionqc.appearance.degrade", lambda rgb, rng: rgb)
+    clean = [_Examples(parts, LEARNED, 200, 0, real)[i] for i in range(200)]
+
+    changed = [not np.array_equal(a[0][:3], b[0][:3]) for a, b in zip(now, clean)]
+    assert 70 < sum(changed) < 130
+    for a, b in zip(now, clean):
+        assert np.array_equal(a[0][3:], b[0][3:])
+        assert np.array_equal(a[1], b[1]) and np.array_equal(a[2], b[2]) and a[3] == b[3]
+
+
 def test_real_defects_change_what_is_learned(parts) -> None:
     without, again, with_real = (
         train(parts, LEARNED, steps=3, seed=0, base=2, device="cpu", real=real).state_dict()

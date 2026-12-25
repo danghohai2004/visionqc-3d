@@ -558,6 +558,7 @@ phần trăm so với mạng cũ cùng hạt giống.
 2. Từng kiểu trong 12 kiểu ảnh nhẹ: không quá 18/91 mẫu tốt nhóm chỉnh bị giữ lại (gấp đôi mức mong muốn), và không quá 8/87
    lỗi thật ra `OK`.
 
+- Mẫu tốt bị giữ lại tính theo nửa tệ hơn trong hai nửa, dùng ngưỡng lấy từ ảnh sạch.
 - **12 kiểu nhẹ:** sáng hơn 15%, tối hơn 15%, ngả vàng, hơi mờ, làm nét, nhiễu 3/255, JPEG 90, độ phân giải 75%, răng cưa;
   và ba kiểu **không có trong lúc học**: nhòe do chuyển động 3 pixel, đổi gamma, ảnh màu lệch 2 pixel so với ảnh 3D.
 - **5 kiểu nặng, chỉ công bố:** nhiễu 6/255, JPEG 70, mờ 1,2 pixel, tối hơn 30%, 0,2% pixel chết.
