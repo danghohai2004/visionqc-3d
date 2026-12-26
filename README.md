@@ -15,9 +15,9 @@ This is a prototype measured on a public benchmark. It has not been used in a fa
 
 [Tiếng Việt](README.vi.md)
 
-![Six cable glands: a good one marked OK, bent and cut ones marked NG, a small hole and a worn thread sent to review, and one shallow cut that is missed](docs/images/cable_gland.jpg)
+![Animation: six parts slide into view, then each one gets its answer, a ring where the defect is, and what is really wrong with it](docs/images/demo.gif)
 
-*Top: the marked picture for the reviewer. Red ring: the shape is off. Yellow ring: the network sees surface damage. Bottom: how far the surface is from the closest good parts. The hole and the thread damage barely show there, which is why this product needs colour. The last part has a shallow cut next to the thread that both checks miss. The networks used for this picture had not seen these parts. Images adapted from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
+*Red ring: the shape is off. Yellow ring: the network sees surface damage. The time shown is the measured one. Each scene has two good parts and one of each defect kind, picked at random with a fixed seed, not chosen by hand. None of the defects in these scenes is missed; over all test images some are, see [Results](#results). The networks had not seen these parts. The frames are composed from single scans, not filmed on a conveyor, and brightened for display. Images adapted from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
 
 ## Results
 
@@ -26,7 +26,7 @@ MVTec 3D-AD test images. A defect counts as missed when it gets OK, because then
 | Product | Uses | Defects missed | Good parts sent to review | Good parts rejected |
 |---|---|---|---|---|
 | `dowel` (wall plug) | Shape | **3 / 104** | 1 / 26 | 0 / 26 |
-| `cable_gland` | Shape | 30 / 87 | 0 / 21 | 0 / 21 |
+| `cable_gland` | Shape | 32 / 87 | 0 / 21 | 0 / 21 |
 | `cable_gland` | Shape and colour | **1 / 87**, up to 2 on slightly poorer images | 1–2 / 21 | 0 / 21 |
 
 Please read these with the following in mind:
@@ -34,12 +34,16 @@ Please read these with the following in mind:
 - **The samples are small.** With 95% confidence, the true miss rate is below 7.3% for `dowel` and below 7.1% for `cable_gland` with colour (counting 2 missed). This does not show that fewer than 1% are missed.
 - **The colour result comes from cross-checking.** The defect images were split into two halves. Networks trained on one half were scored on the other, against pass levels written down beforehand. One half held 2 good parts, the other 1.
 - **It cannot be compared with published results on this dataset**, which train on good parts only.
-- **This is the second scoring on the same defect images.** The first network missed 2 and held 4 and 2 good parts, but failed on noisy images (see below), so it was retrained and scored again. One defect more or less out of 87 is chance, not progress.
+- **This is the second scoring on the same defect images.** The first network missed 2 and held 4 and 2 good parts, but failed on noisy images (see below), so it was retrained and scored again. One defect more or less out of 87 is chance, not progress. The same networks were scored two more times, only to check that faster versions of the program were not worse.
 - **The delivered network has no score of its own.** It was trained on all the defect images, so none are left to test it on.
-- **The test images were scored several times** with earlier versions during development, so they are not fully independent any more.
+- **The test images were scored several times** during development, so they are not fully independent any more. The last time was to check that the faster alignment made nothing worse; no setting was chosen from it.
 - The limits are set so that about 10% of good parts are held for a person. That is a choice: fewer checks mean more missed defects.
 
 ### `cable_gland`: from unusable to 1 or 2 missed
+
+![Six cable glands: a good one marked OK, bent and cut ones marked NG, a small hole and a worn thread sent to review, and one shallow cut that is missed](docs/images/cable_gland.jpg)
+
+*Top: the marked picture for the reviewer. Red ring: the shape is off. Yellow ring: the network sees surface damage. Bottom: how far the surface is from the closest good parts. The hole and the thread damage barely show there, which is why this product needs colour. The last part has a shallow cut next to the thread that both checks miss. The networks used for this picture had not seen these parts. Images adapted from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
 
 | Step | Defects missed, of 87 |
 |---|---|
@@ -49,6 +53,7 @@ Please read these with the following in mind:
 | Parts close to the limit go to a person instead of passing | 30 |
 | Small network that looks at the colour image and the shape map | 2 |
 | The same network, also trained on degraded images | 1 |
+| Faster alignment, same networks | 1 |
 
 The shape check alone cannot get much further. Good parts already differ from each other by up to 0.3 mm, and most holes and worn threads change the shape by less than that. In the colour image they are easy to see.
 
@@ -56,22 +61,22 @@ The shape check alone cannot get much further. Good parts already differ from ea
 |---|---|---|
 | Bent | 0 / 21 | 0 / 21 |
 | Cut | 4 / 22 | 1 / 22 |
-| Hole | 13 / 22 | 0 / 22 |
-| Thread | 13 / 22 | 0 / 22 |
+| Hole | 14 / 22 | 0 / 22 |
+| Thread | 14 / 22 | 0 / 22 |
 
-The two columns use slightly different limits (0.327 mm, and 0.34 to 0.36 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 22 and the network version 1. Eight defects lie between 0.310 and 0.327 mm, so the shape result depends strongly on the limit.
+The two columns use slightly different limits (0.343 mm, and 0.351 mm plus the network). When both limits were chosen from the same good parts, shape alone missed 30 and the network version 1. Eight defects lie between 0.310 and 0.343 mm, so the shape result depends strongly on the limit.
 
 **Poorer colour images.** The first network held almost every good part as soon as the image had a little noise or compression, so it would hardly have worked with a real camera. It was trained again, with half of the training images made worse at random. Good parts held for a person, of 91 not used for training:
 
 | Colour image (changed by software) | First network | Current network |
 |---|---|---|
 | Original | 8 | 9 |
-| Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 10, 9, 12, 9 |
-| Eight other small changes, such as light, blur and resolution | 6–12 | 8–11 |
-| Strong noise, JPEG 70 | 91, 74 | 8, 8 |
-| 0.2% dead pixels | 91 | **62** |
+| Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 9, 9, 12, 9 |
+| Eight other small changes, such as light, blur and resolution | 6–12 | 7–10 |
+| Strong noise, JPEG 70 | 91, 74 | 7, 8 |
+| 0.2% dead pixels | 91 | **54** |
 
-Dead pixels still break it, so they must be repaired before the image reaches the program. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions.
+Dead pixels still break it, so they must be repaired before the image reaches the program. One cut that is caught on the original image by a small margin is missed on 11 of the 17 changed versions.
 
 **What did not work.** Two approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images, and a network trained only on simulated damage. The network failed both rounds, because its result changed too much from one training run to the next. The full record, in Vietnamese, is in [docs/thu-nghiem](docs/thu-nghiem/).
 
@@ -79,7 +84,7 @@ Dead pixels still break it, so they must be repaired before the image reaches th
 
 ![Five wall plugs: a good one marked OK, three defects marked NG, and a small contamination sent to review](docs/images/dowel.jpg)
 
-Of the 104 defects, 96 are NG, 5 go to review and 3 are missed: one bent part and two with a little dirt. Catching those three would mean holding 30% of the good parts.
+Of the 104 defects, 95 are NG, 6 go to review and 3 are missed: one bent part and two with a little dirt. Catching those three would mean holding 30% of the good parts.
 
 ### Smallest detectable defect
 
@@ -87,23 +92,23 @@ Simulated round defects of known size on good validation parts, **shape check on
 
 | `dowel` (34 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Dent, 1 mm deep | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) | 100% (≥ 92%) |
+| Dent, 1 mm deep | 88% (≥ 75%) | 97% (≥ 87%) | 97% (≥ 87%) | 100% (≥ 92%) |
 | Bump, 1 mm high | 65% (≥ 49%) | 91% (≥ 79%) | 97% (≥ 87%) | 97% (≥ 87%) |
-| Missing material | 85% (≥ 72%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Missing material | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
 
 | `cable_gland` (23 parts) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Dent, 1 mm deep | 43% (≥ 26%) | 65% (≥ 46%) | 78% (≥ 60%) | 87% (≥ 70%) |
-| Bump, 1 mm high | 9% (≥ 2%) | 61% (≥ 42%) | 74% (≥ 55%) | 78% (≥ 60%) |
+| Dent, 1 mm deep | 39% (≥ 22%) | 65% (≥ 46%) | 70% (≥ 50%) | 83% (≥ 65%) |
+| Bump, 1 mm high | 9% (≥ 2%) | 57% (≥ 38%) | 74% (≥ 55%) | 78% (≥ 60%) |
 | Missing material | 83% (≥ 65%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
-Before any defect was added, 3 of the 34 `dowel` parts and 2 of the 23 `cable_gland` parts already did not get OK, so up to 9 points of these figures are not real detections. Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was caught in 85% of the `dowel` and 26% of the `cable_gland` trials.
+Before any defect was added, 3 of the 34 `dowel` parts and 2 of the 23 `cable_gland` parts already did not get OK, so up to 9 points of these figures are not real detections. Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was caught in 85% of the `dowel` and 17% of the `cable_gland` trials. With the faster alignment the review limit of `cable_gland` came out 0.016 mm higher, and over all 17 simulated defects, on parts that passed before, the shape check now catches 61% instead of 64%. How much the colour image helps with such small dents and bumps has not been measured.
 
 ### Bad scans and repeatability
 
 - Empty tray, foreign object, 40% of points lost, part out of view (simulated): UNMEASURABLE in all 136 `dowel` and 92 `cable_gland` trials.
 - Good parts wrongly reported as UNMEASURABLE: 0 of 300 for `dowel`. For `cable_gland`, 5 of 199 training and validation parts and 0 of 21 test parts.
-- Same part turned, tilted and measured again with added noise (simulated): the score varies by 0.012 to 0.022 mm (standard deviation). None of the 40 cases changed its answer.
+- Same part turned, tilted and measured again with added noise (simulated): the score varies by 0.012 to 0.025 mm (standard deviation). None of the 40 cases changed its answer.
 
 ### Speed
 
@@ -111,19 +116,20 @@ Laptop with a Ryzen 7 5800H, no graphics card, including reading the files but n
 
 | | One part, all cores | Six parts in one frame, all cores | Six parts, one core |
 |---|---|---|---|
-| `dowel` | 0.10 s | 0.82 s | 2.9 s |
-| `cable_gland`, shape | 0.24 s | 1.67 s | 7.3 s |
-| `cable_gland`, shape and colour | 0.30 s | 2.0 s | 7.8 s |
+| `dowel` | 0.08 s | 0.52 s | 1.9 s |
+| `cable_gland`, shape | 0.15 s | 0.93 s | 4.3 s |
+| `cable_gland`, shape and colour | 0.21 s | **1.3 s** | 5.8 s |
 
-Loading the model takes another 0.6 s (`dowel`) to 2.5 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.49 GB of memory, with six parts in the frame.
+Loading the model takes another 0.5 s (`dowel`) to 2.4 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.48 GB of memory, with six parts in the frame.
 
 A Python reference of the shape check gives the same score as the C++ program, within 0.0001 mm, on all 711 scans compared, and refuses the same scans. The review limit exists only in the C++ program.
 
 ### Several parts in one frame
 
-`--multi` gives each separate part its own answer. This was tested on frames composed from single scans, not on a real conveyor, and before the last speed-up:
+`--multi` gives each separate part its own answer. This was tested on frames composed from single scans, not on a real conveyor:
 
-- `cable_gland` passed its check: every part was found, and no answer changed because of a neighbour. With colour, 2 of 176 answers differed from the same part photographed alone.
+- `cable_gland` with colour, tested with the current version: every part was found, and 2 of 176 answers differed from the same part photographed alone. Both were good parts that went from REVIEW to OK.
+- The shape check was tested on earlier, slower versions. For `cable_gland` it passed: no answer changed because of a neighbour.
 - `dowel` **did not pass**: scores moved by up to 0.027 mm for 95% of the parts, and the limit was 0.02 mm. One of 170 answers changed without being close to the limit. Treat it as not yet validated.
 - Two parts that touch were never passed as OK.
 
@@ -131,7 +137,7 @@ A Python reference of the shape check gives the same score as the C++ program, w
 
 1. Fit the tray surface and keep what rises above it.
 2. Check the scan. An empty tray, a second object, a part touching the image border or too many missing points gives UNMEASURABLE.
-3. Align the part (ICP) with 48 good parts and keep the 20 closest. For `cable_gland` 47 are used, because one of the chosen scans was unusable.
+3. Align the part (ICP) with 48 good parts and keep the 20 closest. For `cable_gland` 47 are used, because one of the chosen scans was unusable. To save time, the fine alignment uses every fourth point; the measurement after it uses all of them.
 4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material, ignoring surface that is only hidden from the camera. At each position the closest of the 20 counts.
 5. A region above the NG limit makes the part NG; one above the lower review limit makes it REVIEW. The NG limit is exceeded by 1% of the good parts it was set on.
 6. For `cable_gland`, a small U-Net sees the colour image together with the shape map, cut to a 256 × 256 pixel tile around the part. If it finds surface damage the part becomes REVIEW. **It can only ask for a person; it can never reject a part or overrule the shape check.**
@@ -180,7 +186,7 @@ Download `dowel` and `cable_gland` from [MVTec 3D-AD](https://www.mvtec.com/comp
 
 These use `dowel`. For the second product add `--config configs/cable_gland.yaml`; each script then takes two to four minutes on 8 cores. Results go to `results/<product>/`.
 
-To compare with the Python reference, which takes about 11 minutes for `cable_gland`:
+To compare with the Python reference, which takes about 9 minutes for `cable_gland`:
 
 ```bash
 .venv/bin/python scripts/evaluate_3d.py --engine python
@@ -211,6 +217,16 @@ Only needed for `cable_gland`. The trained weights are not in the repository, be
 ```
 
 `real-gate` trains six networks, scores each half of the defects once and refuses to score again. `final` only runs if that check passed. It trains three networks on all defects and writes the model to `results/cable_gland/with_network/`. On an RTX 3050 laptop card one network takes about 20 minutes.
+
+After a change to the measurement, `recheck` scores the six networks again without training them, and stops if they got worse. It also writes the two models used for the animation above, where each network only sees defects it was not trained on:
+
+```bash
+.venv/bin/python scripts/train_network.py recheck --config configs/cable_gland.yaml
+```
+
+```bash
+.venv/bin/python scripts/make_demo.py
+```
 
 ### Inspect one part
 
@@ -252,7 +268,7 @@ What still has to be done, roughly in this order:
 | An agreed defect list | "Good enough" depends on what each miss costs | Agree with quality control on the smallest defect that must be caught, then test exactly that |
 | People for the review | About 10% of good parts are held, so about 100 of every 1,000 | Agree on who checks them, or accept more misses for fewer checks |
 | Line connection | The program reads files. It has no scanner trigger and no signal to a reject gate | Keep it running as a service, so the model is loaded only once |
-| Speed for the station | On the laptop used here, computing alone allows about 180 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
+| Speed for the station | On the laptop used here, computing alone allows about 270 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
 | Watching for drift | Tool wear or a moved scanner slowly changes the scores | Check one reference part every shift and plot its score |
 
 With these numbers, the realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
@@ -262,7 +278,7 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
 - The network knows four kinds of real defects, made by hand for the dataset. Other kinds of damage have not been tested on it.
 - The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
-- The answer of the network is not fully stable near its limit. Moving the image by one pixel changed the answer for 4 of 91 good parts and for 1 of 85 defects, the cut mentioned above.
+- The answer of the network is not fully stable near its limit. Moving the image by one pixel changed the answer for 3 of 91 good parts and for 1 of 85 defects, the cut mentioned above.
 - `dowel` uses shape only, so scratches and colour defects are missed.
 - Each new product needs its own good parts and its own input limits.
 - The tray must cover more than half of the measured points.

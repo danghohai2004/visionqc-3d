@@ -807,6 +807,35 @@ Hai con đổi kết luận đều là mẫu tốt, từ `REVIEW` sang `OK`; c�
 Mạng giao đi với ảnh xấu, số mẫu tốt nhóm chỉnh bị giữ lại trên 91: ảnh gốc 9; 12 kiểu nhẹ 7–12; nhiễu 6/255, JPEG 70, mờ, tối hơn 30%:
 7, 8, 7, 9; 0,2% pixel chết 54 (trước 62). Dời ô ảnh một pixel: 3/91 mẫu tốt và 1/85 lỗi (`cut/017`) đổi kết luận.
 
+**Điều kiện 3 và 6, bộ ảnh `test`, mỗi sản phẩm một lần: đạt.**
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| `dowel`: lỗi ra `OK` | ≤ 3/104 | 3 | 3, vẫn ba con cũ |
+| `dowel`: hàng tốt không ra `OK` | ≤ 4/26 | 1 | 1 |
+| C++ và Python, 404 ảnh `dowel` và 307 ảnh `cable_gland`: lệch điểm | ≤ 0,001 mm | 0,0001 | 0,0001 |
+| Như trên: kết luận theo cùng một ngưỡng | giống hệt | giống hệt | giống hệt |
+| `cable_gland` chỉ đo hình dạng: lỗi ra `OK` | không đặt mức | 30/87 | 32/87 |
+
+Với `dowel` chỉ `cut/018` đổi, từ `NG` sang `REVIEW`. Với `cable_gland`, `hole/004` và `thread/013` từ `REVIEW` sang `OK`, `thread/015` từ
+`REVIEW` sang `NG`. Lấy cùng một ngưỡng 0,327 mm thì bản cũ sót 30, bản mới sót 29, nên phần kém đi đến từ ngưỡng chứ không phải từ
+điểm số.
+
+**Kém đi trên lỗi giả của nhóm `validation`, `cable_gland` chỉ đo hình dạng:** tính trên 21 mẫu vốn ra `OK`, 229 xuống 217 trên 357 lần
+thử (64,1% xuống 60,8%), chủ yếu ở vết lõm và chỗ lồi nông. `dowel`: 476 xuống 475 trên 527. Điều kiện 2 chỉ xét nhóm `train`, ở đó
+`cable_gland` giảm 1,3 điểm % nên đạt; nếu xét nhóm này thì đã vượt mức 2 điểm %. Vẫn nhận bản mới, vì mức đạt đã chốt trước trên nhóm
+`train`, và mô hình giao đi dùng thêm ảnh màu với kết quả trên lỗi thật không đổi. Số mới được ghi trong README.
+
+**Tốc độ, đo cả bảng trong một buổi khi máy rảnh:**
+
+| | Một con | Sáu con | Sáu con, một nhân | Nạp mô hình | Bộ nhớ |
+|---|---|---|---|---|---|
+| `dowel` | 0,08 s | 0,52 s | 1,87 s | 0,53 s | 0,29 GB |
+| `cable_gland`, hình dạng | 0,15 s | 0,93 s | 4,33 s | 1,95 s | 0,42 GB |
+| `cable_gland`, có ảnh màu | 0,21 s | 1,31 s | 5,77 s | 2,41 s | 0,48 GB |
+
+README cũ ghi `dowel` 0,82 s, có lẽ vì lần đó đo lúc máy nóng: bản cũ đo lại sáng nay được 0,60 s.
+
 ### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
 
 91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi

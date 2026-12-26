@@ -43,16 +43,20 @@ kém đi một chút là lọt.
 Đo hình dạng đã bắt được 101 trên 104 lỗi, nên tôi để dành công cho ốc siết cáp. Mạng cho tắc kê chưa được thử.
 
 **Có chậm đi không?**
-Sáu con ốc trong một khung mất khoảng 2 giây khi có ảnh màu, 1,6 giây khi không có. Lúc đầu là 2,5 giây; sau đó tôi chỉ
-cho mạng nhìn ô ảnh sát từng con, bỏ phần khay đen xung quanh, nên phần ảnh màu nhanh gấp đôi. Các bản đầu tiên thì
-riêng phần đo hình dạng đã mất 6 giây. Phần lớn thời gian là đi tìm điểm gần nhất trên mẫu, nên chương trình giờ tính sẵn một bảng tra thay vì
-tìm lại từng lần.
+Sáu con ốc trong một khung mất khoảng 1,3 giây khi có ảnh màu, 0,9 giây khi không có. Bản có ảnh màu đầu tiên mất 2,5 giây.
+Nhanh hơn nhờ hai việc. Một là chỉ cho mạng nhìn ô ảnh sát từng con, bỏ phần khay đen xung quanh. Hai là lúc xoay sản phẩm cho
+trùng với mẫu thì chỉ dùng một phần tư số điểm; lúc đo vẫn dùng đủ điểm. Các bản đầu tiên thì riêng phần đo hình dạng đã mất
+6 giây. Phần lớn thời gian là đi tìm điểm gần nhất trên mẫu, nên chương trình giờ tính sẵn một bảng tra thay vì tìm lại từng lần.
+
+**Nhanh hơn thì có kém đi chỗ nào không?**
+Có ảnh màu thì không: vẫn sót 1 trên 87. Chỉ đo hình dạng thì kém đi một chút: sót 32 thay vì 30, vì ngưỡng tính lại từ hàng tốt
+cao hơn trước một chút. Bản dùng cho ốc siết cáp luôn có ảnh màu.
 
 **Có chuyện gì bất ngờ không?**
 Khi ghép thử sáu con vào một khung, mạng giữ lại gần hết hàng tốt. Lỗi nằm ở công cụ ghép ảnh: nó làm mép vật
 bị răng cưa, và mạng tưởng đó là hư hại. Lúc đó tôi chỉ sửa công cụ, chưa thử các kiểu ảnh xấu khác. Đáng ra phải thử
 ngay: sau này mới biết nhiễu và ảnh nén cũng làm mạng hỏng. Bài học: thấy một kiểu ảnh lạ làm mạng sai thì thử luôn cả họ.
 
-**Ngưỡng 0,31 hay 0,33 mm mà kết quả khác nhiều vậy?**
-Đúng. Chỉ đo hình dạng thì có tám lỗi nằm gọn giữa hai mức đó, nên lúc sót 22, lúc sót 30. Đây là dấu hiệu cho thấy
+**Ngưỡng 0,31 hay 0,34 mm mà kết quả khác nhiều vậy?**
+Đúng. Chỉ đo hình dạng thì có tám lỗi nằm gọn giữa hai mức đó, nên lúc sót 24, lúc sót 32. Đây là dấu hiệu cho thấy
 riêng phép đo hình dạng không đủ cho sản phẩm này.
