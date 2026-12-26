@@ -14,6 +14,7 @@ models/
 # Build
 build/
 cmake-build-*/
+visionqc-demo/
 
 # Thiết lập riêng của trình soạn thảo
 .vscode/

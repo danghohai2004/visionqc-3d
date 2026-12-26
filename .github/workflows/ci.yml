@@ -34,3 +34,12 @@ jobs:
         run: |
           pytest -rs | tee pytest.log
           ! grep "SKIPPED.*test_cpp_engine" pytest.log
+
+  # Builds the .deb, installs it on a clean Ubuntu and inspects four made-up parts with it.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t visionqc .
+      - run: docker run --rm visionqc
