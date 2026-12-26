@@ -156,6 +156,24 @@ With Docker, keep the `-i` in the command shown above.
 
 A damaged or missing file gets code 4 and the program goes on. It stops when its input is closed. The link to the scanner trigger and the reject gate is not included, because it depends on the machines at the station.
 
+### The live screen
+
+`scripts/station.py` reads the same kind of input, one scan file per line, and opens a page on which the operator answers the doubtful parts. Without a scanner, `scripts/simulate_line.py` plays the conveyor: it composes a frame of six parts from the dataset every few seconds. It needs the models written by `recheck` (see [training](#train-the-network)); this one has not seen the defects that are shown:
+
+```bash
+.venv/bin/python scripts/simulate_line.py | .venv/bin/python scripts/station.py --multi --model results/cable_gland/network/half_A/model.yml.gz --rgb-dir results/line
+```
+
+For `dowel`, which uses shape only and needs no training:
+
+```bash
+.venv/bin/python scripts/simulate_line.py --config config.yaml --half none | .venv/bin/python scripts/station.py --multi --model results/dowel/inspector_cpp/model.yml.gz --rgb-dir results/line
+```
+
+- Decisions go to `results/station/<start time>/decisions.csv`: `pass`, `reject`, `hold` (nobody has answered yet) or `rescan`. The last line for a part is the one that counts.
+- What is really wrong with each simulated part is in `results/line/truth.csv`. The screen does not read it.
+- The page opens only on the computer that runs it. Stop with Ctrl+C; parts without an answer stay on `hold`.
+
 ## New products and the review page
 
 For a new product, collect scans of good parts and set the limits in a new file in `configs/`.

@@ -23,6 +23,7 @@ Public benchmark images, on a laptop CPU without a graphics card. A few good par
 
 - **Runs in C++ on a plain CPU.** Several parts per frame, and it can keep running at a station.
 - **3D and colour together.** 3D alone misses 34 of the 87 cable gland defects, mostly small holes and worn threads.
+- **A live screen for the operator.** A doubtful part appears at once, enlarged and circled, with two buttons: Good or Defective ([picture](docs/results.md#checking-the-doubtful-parts)).
 - **Honest testing.** Pass levels were written down before measuring, and [failed trials](docs/results.md#cable_gland-from-unusable-to-1-or-2-missed) are published too.
 
 **Built with:** C++17, OpenCV, Eigen, FLANN, OpenMP, Python, PyTorch, ONNX, GoogleTest, GitHub Actions.

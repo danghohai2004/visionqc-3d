@@ -92,15 +92,15 @@ def tiles(parts: Sequence[Part]) -> list[tuple[int, tuple[Spot, ...]]]:
     return result
 
 
-def cut(rgb: np.ndarray, spots: Sequence[Spot]) -> bytes:
+def cut(rgb: np.ndarray, spots: Sequence[Spot], side: int = SIDE) -> bytes:
     """Ảnh JPEG vuông quanh chỗ đầu tiên, mỗi chỗ một vòng khoanh. Không có chỗ nào thì lấy cả ảnh."""
     height, width = rgb.shape[:2]
     row, col = spots[0] if spots else (height // 2, width // 2)
     half = HALF if spots else max(height, width) // 2
     image = Image.fromarray(np.clip(rgb * GAIN, 0, 255).astype(np.uint8))
     image = image.crop((col - half, row - half, col + half, row + half))  # ngoài ảnh gốc là màu đen
-    image = image.resize((SIDE, SIDE), Image.LANCZOS)
-    paint, scale = ImageDraw.Draw(image), SIDE / (2 * half)
+    image = image.resize((side, side), Image.LANCZOS)
+    paint, scale = ImageDraw.Draw(image), side / (2 * half)
     for r, c in spots:
         x, y, radius = (c - col + half) * scale, (r - row + half) * scale, RING * half * scale
         paint.ellipse((x - radius, y - radius, x + radius, y + radius), outline=(255, 214, 10), width=2)
