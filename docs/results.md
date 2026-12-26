@@ -132,7 +132,7 @@ If a chip can sit anywhere around the body and the part is turned evenly between
 - **The two ends are not included.** None of 128 scans saw both ends at less than 75°. Turning the part around its long axis does not change that, so the ends need their own cameras.
 - **More views mean more review.** If every view holds as many good parts as now, three views would hold about 140 to 200 of every 1,000 instead of 50 to 70.
 
-These chips are simulated. The network was trained on simulated damage too, so the `cable_gland` figures may be slightly too good. The dataset does not say which scans show the same part, so no real part could be checked from several sides. How this was measured, in Vietnamese: [trial log](thu-nghiem.md#8-cần-mấy-góc-chụp).
+These chips are simulated. The network was trained on simulated damage too, so the `cable_gland` figures may be slightly too good. The dataset does not say which scans show the same part, so no real part could be checked from several sides. 
 
 ## Bad scans and repeatability
 
@@ -195,3 +195,33 @@ Four of the six good parts marked as defective do have a tiny speck, a frayed th
 - The tray must cover more than half of the measured points.
 - Foreign objects lower than 4 mm are not reported, because the tray itself is uneven.
 - The reported defect size is an estimate, usually too small for shallow defects.
+
+## What is missing before factory use
+
+The program judges scans that are already saved as files. Roughly in this order:
+
+| Missing | First step |
+|---|---|
+| Real scanner and real parts | Scan about 50 good parts and the known defects of one product, then repeat the measurements |
+| Views of the other sides. Two still leave the sides open; three catch 91% of simulated 3 mm chips around `cable_gland`, one catches 32% | Turn the part by 120° between three scans, add a camera for each end, then run known defects facing away from the scanner |
+| Light that shows dents. More training did not solve this | Try a low light from the side on a few dented parts |
+| More defective parts. Showing a miss rate below 1% takes about 300 defects without a single miss | Collect rejected parts from production, and keep some that the network never sees |
+| Repeatability on real parts; so far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
+| An agreed list of defects that must be caught | Agree on the smallest one with quality control, then test exactly that |
+| People for the review. About 50 to 70 of every 1,000 good parts would be held, estimated from fewer than 100 parts | Agree on who checks them, then count again on the first 1,000 real parts |
+| Scanner trigger and a signal to a reject gate | The program can already [run all the time](usage.md#running-all-the-time-at-a-station) and answer each scan at once; connect both signals to it |
+| Speed for the station. Computing alone allows about 270 `cable_gland` per minute, six per frame | Get the required time per part, then measure on the target computer |
+| Watching for drift from tool wear or a moved scanner | Check one reference part every shift and plot its score |
+
+The realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
+
+## How it works
+
+1. Fit the tray surface and keep what rises above it.
+2. Check the scan. An empty tray, a second object, a part touching the image border or too many missing points gives UNMEASURABLE.
+3. Align the part (ICP) with 48 good parts (47 for `cable_gland`) and keep the 20 closest.
+4. Measure the distance in both directions: part to good part finds extra or deformed material, good part to part finds missing material. Surface that is only hidden from the camera is ignored.
+5. A region above the NG limit makes the part NG; one above the lower review limit makes it REVIEW. Both limits come from good parts only.
+6. For `cable_gland`, a small U-Net sees the colour image together with the shape map. If it finds surface damage the part becomes REVIEW. **It can only ask for a person; it can never reject a part or overrule the shape check.**
+
+The network is trained in PyTorch, exported to ONNX and run by OpenCV inside the C++ program. Python is used offline to choose limits, simulate defects, train and evaluate. A separate Python version of the shape check gives the same scores as the C++ program, within 0.0001 mm on 711 scans.
