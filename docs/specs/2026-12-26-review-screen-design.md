@@ -1,6 +1,6 @@
 # Màn hình xem nhanh cho người kiểm tra — Thiết kế
 
-Ngày: 2026-12-26 · Trạng thái: chờ duyệt
+Ngày: 2026-12-26 · Trạng thái: đã làm; trượt mức thời gian ở mục 6, xem [kết quả](../thu-nghiem/anh-mau-va-nguoi-xem.md)
 
 ## 1. Vì sao làm
 

@@ -1099,3 +1099,26 @@ Kém đi 0 tới 5 điểm %, nhẹ hơn mức 12 điểm % ước tính trướ
 
 **Tốc độ không đổi:** đo liền nhau, sáu `cable_gland` có ảnh màu mất 1,35 s với cả hai mức (một nhân 5,9 và 6,0 s). Buổi sáng cùng ngày đo được
 1,31 s, nên README ghi 1,3–1,4 s.
+
+## 17. Màn hình xem nhanh: trượt mức thời gian
+
+[Thiết kế](../specs/2026-12-26-review-screen-design.md) và mức đạt đã chốt trước khi thử. Một người thử một lần, 120 con `cable_gland` có ảnh màu: 108 con tốt mà
+các mạng chấm chưa học, 12 lỗi thật vốn ra `REVIEW`. Người thử đã xem sáu ví dụ và chưa từng thấy 120 con này trong bài thử nào khác.
+
+| | Lượt 1: một con mỗi màn | Lượt 2: 20 con mỗi màn | Mức | |
+|---|---|---|---|---|
+| Thời gian mỗi con | 1,25 s | 1,16 s | lượt 2 ≤ một nửa lượt 1 | **trượt** |
+| Lỗi bị bỏ qua | 0/3 | 0/9 | lượt 2: 0/9 | đạt |
+| Hàng tốt bị bấm là hỏng | 1/27 | 5/81 | không đặt mức | |
+
+Từng màn của lượt 2: 20, 26, 16, 15 và 27 giây; màn cuối chỉ có 10 con.
+
+- **Xếp nhiều con cạnh nhau không nhanh hơn.** Nút `Next` bị khóa 0,6 giây mỗi màn, chỉ làm lượt 1 chậm đi, nên chênh lệch thật còn nhỏ hơn.
+- **Giả định 5 giây mỗi con là sai.** Đã phóng to và khoanh sẵn thì xem từng con cũng chỉ 1,25 giây. Vậy 5.000–7.000 con cần khoảng hai giờ, không
+  phải 7–10 giờ. Cách xem cũ, tức ảnh cả sản phẩm có vòng khoanh, chưa được đo nên chưa biết phóng to giúp được bao nhiêu.
+- **Sáu con tốt bị bấm là hỏng** (`validation_006`, `055`, `017`, `test_015`, `validation_017`, `test_009`): xem lại thì bốn con có đốm nhỏ, mép ren xơ hoặc
+  đường khuôn; hai con không thấy gì. Bộ dữ liệu coi cả sáu là tốt.
+- **Chưa kết luận được về tỉ lệ sai:** 0/12 lỗi bị bỏ qua vẫn có thể ứng với tỉ lệ thật tới 22%. Phần lớn con tốt có điểm dưới ngưỡng nên có thể dễ
+  nhìn hơn con bị giữ thật, và 120 con thì chưa đủ để thấy mỏi mắt.
+
+Vẫn giữ trang này, vì trước đó chương trình không có chỗ nào để người xem trả lời và lưu lại. Không quảng cáo rằng xếp 20 con thì nhanh hơn.

@@ -57,6 +57,11 @@ Trước đây máy giữ lại khoảng 10% hàng tốt cho người xem. Giờ
 thì ốc siết cáp sót 4 thay vì 1, tắc kê sót 6 thay vì 3. Mức 3% trông vẫn ổn, nhưng nằm sát chỗ sót tăng vọt nên tôi không chọn. Có một chỗ
 yếu cần nói: tôi so các mức trên chính bộ ảnh thi, nên hàng mới có thể cho kết quả kém hơn một chút.
 
+**Người xem lại có mất nhiều thời gian không?**
+Tôi làm một trang phóng to và khoanh sẵn chỗ nghi ngờ, người xem chỉ bấm vào con hỏng. Thử một lần trên 120 con thì mỗi con mất khoảng 1,2 giây,
+không bỏ qua lỗi nào trong 12 lỗi. Tôi tưởng xếp 20 con một màn sẽ nhanh gấp đôi so với xem từng con, nhưng không phải: 1,16 so với 1,25 giây.
+Sáu con tốt bị bấm là hỏng, bốn con trong đó có đốm nhỏ hoặc mép xơ thật. Vậy trước khi giao cho người xem, phải thống nhất thế nào vẫn là tốt.
+
 **Vết lõm nhỏ thì sao?**
 Đây là điểm yếu nhất. Bộ ảnh thi không có vết lõm nào, nên tôi phải giả lập: sáu con một khung, ảnh hơi kém, vết trơn ở vị trí ngẫu
 nhiên. Vết sâu 1 mm thì bắt được 5 tới 7 trên 10 tùy kiểu đèn, chỉ đo hình dạng thì 2 trên 10. Vết sâu 0,5 mm chỉ còn 1 tới 4 trên 10. Lần thử đầu, với ảnh

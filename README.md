@@ -146,6 +146,26 @@ A Python reference of the shape check gives the same score as the C++ program, w
 - `dowel` **did not pass**: scores moved by up to 0.027 mm for 95% of the parts, and the limit was 0.02 mm. One of 170 answers changed without being close to the limit. Treat it as not yet validated.
 - Two parts that touch were never passed as OK.
 
+### Checking the doubtful parts
+
+`scripts/review_page.py` turns the log and the colour images into one HTML file that works offline. It enlarges and circles each doubtful spot. The reviewer taps only the defective parts and saves the answers as CSV.
+
+![Review page: twenty enlarged spots with a yellow circle each; three are marked as defective](docs/images/review.jpg)
+
+*One screen of the trial below, with its three real defects marked. Images adapted from [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
+
+One person tried it once, on 120 `cable_gland` parts. Nine in ten were good, as they would be on a production line:
+
+| | One part per screen | 20 parts per screen |
+|---|---|---|
+| Time per part | 1.25 s | 1.16 s |
+| Defects overlooked | 0 / 3 | 0 / 9 |
+| Good parts marked as defective | 1 / 27 | 5 / 81 |
+
+**Showing 20 at once did not save time.** The level fixed beforehand was twice as fast. At this pace, the 5,000 to 7,000 good parts held out of every 100,000 would take about two hours to check. Most good parts in the trial scored below the review limit, so the ones really held may take longer.
+
+Four of the six good parts marked as defective do have a tiny speck, a frayed thread edge or a mould line. The dataset counts them as good, so reviewers need an agreed list of what is still acceptable.
+
 ## How it works
 
 1. Fit the tray surface and keep what rises above it.
@@ -262,6 +282,12 @@ cpp/build/visionqc inspect --model results/cable_gland/with_network/model.yml.gz
 
 For a new product, collect scans of good parts and set the limits in a new file in `configs/`.
 
+To check the doubtful parts of a run, give it a log of its own and build the review page:
+
+```bash
+.venv/bin/python scripts/review_page.py --log results/log.csv --rgb-dir datasets/mvtec_3d_ad/cable_gland/test/hole/rgb --out results/review.html
+```
+
 ## What is missing before factory use
 
 This prototype judges scans that are already saved as files. These parts would carry over to a real station:
@@ -280,7 +306,7 @@ What still has to be done, roughly in this order:
 | More defective parts | 87 defects cannot show a miss rate below 1%. About 300 defects without a single miss would be needed | Collect rejected parts from production, and keep some that the network never sees |
 | Repeatability on real parts | So far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
 | An agreed defect list | "Good enough" depends on what each miss costs | Agree with quality control on the smallest defect that must be caught, then test exactly that |
-| People for the review | About 50 to 70 of every 1,000 good parts would be held, estimated from fewer than 100 parts | Agree on who checks them, and count again on the first 1,000 real parts |
+| People for the review | About 50 to 70 of every 1,000 good parts would be held, estimated from fewer than 100 parts | Agree on who checks them and what still counts as good, then count again on the first 1,000 real parts |
 | Line connection | The program reads files. It has no scanner trigger and no signal to a reject gate | Keep it running as a service, so the model is loaded only once |
 | Speed for the station | On the laptop used here, computing alone allows about 270 `cable_gland` per minute with colour, six per frame. Scanning and handling come on top | Get the required time per part first, then measure on the target computer |
 | Watching for drift | Tool wear or a moved scanner slowly changes the scores | Check one reference part every shift and plot its score |
