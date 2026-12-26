@@ -60,7 +60,7 @@ from visionqc.mvtec3d import (  # noqa: E402
     load_rgb,
     load_xyz,
 )
-from visionqc.synthetic import add_defect, height_map, paint_defect, shade  # noqa: E402
+from visionqc.synthetic import add_defect, height_map, paint_defect  # noqa: E402
 
 INDEX_NAME = "index.json"
 NO_THRESHOLD = 1e9  # chỉ lấy điểm số và bản đồ, chưa kết luận
@@ -96,10 +96,9 @@ SHAPE_KINDS = ("bent", "cut")  # phép đo hình dạng vốn đã bắt tốt, 
 
 @dataclass(frozen=True)
 class ShapeFault:
-    """Một lỗi hình dạng giả trên một mẫu tốt."""
+    """Một lỗi hình dạng giả trên một mẫu tốt; ảnh màu không đổi."""
 
     kind: str
-    rgb: np.ndarray  # chỗ lõm được tô lại sáng tối; "lost" giữ nguyên ảnh màu
     heat: np.ndarray  # toàn 0 nếu máy từ chối đo
     mask: np.ndarray
     region: np.ndarray  # vùng vật sau khi có lỗi: cụt ở mép làm vật nhỏ đi
@@ -157,15 +156,13 @@ def _save_part(out: Path, model: Path, limits: Limits, job: tuple) -> str:
     problem = input_problem(read_scene(xyz, limits), limits)
     if problem:
         return problem
-    rgb = load_rgb(sample.rgb_path)
-    kinds, scenes, masks, pictures = GROUP_FAULTS.get(group, ()), [xyz], [], []
+    kinds, scenes, masks = GROUP_FAULTS.get(group, ()), [xyz], []
     for j, kind in enumerate(kinds):
         rng = np.random.default_rng((order, j))
         diameter, depth = (rng.uniform(*span) for span in FAULT_SIZES[kind])
         scene, mask = add_defect(xyz, kind, diameter, depth, rng, limits)
         scenes.append(scene)
         masks.append(mask)
-        pictures.append(rgb if kind == "lost" else shade(rgb, xyz, scene, limits))
     with TemporaryDirectory(prefix="visionqc_") as folder:
         paths = [Path(folder) / f"{i:02}.tiff" for i in range(len(scenes))]
         for path, scene in zip(paths, scenes):
@@ -179,14 +176,13 @@ def _save_part(out: Path, model: Path, limits: Limits, job: tuple) -> str:
     path.parent.mkdir(exist_ok=True)
     np.savez_compressed(
         path,
-        rgb=rgb,
+        rgb=load_rgb(sample.rgb_path),
         heat=good["heat"],
         score=good["score"],
         mask=part,
         region=part_region(part),
         ground_xy=ground_xy.astype(np.float32),
         shape_kinds=kinds,
-        shape_rgbs=pictures,
         shape_heats=[empty if fault["heat"] is None else fault["heat"] for fault in faults],
         shape_masks=masks,
         shape_regions=[part_region(height_map(scene, limits)[0]) for scene in scenes[1:]],
@@ -241,9 +237,9 @@ def _load_part(path: Path) -> Part:
     with np.load(path) as file:
         saved = dict(file)
     shapes = [
-        ShapeFault(str(kind), rgb, heat, mask, region, float(score))
-        for kind, rgb, heat, mask, region, score in zip(
-            *(saved.pop(f"shape_{n}") for n in ("kinds", "rgbs", "heats", "masks", "regions", "scores"))
+        ShapeFault(str(kind), heat, mask, region, float(score))
+        for kind, heat, mask, region, score in zip(
+            *(saved.pop(f"shape_{n}") for n in ("kinds", "heats", "masks", "regions", "scores"))
         )
     ]
     return Part(stem=path.stem, score=float(saved.pop("score")), shapes=shapes, **saved)
@@ -325,8 +321,7 @@ def rehearsal_data(folder: Path) -> GateData:
         rgb, heat, score, region = part.rgb, part.heat, part.score, part.region
         if faults and i % 2:
             fault = faults[i % len(faults)]
-            rgb, heat, score = fault.rgb, fault.heat, fault.score
-            region, area = fault.region, fault.mask
+            heat, score, region, area = fault.heat, fault.score, fault.region, fault.mask
         else:
             rng = np.random.default_rng(i)
             rgb, area = paint_defect(rgb, part.mask, part.ground_xy, "scratch", 8.0, rng)
@@ -349,7 +344,7 @@ def _trained(
     from visionqc import appearance
 
     real = [defect for name, defect in zip(_names(data.defects), data.defects) if name in names]
-    recipe = {"steps": steps, "base": BASE, "real": _names(real), "images": "degraded, dents with light"}
+    recipe = {"steps": steps, "base": BASE, "real": _names(real), "images": "degraded"}
     nets = []
     for seed in SEEDS:
         path = folder / f"real_{label}_seed{seed}.pt"

@@ -16,7 +16,6 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset
 
 from visionqc.camera import degrade
-from visionqc.inspection import SURFACE_PIXELS
 from visionqc.synthetic import SURFACE_KINDS, paint_defect
 
 MAX_HEAT_MM = 2.0  # lệch hơn mức này thì phép đo hình dạng đã tự loại
@@ -32,9 +31,7 @@ BATCH = 8
 MAX_MARKS = 4  # số vết màu nhiều nhất trên một ảnh học
 CROP = 256  # pixel; đủ chứa trọn vật, bỏ bớt khay đen
 SHIFT = 20  # pixel; ô cắt lệch ngẫu nhiên quanh tâm vật
-VISIBLE_MM = 0.2  # lỗi hình dạng làm bản đồ lệch tăng ít hơn mức này thì bản đồ không cho thấy
-VISIBLE_LIGHT = 15  # mức trên 255: ít nhất SURFACE_PIXELS pixel đổi sáng tối chừng này thì ảnh màu cho thấy
-LIGHT_STRENGTH = (0.7, 1.3)  # nhân độ gắt của sáng tối quanh vết lõm, vì đèn ở mỗi trạm một khác
+VISIBLE_MM = 0.2  # lỗi hình dạng làm bản đồ lệch tăng ít hơn mức này thì mạng không thể thấy
 
 
 def network_input(rgb: np.ndarray, heat: np.ndarray) -> np.ndarray:
@@ -115,15 +112,6 @@ def export_onnx(
     )
 
 
-def _visible(fault, part) -> bool:
-    """Lỗi hiện rõ trên ít nhất một đầu vào; dạy lỗi không hiện ở đâu là dạy mạng báo nhầm."""
-    change = np.abs(fault.rgb.astype(np.int16) - part.rgb)[fault.mask].max(axis=1)
-    return (
-        (fault.heat - part.heat)[fault.mask].max() > VISIBLE_MM
-        or np.count_nonzero(change >= VISIBLE_LIGHT) >= SURFACE_PIXELS
-    )
-
-
 def draw_example(
     part, others: Sequence, kinds: Sequence[str], rng: np.random.Generator, real: Sequence = ()
 ) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
@@ -143,13 +131,13 @@ def draw_example(
     shapes = [
         fault
         for fault in part.shapes
-        if fault.kind in kinds and np.isfinite(fault.score) and _visible(fault, part)
+        if fault.kind in kinds
+        and np.isfinite(fault.score)
+        and (fault.heat - part.heat)[fault.mask].max() > VISIBLE_MM
     ]
     if shapes and rng.random() < 0.5:
         fault = shapes[rng.integers(len(shapes))]
         heat, mask = fault.heat, fault.mask
-        change = fault.rgb.astype(np.float64) - part.rgb
-        rgb = np.clip(np.round(part.rgb + rng.uniform(*LIGHT_STRENGTH) * change), 0, 255).astype(np.uint8)
         faults.append(fault.kind)
     surface = [kind for kind in kinds if kind in SURFACE_KINDS]
     for _ in range(rng.integers(0 if faults else 1, MAX_MARKS + 1) if surface else 0):
