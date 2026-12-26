@@ -79,7 +79,7 @@ FAULT_SIZES = {  # khoảng đường kính, khoảng độ sâu (mm)
 # Cổng cho mạng đã học lỗi thật: chốt trước khi đo, chỉ chạy một lần.
 BASE, STEPS, SEEDS = 12, 16000, (0, 1, 2)  # cỡ mạng và số bước đã chọn ở các thử nghiệm trước
 WORKERS = 6  # tiến trình chuẩn bị ảnh học; không ảnh hưởng tới kết quả
-REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
+REVIEW_SHARE = 0.05  # phần hàng tốt được phép không ra OK, bằng review_share trong configs/
 MAX_MISSED, MAX_GOOD_HELD = 4, 5
 # Ảnh màu xấu đi: mọi kiểu nhẹ phải đạt, kiểu nặng chỉ để công bố. Ngưỡng vẫn lấy từ ảnh sạch.
 MAX_MILD_MISSED, MAX_MILD_HELD = 8, 18  # trên 87 lỗi thật và trên 91 mẫu tốt nhóm chỉnh

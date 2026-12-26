@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+import yaml
 from PIL import Image
 
 from scenes import make_scene
@@ -344,6 +345,14 @@ def test_each_half_is_judged_by_networks_that_never_saw_it(
     assert set.union(*learned.values()) == measured
 
 
+def test_network_and_shape_check_hold_the_same_share_of_good_parts() -> None:
+    """Hai chương trình đặt ngưỡng riêng; lệch nhau thì bản có mạng và bản chỉ đo hình không so được."""
+    configs = sorted((Path(__file__).parents[1] / "configs").glob("*.yaml"))
+    shares = [yaml.safe_load(path.read_text())["threshold"]["review_share"] for path in configs]
+
+    assert len(shares) == 2 and set(shares) == {train_network.REVIEW_SHARE}
+
+
 def test_gate_counts_every_defect_once(tiny_data, blind, tmp_path) -> None:
     result = run_real_gate(tmp_path, tiny_data, [], steps=1)
 
@@ -352,8 +361,8 @@ def test_gate_counts_every_defect_once(tiny_data, blind, tmp_path) -> None:
     assert result["missed_by_shape_only"] == {"bent": 2, "cut": 2, "hole": 4, "thread": 4}
     assert result["missed_total"] == 12 and result["defects"] == 16
     assert result["gained"] == result["lost"] == []
-    # 10% của 20 mẫu: hai mẫu được phép vượt; mẫu tốt thứ hai (0,4 mm) và mẫu không đo được bị giữ.
-    assert [half["limits"][0] for half in result["halves"].values()] == [0.117, 0.117]
+    # 5% của 20 mẫu: một mẫu được phép vượt; mẫu tốt thứ hai (0,4 mm) và mẫu không đo được bị giữ.
+    assert [half["limits"][0] for half in result["halves"].values()] == pytest.approx([0.118, 0.118])
     assert result["good_held"] == 2 and result["good_parts"] == 3
     assert json.loads((tmp_path / "real_gate.json").read_text()) == result
     assert result["status"] == "done"
@@ -377,7 +386,7 @@ def test_gate_also_judges_degraded_images_with_the_clean_limits(
     assert result["missed_total"] == 0 and result["good_held"] == 2
     assert result["conditions"]["mild/bright"] == {"tune_held": 20, "good_held": 3, "missed": 0}
     # Ảnh đen: mạng không thấy gì, chỉ còn phép đo hình dạng, như test_gate_counts_every_defect_once.
-    assert result["conditions"]["severe/black"] == {"tune_held": 2, "good_held": 2, "missed": 12}
+    assert result["conditions"]["severe/black"] == {"tune_held": 1, "good_held": 2, "missed": 12}
     assert not result["passed"]["mild_images"]
 
 
@@ -502,7 +511,7 @@ def test_final_model_judges_like_python(product, passed_gate, red_net, tmp_path)
     result = make_final(product, passed_gate, out, 0.99, Limits(), workers=2)
 
     assert red_net == [("final", ["bent/000", "bent/002", "cut/000", "cut/001"], 16000)]
-    # Nhóm chỉnh có bốn mẫu, 10% chưa đủ một mẫu, nên hai ngưỡng xem không giữ mẫu nào. Mẫu lệch
+    # Nhóm chỉnh có bốn mẫu, 5% chưa đủ một mẫu, nên hai ngưỡng xem không giữ mẫu nào. Mẫu lệch
     # nhiều nhất vượt ngưỡng NG, vì ngưỡng đó chỉ chấp nhận 99% số mẫu.
     assert result["tune_parts"] == 4
     assert result["held"] == result["held_by_program"] == 1
