@@ -166,9 +166,11 @@ def _inspect(model: Path, frame: Path, colour: bool) -> tuple[list[dict], float]
     return rows[-count:], statistics.median(row["seconds"] for row in rows[::count])
 
 
-def make_scene(index: int, folder: Path) -> list[tuple[Image.Image, int]]:
-    """Các bước của một cảnh: khung trượt vào, chờ đúng thời gian đo, rồi hiện từng kết luận."""
-    label, config_name, half = SCENES[index]
+def sources(config_name: str, half: str | None) -> tuple[Path, dict[str, list[str]], Path, Limits]:
+    """Thư mục sản phẩm, tên ảnh thi theo loại, mô hình và giới hạn đo.
+
+    Có ``half`` thì chỉ lấy các lỗi của nửa đó, kèm mô hình có mạng chưa học nửa đó.
+    """
     config = yaml.safe_load((PROJECT_ROOT / "configs" / config_name).read_text(encoding="utf-8"))
     root = PROJECT_ROOT / config["dataset"]["root"]
     results, limits = DEFAULT_OUT_DIR / root.name, Limits(**config["inspection"])
@@ -184,6 +186,13 @@ def make_scene(index: int, folder: Path) -> list[tuple[Image.Image, int]]:
         for kind in set(names) - {"good"}:
             names[kind] = [name.split("/")[1] for name in own if name.startswith(f"{kind}/")]
         model = results / f"network/half_{half}/model.yml.gz"
+    return root, names, model, limits
+
+
+def make_scene(index: int, folder: Path) -> list[tuple[Image.Image, int]]:
+    """Các bước của một cảnh: khung trượt vào, chờ đúng thời gian đo, rồi hiện từng kết luận."""
+    label, config_name, half = SCENES[index]
+    root, names, model, limits = sources(config_name, half)
     scene = choose(names, (SEED, index))
     xyz, colour = (
         [load(root / "test" / kind / folder_name / f"{stem}{end}") for kind, stem, _ in scene]

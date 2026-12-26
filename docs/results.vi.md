@@ -165,7 +165,17 @@ Bản Python của phép đo hình dạng cho cùng điểm với chương trìn
 
 ## Xem lại các con nghi ngờ
 
-`scripts/review_page.py` ghép log và ảnh màu thành một file HTML mở được khi không có mạng. Mỗi chỗ nghi ngờ được phóng to và khoanh sẵn. Người xem chỉ bấm vào con hỏng, rồi lưu câu trả lời ra CSV.
+Có hai cách: xem ngay trên màn hình ở trạm, hoặc xem lại sau, nhiều con một lúc.
+
+**Xem ngay.** `scripts/station.py` hiện từng con nghi ngờ ngay khi máy đo xong, kèm vị trí của nó trong khung. Người đứng trạm bấm Good (tốt) hoặc Defective (hỏng).
+
+![Màn hình trạm: chỗ ren hỏng được phóng to và khoanh sẵn, hai nút bấm, vị trí của sản phẩm trong khung, và khung mới nhất kèm kết luận](images/station.jpg)
+
+- Con nghi ngờ nằm chờ tới khi có người trả lời. Nó không bao giờ tự được cho qua, và ảnh không đo được cũng vậy.
+- Mỗi quyết định được ghi ngay ra file. Chưa có gì đọc file đó: máy gạt hàng chưa được nối.
+- Băng chuyền là giả lập, dùng khung ghép từ ảnh quét thật. Trong một lượt 120 con, cả 13 con lỗi đều bị chặn: 9 con do máy, 4 con chuyển cho người. Có 5 con tốt cũng bị giữ lại, thật ra là hai con dùng nhiều lần. Lượt này cho thấy màn hình hoạt động, không phải một phép đo độ chính xác mới, vì các con này lấy từ chính bộ ảnh thi ở trên.
+
+**Xem lại sau.** `scripts/review_page.py` ghép log và ảnh màu thành một file HTML mở được khi không có mạng. Mỗi chỗ nghi ngờ được phóng to và khoanh sẵn. Người xem chỉ bấm vào con hỏng, rồi lưu câu trả lời ra CSV.
 
 ![Trang xem lại: hai mươi chỗ nghi ngờ phóng to, mỗi chỗ một vòng khoanh vàng; ba con đã bị đánh dấu hỏng](images/review.jpg)
 
