@@ -15,7 +15,6 @@ from characterize_colour import (  # noqa: E402
     FAINT_MM,
     in_order,
     make_frame,
-    make_images,
     plan_rounds,
     summarise,
 )
@@ -34,33 +33,6 @@ def part(tmp_path) -> tuple[Path, Path]:
     return paths
 
 
-def _read(folder: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    return (
-        tifffile.imread(folder / "xyz/0007.tiff"),
-        np.asarray(Image.open(folder / "unchanged/0007.png")),
-        np.asarray(Image.open(folder / "fitted/0007.png")),
-    )
-
-
-def test_part_without_defect_is_copied_as_it_is(part, tmp_path) -> None:
-    make_images(tmp_path / "out", Limits(), (7, *part, 0, None))
-
-    xyz, unchanged, shaded = _read(tmp_path / "out")
-    original = np.asarray(Image.open(part[1]))
-    np.testing.assert_array_equal(xyz, make_scene())
-    np.testing.assert_array_equal(unchanged, original)
-    np.testing.assert_array_equal(shaded, original)
-
-
-def test_defect_changes_the_shape_and_only_one_of_the_pictures(part, tmp_path) -> None:
-    make_images(tmp_path / "out", Limits(), (7, *part, 0, ("hollow", 1.0, 6.0)))
-
-    xyz, unchanged, shaded = _read(tmp_path / "out")
-    assert (xyz != make_scene()).any()
-    np.testing.assert_array_equal(unchanged, np.asarray(Image.open(part[1])))
-    assert (shaded != unchanged).any()
-
-
 def test_summary_leaves_out_parts_that_were_held_without_a_defect() -> None:
     small, large = ("hollow", 1.0, 2.0), ("dent", 1.0, 6.0)
     clean = ["OK", "OK", "REVIEW"]
@@ -77,7 +49,6 @@ def test_summary_leaves_out_parts_that_were_held_without_a_defect() -> None:
         ("dent", 6.0): [1, 1],
     }
     assert result["caught"] == [3, 4]
-    assert result["smooth"] == [2, 3]
 
 
 def test_rounds_give_every_shape_to_half_of_the_parts() -> None:

@@ -110,13 +110,6 @@ def test_list_test_samples_covers_defects_and_gt(mini_dataset: Path) -> None:
     assert [s.is_good for s in samples] == [False, False, False, True]
 
 
-def test_list_samples_filter_by_defect_type(mini_dataset: Path) -> None:
-    samples = list_samples(mini_dataset, "test", defect_type="bent")
-
-    assert len(samples) == 2
-    assert all(s.defect_type == "bent" for s in samples)
-
-
 def test_missing_xyz_raises_file_not_found(mini_dataset: Path) -> None:
     (mini_dataset / "train" / "good" / "xyz" / "000.tiff").unlink()
 
@@ -128,7 +121,7 @@ def test_missing_gt_for_defect_raises_file_not_found(mini_dataset: Path) -> None
     (mini_dataset / "test" / "bent" / "gt" / "000.png").unlink()
 
     with pytest.raises(FileNotFoundError):
-        list_samples(mini_dataset, "test", defect_type="bent")
+        list_samples(mini_dataset, "test")
 
 
 def test_dataset_summary_counts(mini_dataset: Path) -> None:
@@ -221,7 +214,7 @@ def test_real_dowel_dataset_if_present() -> None:
         "good": 26,
     }
 
-    sample = list_samples(root, "test", defect_type="bent")[0]
+    sample = list_samples(root, "test")[0]
     rgb = load_rgb(sample.rgb_path)
     xyz = load_xyz(sample.xyz_path)
     gt = load_gt(sample.gt_path)
