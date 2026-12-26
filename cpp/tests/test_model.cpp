@@ -73,7 +73,7 @@ TEST_F(ModelFile, RejectsMissingOrBrokenModel) {
 TEST_F(ModelFile, RejectsModelFromAnOlderMethod) {
     // Ngưỡng của cách đo cũ cao hơn nên dùng lại sẽ bỏ sót lỗi mà không báo gì.
     save_model(path("m.yml"), {{make_template(make_scene())}, 7, 0.5});
-    for (const std::string method : {"", "method: 3\n"}) {  // 3: chưa dùng bảng tra
+    for (const std::string method : {"", "method: 4\n"}) {  // 4: khớp bằng mọi điểm
         std::ifstream in(path("m.yml"));
         std::ofstream out(path("old.yml"));
         bool found = false;

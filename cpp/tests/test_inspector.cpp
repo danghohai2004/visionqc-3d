@@ -129,6 +129,17 @@ TEST(Inspect, PartLargerThanEveryReferenceIsNg) {
     }
 }
 
+TEST(Inspect, FewPointsStillAlign) {
+    // Mẩu nhỏ nhất còn được coi là vật: khớp bằng vài điểm cũng không được thành OK hay NaN.
+    for (const double half : {1.1, 1.5, 3.0}) {
+        const Inspection result = inspect(make_scene(0, [&](double& height, double u, double v) {
+            height = std::abs(u) < half && std::abs(v) < half ? 8.0 : 0.0;
+        }), model());
+        EXPECT_EQ(result.verdict, Verdict::NG) << half;
+        EXPECT_TRUE(std::isfinite(result.score_mm.value())) << half;
+    }
+}
+
 TEST(Inspect, MissingWingIsNg) {
     const auto no_wing = [](double& height, double, double v) {
         if (v >= 5) height = 0.0;
