@@ -32,6 +32,7 @@ What these numbers do not show:
 - **The samples are small.** With 95% confidence, the true miss rate is below 7.3% for `dowel` and below 7.1% for `cable_gland` with colour (counting 2 missed). This does not show that fewer than 1% are missed.
 - **The colour result comes from cross-checking.** Networks trained on one half of the defects were scored on the other half, against pass levels written down beforehand. The delivered network was trained on all of them, so it has no score of its own.
 - **The test images were scored several times** during development, and the review level was chosen after comparing results on them. New parts may give slightly worse figures.
+- **One view sees less than half of the outer surface**, 48% of `dowel` and 42% of `cable_gland`. A defect on the underside is never seen, and the results above do not count it. See [what one view misses](docs/results.md#what-one-view-misses).
 - **Most shallow dents pass.** The test images contain none. In simulation, with colour, 47–73% of the smooth dents and bumps of 1 mm were caught and 10–39% of those of 0.5 mm, depending on the light.
 - **They cannot be compared with published results on this dataset**, which train on good parts only.
 
@@ -106,18 +107,23 @@ The program judges scans that are already saved as files. Roughly in this order:
 | Missing | First step |
 |---|---|
 | Real scanner and real parts | Scan about 50 good parts and the known defects of one product, then repeat the measurements |
+| Views of the other sides. Two still leave the sides open; three catch 91% of simulated 3 mm chips around `cable_gland`, one catches 32% | Turn the part by 120° between three scans, add a camera for each end, then run known defects facing away from the scanner |
 | Light that shows dents. More training did not solve this | Try a low light from the side on a few dented parts |
 | More defective parts. Showing a miss rate below 1% takes about 300 defects without a single miss | Collect rejected parts from production, and keep some that the network never sees |
 | Repeatability on real parts; so far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
 | An agreed list of defects that must be caught | Agree on the smallest one with quality control, then test exactly that |
 | People for the review. About 50 to 70 of every 1,000 good parts would be held, estimated from fewer than 100 parts | Agree on who checks them, then count again on the first 1,000 real parts |
-| Scanner trigger and a signal to a reject gate | Keep the program running as a service, so the model is loaded only once |
+| Scanner trigger and a signal to a reject gate | The program can already [run all the time](docs/usage.md#running-all-the-time-at-a-station) and answer each scan at once; connect both signals to it |
 | Speed for the station. Computing alone allows about 270 `cable_gland` per minute, six per frame | Get the required time per part, then measure on the target computer |
 | Watching for drift from tool wear or a moved scanner | Check one reference part every shift and plot its score |
 
+<img src="docs/images/views.png" width="620" alt="Rings showing the cross-section of each part with one, two and three cameras around it. With one or two cameras chips on the sides are missed; with three almost all are caught">
+
+*Simulated 3 mm chips anywhere around the body, without the two ends. Darker means more often caught.*
+
 The realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
 
-The [other limitations](docs/results.md#limitations), such as dead pixels in the colour image and scratches on `dowel`, are in the detailed results.
+The [other limitations](docs/results.md#limitations), such as foreign objects lower than 4 mm and scratches on `dowel`, are in the detailed results.
 
 ## Repository
 

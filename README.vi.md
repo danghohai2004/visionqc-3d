@@ -32,6 +32,7 @@ Các số này chưa nói lên điều gì:
 - **Ít mẫu.** Với độ tin cậy 95%, tỉ lệ sót thật dưới 7,3% (`dowel`) và dưới 7,1% (`cable_gland` có ảnh màu, tính là sót 2). Chưa chứng minh được là dưới 1%.
 - **Kết quả có ảnh màu là chấm chéo.** Mạng học nửa số lỗi này thì chấm nửa kia, theo mức đạt đã viết trước. Mạng giao đi đã học hết các lỗi, nên không có số của riêng nó.
 - **Bộ ảnh `test` đã được chấm nhiều lần** trong lúc phát triển, và mức xem lại được chọn sau khi so kết quả trên đó. Hàng mới có thể cho kết quả kém hơn một chút.
+- **Một góc chụp thấy chưa tới nửa mặt ngoài**, 48% với `dowel` và 42% với `cable_gland`. Lỗi ở mặt úp xuống thì không bao giờ thấy, và các số trên không tính tới. Xem [một góc chụp bỏ lỡ những gì](docs/results.vi.md#một-góc-chụp-bỏ-lỡ-những-gì).
 - **Phần lớn vết lõm nông vẫn lọt.** Bộ ảnh thi không có vết lõm nào. Khi giả lập, có ảnh màu, máy bắt được 47–73% số vết lõm và cục lồi trơn cỡ 1 mm, và 10–39% số vết 0,5 mm, tùy kiểu sáng.
 - **Không so được với các bài báo về bộ dữ liệu này**, vì họ chỉ học từ hàng tốt.
 
@@ -106,18 +107,23 @@ Chương trình chấm các ảnh quét đã lưu thành file. Những việc c�
 | Còn thiếu | Bước đầu tiên |
 |---|---|
 | Máy quét và sản phẩm thật | Quét khoảng 50 mẫu tốt và các lỗi đã biết của một sản phẩm, rồi đo lại |
+| Góc chụp cho các mặt còn lại. Hai góc vẫn hở hai bên hông; ba góc bắt được 91% vết khuyết giả 3 mm quanh `cable_gland`, một góc chỉ 32% | Xoay sản phẩm 120° giữa ba lần quét, thêm camera cho mỗi đầu, rồi thử các lỗi đã biết đặt quay lưng về máy quét |
 | Đèn làm hiện vết lõm. Dạy mạng thêm không giải quyết được | Thử đèn chiếu xiên thấp trên vài con bị lõm |
 | Thêm mẫu lỗi. Muốn chứng minh sót dưới 1% thì cần khoảng 300 lỗi mà không sót con nào | Gom hàng bị loại từ sản xuất, để riêng một phần không cho mạng thấy |
 | Độ lặp lại trên vật thật; hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
 | Danh sách lỗi phải bắt | Thống nhất cỡ nhỏ nhất với bộ phận chất lượng, rồi thử đúng cỡ đó |
 | Người xem lại. Cứ 1.000 hàng tốt có khoảng 50 tới 70 cái phải xem, ước tính từ chưa tới 100 mẫu | Thống nhất ai xem, rồi đếm lại trên 1.000 sản phẩm thật đầu tiên |
-| Tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực để chỉ nạp mô hình một lần |
+| Tín hiệu chụp và tín hiệu gạt hàng lỗi | Chương trình đã [chạy thường trực](docs/usage.vi.md#chạy-thường-trực-ở-trạm) và trả lời ngay từng ảnh quét; còn phải nối hai tín hiệu vào |
 | Tốc độ theo nhịp trạm. Riêng phần tính cho phép khoảng 270 `cable_gland` mỗi phút, sáu con một khung | Hỏi thời gian cho phép mỗi sản phẩm, rồi đo trên máy tính sẽ dùng |
 | Theo dõi trôi lệch khi khuôn mòn hoặc máy quét bị xê dịch | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
 
+<img src="docs/images/views.vi.png" width="620" alt="Các vòng tròn là mặt cắt ngang của sản phẩm với một, hai và ba camera xung quanh. Một hoặc hai camera thì vết khuyết ở hai bên hông bị sót; ba camera thì bắt được gần hết">
+
+*Vết khuyết giả 3 mm ở chỗ bất kỳ quanh thân, chưa tính hai đầu. Càng đậm là càng dễ bắt được.*
+
 Chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng. Chưa đủ để thay người kiểm hàng.
 
-[Các giới hạn khác](docs/results.vi.md#giới-hạn), như điểm ảnh chết trên ảnh màu và vết xước trên `dowel`, nằm trong kết quả chi tiết.
+[Các giới hạn khác](docs/results.vi.md#giới-hạn), như vật lạ thấp hơn 4 mm và vết xước trên `dowel`, nằm trong kết quả chi tiết.
 
 ## Trong repo có gì
 
@@ -131,7 +137,7 @@ Chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc l
 | `docs/` | Kết quả chi tiết và cách dùng (Anh, Việt); thiết kế, ghi chép và giải thích (Việt) |
 
 - Giải thích bằng lời thường: [giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [2](docs/giai-thich/giai-doan-2.md) · [3](docs/giai-thich/giai-doan-3.md) · [4](docs/giai-thich/giai-doan-4.md) · [5: ảnh màu và người xem lại](docs/giai-thich/giai-doan-5.md)
-- Bản ghi thử nghiệm: [`cable_gland`, phép đo hình dạng](docs/thu-nghiem/cable-gland.md) · [ảnh màu, người xem, tốc độ](docs/thu-nghiem/anh-mau-va-nguoi-xem.md)
+- Bản ghi thử nghiệm: [`cable_gland`, phép đo hình dạng](docs/thu-nghiem/cable-gland.md) · [ảnh màu, người xem, tốc độ](docs/thu-nghiem/anh-mau-va-nguoi-xem.md) · [cần mấy góc chụp](docs/thu-nghiem/goc-chup.md) · [rà soát việc còn lại](docs/thu-nghiem/ra-soat.md)
 - Thiết kế: [bộ kiểm tra](docs/specs/2026-12-24-visionqc-inspection-design.md) · [ảnh màu và người xem](docs/specs/2026-12-25-human-review-colour-design.md) · [tốc độ và lỗi thật](docs/specs/2026-12-25-speed-and-real-defects-design.md) · [trang xem lại](docs/specs/2026-12-26-review-screen-design.md)
 
 ## Giấy phép và bộ dữ liệu

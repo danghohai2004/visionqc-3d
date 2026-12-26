@@ -85,9 +85,22 @@ cpp/build/visionqc inspect --model results/cable_gland/with_network/model.yml.gz
 ```
 
 - Exit code: 0 OK, 1 REVIEW, 2 NG, 3 UNMEASURABLE, 4 error. With several files it is the highest one, so 0 always means that every part is OK.
-- The CSV log has one line per part: answer, reason, scores, limits, and position and size of each defect.
+- For one part scanned from several sides, pass all its scans in one command: the exit code is the worst answer of the sides. This only combines the answers; no part in the dataset was scanned from several sides to test it.
+- The CSV log has one line per part: time, answer, reason, scores, limits, and position and size of each defect.
 - `--heatmap-dir` writes the shape map and the marked picture. `--multi` allows several separate parts in one image.
 - The program refuses to run without an NG limit, or when a model with a network gets no colour image.
+
+### Running all the time at a station
+
+`--stdin` replaces the list of files: the program loads the model once and then waits. Each line it receives is one XYZ file. Each file is answered at once, ending with a line `DONE  <code>  <file>`, with the same codes as above:
+
+```bash
+echo datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff | cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --log results/log.csv --stdin
+```
+
+A damaged or missing file gets code 4 and the program goes on. It stops when its input is closed. The link to the scanner trigger and the reject gate is not included, because it depends on the machines at the station.
+
+## New products and the review page
 
 For a new product, collect scans of good parts and set the limits in a new file in `configs/`.
 

@@ -2,6 +2,7 @@
 
 import csv
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -188,6 +189,36 @@ def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:
     rows = list(csv.DictReader(log.open(encoding="utf-8")))
 
     assert [row["verdict"] for row in rows] == ["OK", "ERROR"]
+
+
+def test_waiting_program_answers_each_file_at_once(parts, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    command = [cpp_engine.BINARY, "inspect", "--model", parts / "careful.yml.gz", "--log", log]
+    names = {"good": 0, "near": 1, "dent": 2, "empty": 3, "broken": 4}
+    with subprocess.Popen(
+        [*command, "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    ) as program:
+        answers = []
+        for name, code in names.items():
+            path = parts / f"{name}.tiff"
+            program.stdin.write(f"{path}\n")  # chỉ gửi file sau khi đã nhận câu trả lời của file trước
+            program.stdin.flush()
+            answers.append(program.stdout.readline())
+            assert program.stdout.readline() == f"DONE  {code}  {path}\n"
+        program.stdin.close()
+        assert program.wait() == 4
+
+    files = [parts / f"{name}.tiff" for name in names]
+    together = subprocess.run([*command, *files], capture_output=True, text=True)
+    assert "".join(answers) == together.stdout
+    with log.open(newline="", encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    assert [row["score_mm"] for row in rows[:5]] == [row["score_mm"] for row in rows[5:]]
+    assert all(datetime.fromisoformat(row["time"]).tzinfo for row in rows)
+
+
+def test_waiting_program_takes_no_files_on_the_command_line(parts) -> None:
+    assert _exit_code(parts, "good", extra=["--stdin"]) == 4
 
 
 def test_log_of_an_older_version_is_not_mixed(parts, tmp_path) -> None:

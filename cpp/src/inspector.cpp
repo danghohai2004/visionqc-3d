@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <limits>
 #include <numeric>
@@ -147,9 +148,11 @@ Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
 
 struct Fit {
     const Template* reference;
-    Eigen::Matrix4d pose;
+    // std::stable_sort cấp vùng nhớ tạm không theo độ căn lề mà Eigen cần khi có AVX.
+    Eigen::Matrix<double, 4, 4, Eigen::DontAlign> pose;
     double error;
 };
+static_assert(alignof(Fit) <= alignof(std::max_align_t));
 
 // Khớp thô với mọi mẫu, trả về các mẫu giống nhất kèm phép biến đổi.
 std::vector<Fit> nearest_templates(const Points& part, const Model& model) {
@@ -626,9 +629,10 @@ Inspection inspect(const cv::Mat3f& xyz_m, const Model& model, const cv::Mat3b& 
     const cv::Mat1b mask = scene.mask(scene.clusters.front());
     if (!colour_is_usable(bgr, mask, *model.appearance)) return unmeasurable("bad_colour_image");
     Inspection result = measure(scene, model);
+    const cv::Mat3b clean = repair_dead_pixels(bgr);
     // Ảnh đúng cỡ lúc học nên ô luôn nằm trọn trong ảnh.
     const cv::Rect tile = network_tile(cv::boundingRect(mask), *model.appearance, bgr.size());
-    look_at_surface(result, *model.appearance, bgr(tile), result.heat(tile),
+    look_at_surface(result, *model.appearance, clean(tile), result.heat(tile),
                     part_region(mask)(tile), tile.tl(), pixel_mm(scene));
     return result;
 }
@@ -670,12 +674,13 @@ std::vector<PartResult> inspect_frame(const cv::Mat3f& xyz_m, const Model& model
         centers.emplace_back(sum / double(pixels.size()));
         areas.push_back(double(pixels.size()));
     }
-    const cv::Vec3b tray = model.appearance ? tray_colour(bgr, owner) : cv::Vec3b();
+    const cv::Mat3b clean = model.appearance ? repair_dead_pixels(bgr) : bgr;
+    const cv::Vec3b tray = model.appearance ? tray_colour(clean, owner) : cv::Vec3b();
     std::vector<PartResult> results;
     for (std::size_t i = 0; i < objects.size(); ++i) {
         results.push_back({centers[i].y, centers[i].x,
                            inspect_part(scene, model, owner, int(i), *objects[i], boxes[i],
-                                        views[i], bgr, tray)});
+                                        views[i], clean, tray)});
     }
     // Mảng mất điểm nằm ngoài mọi hộp mà đủ lớn thì có thể đang che cả một vật.
     const double large = model.limits.max_missing_share * quantile(areas, 0.5);

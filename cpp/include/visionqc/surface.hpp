@@ -9,6 +9,11 @@
 
 namespace visionqc {
 
+// Vá các điểm ảnh chết: pixel sáng hoặc tối hơn hẳn mọi pixel kề, trừ nhiều nhất một pixel, được
+// thay bằng trung vị của chúng. Vết xước mảnh một pixel vẫn được giữ, vì nó có hai pixel kề giống nó.
+// Phải giống repair_dead_pixels trong src/visionqc/inspection.py.
+cv::Mat3b repair_dead_pixels(const cv::Mat3b& bgr);
+
 class SurfaceNetwork {
 public:
     // Nội dung file ONNX; ném std::invalid_argument nếu không đọc được.
