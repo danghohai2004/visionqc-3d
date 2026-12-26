@@ -780,6 +780,33 @@ Mô hình mới, ngưỡng tính lại từ mẫu tốt theo đúng cách cũ:
 `cable_gland` bắt lỗi giả giảm 1,3 điểm %, trong mức cho phép 2 điểm. Cả phần giảm nằm ở lỗi đặt lên ba mẫu vốn đã bị giữ dù chưa có
 lỗi nào (51 → 38/51); trên mẫu vốn ra `OK`, bản mới bắt nhiều hơn 4 lỗi.
 
+**Điều kiện 4 và 5, sáu mạng của cổng: đạt.** Không huấn luyện lại, mỗi mạng vẫn chỉ chấm nửa nó chưa học (`train_network.py recheck`).
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| Ảnh gốc: lỗi ra `OK` | ≤ 2/87 | 1 (`cut/013`) | 1 (`cut/013`) |
+| Ảnh gốc: mẫu tốt không ra `OK`, mỗi nửa | ≤ 5/21 | 2 và 1 | 2 và 1 |
+| 12 kiểu ảnh nhẹ, kiểu tệ nhất: lỗi ra `OK` | ≤ 3/87 | 2 | 2 |
+| Như trên: mẫu tốt nhóm chỉnh bị giữ | ≤ 18/91 | 13 | 12 |
+
+`cut/017` vẫn sát ngưỡng: lọt ở 11 trên 17 kiểu ảnh đã đổi (trước 13), nên số để dẫn vẫn là sót 1–2/87. Đây là lần thứ ba chấm trên cùng
+các ảnh lỗi, chỉ để biết bản mới có kém đi không.
+
+**Điều kiện 1 và 7, mạng giao đi đóng gói lại: đạt.** Ngưỡng người xem: hình dạng 0,351 mm, bề mặt 0,527. C++ và Python cùng kết luận ở
+91/91 mẫu, giữ lại 9.
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| Sáu con có ảnh màu, trung vị 6 cặp đo xen kẽ | ≤ 1,6 s | 1,86 s | **1,34 s** |
+| Như trên, một nhân CPU | | 7,58 s | 5,76 s |
+| Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | 2 | 2 |
+
+Hai con đổi kết luận đều là mẫu tốt, từ `REVIEW` sang `OK`; cả 85 lỗi đều bị giữ, trong khung cũng như chụp riêng. Các mạng này đã học
+85 lỗi đó, nên số ấy không phải khả năng bắt lỗi.
+
+Mạng giao đi với ảnh xấu, số mẫu tốt nhóm chỉnh bị giữ lại trên 91: ảnh gốc 9; 12 kiểu nhẹ 7–12; nhiễu 6/255, JPEG 70, mờ, tối hơn 30%:
+7, 8, 7, 9; 0,2% pixel chết 54 (trước 62). Dời ô ảnh một pixel: 3/91 mẫu tốt và 1/85 lỗi (`cut/017`) đổi kết luận.
+
 ### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
 
 91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
