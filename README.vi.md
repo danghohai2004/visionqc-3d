@@ -146,6 +146,26 @@ Bản Python của phép đo hình dạng cho cùng điểm với chương trìn
 - `dowel` **không đạt**: điểm lệch tới 0,027 mm ở mốc 95%, mức cho phép là 0,02 mm. Một trên 170 kết luận đổi dù điểm không sát ngưỡng. Coi như chưa được kiểm chứng.
 - Hai con chạm nhau chưa lần nào ra `OK`.
 
+### Xem lại các con nghi ngờ
+
+`scripts/review_page.py` ghép log và ảnh màu thành một file HTML mở được khi không có mạng. Mỗi chỗ nghi ngờ được phóng to và khoanh sẵn. Người xem chỉ bấm vào con hỏng, rồi lưu câu trả lời ra CSV.
+
+![Trang xem lại: hai mươi chỗ nghi ngờ phóng to, mỗi chỗ một vòng khoanh vàng; ba con đã bị đánh dấu hỏng](docs/images/review.jpg)
+
+*Một màn hình của bài thử bên dưới, đã đánh dấu ba lỗi thật. Ảnh phỏng theo [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
+
+Một người đã thử một lần trên 120 con `cable_gland`. Chín phần mười là hàng tốt, giống ngoài dây chuyền:
+
+| | Một con mỗi màn | 20 con mỗi màn |
+|---|---|---|
+| Thời gian mỗi con | 1,25 giây | 1,16 giây |
+| Lỗi bị bỏ qua | 0/3 | 0/9 |
+| Hàng tốt bị đánh dấu hỏng | 1/27 | 5/81 |
+
+**Hiện 20 con một lúc không nhanh hơn.** Mức chốt trước khi thử là nhanh gấp đôi. Với tốc độ này, 5.000 tới 7.000 con tốt bị giữ trong mỗi 100.000 con cần khoảng hai giờ để xem. Phần lớn con tốt trong bài thử có điểm dưới ngưỡng xem lại, nên con bị giữ thật có thể mất nhiều thời gian hơn.
+
+Bốn trong sáu con tốt bị đánh dấu hỏng thật sự có đốm nhỏ, mép ren xơ hoặc đường khuôn. Bộ dữ liệu coi chúng là tốt, nên người xem cần một danh sách thống nhất: thế nào vẫn còn chấp nhận được.
+
 ## Cách hoạt động
 
 1. Tìm mặt khay, giữ lại phần nhô lên.
@@ -272,6 +292,12 @@ cpp/build/visionqc inspect --model results/cable_gland/with_network/model.yml.gz
 
 Sản phẩm mới: thu ảnh quét hàng tốt và đặt giới hạn trong một file mới ở `configs/`.
 
+Để xem lại các con nghi ngờ của một lượt, dùng log riêng cho lượt đó rồi tạo trang xem:
+
+```bash
+.venv/bin/python scripts/review_page.py --log results/log.csv --rgb-dir datasets/mvtec_3d_ad/cable_gland/test/hole/rgb --out results/review.html
+```
+
 ## Muốn đưa vào nhà máy thì còn thiếu gì
 
 Bản này chấm các ảnh quét đã lưu thành file. Những phần dùng lại được cho trạm thật:
@@ -290,7 +316,7 @@ Những việc còn phải làm, gần đúng theo thứ tự:
 | Thêm mẫu lỗi | 87 lỗi không thể chứng minh tỉ lệ sót dưới 1%. Cần khoảng 300 lỗi mà không sót con nào | Gom hàng bị loại từ sản xuất, để riêng một phần không cho mạng thấy |
 | Độ lặp lại trên vật thật | Hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
 | Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
-| Người xem lại | Cứ 1.000 hàng tốt có khoảng 50 tới 70 cái phải xem, ước tính từ chưa tới 100 mẫu | Chọn người xem, rồi đếm lại trên 1.000 sản phẩm thật đầu tiên |
+| Người xem lại | Cứ 1.000 hàng tốt có khoảng 50 tới 70 cái phải xem, ước tính từ chưa tới 100 mẫu | Thống nhất ai xem và thế nào vẫn là tốt, rồi đếm lại trên 1.000 sản phẩm thật đầu tiên |
 | Kết nối dây chuyền | Chương trình đọc file, chưa có tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực để chỉ nạp mô hình một lần |
 | Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 270 `cable_gland` có ảnh màu mỗi phút, sáu con một khung, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
 | Theo dõi trôi lệch | Khuôn mòn hoặc máy quét bị xê dịch làm điểm đổi dần | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
