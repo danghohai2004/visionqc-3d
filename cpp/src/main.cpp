@@ -1,5 +1,6 @@
 // Chương trình kiểm tra. Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi;
 // nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
+#include "scenes.hpp"
 #include "visionqc/model.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -18,6 +19,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <tuple>
 
 namespace fs = std::filesystem;
 using namespace visionqc;
@@ -29,6 +31,8 @@ constexpr const char* kLogHeader =
     "time,file,part,row,col,verdict,reason,score_mm,appearance,threshold_mm,defects,seconds,heatmap";
 constexpr const char* kUsage =
     "Cách dùng:\n"
+    "  visionqc demo [thư mục]\n"
+    "    kiểm tra bốn sản phẩm tự tạo, không cần dữ liệu; ghi vào visionqc-demo nếu không chỉ thư mục\n"
     "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
     "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
     "                       [--min-height <mm>] [--review-mm <mm>]\n"
@@ -390,6 +394,52 @@ int inspect_files(const Arguments& arguments) {
     return worst;
 }
 
+// Chạy trọn đường đi thật trên bốn ảnh quét tự tạo: ghi file, tạo mô hình, kiểm tra, vẽ ảnh.
+// Trả 0 khi cả bốn ra đúng kết luận, nên cũng dùng để biết đã cài đúng chưa.
+int demo(int argc, char** argv) {
+    const std::string dir_name = argc > 2 ? argv[2] : "visionqc-demo";
+    if (argc > 3 || dir_name.rfind("--", 0) == 0) {
+        throw std::invalid_argument("demo chỉ nhận một thư mục");
+    }
+    const fs::path dir = dir_name;
+    fs::create_directories(dir);
+    Model model;
+    for (const double angle : {0.0, 5.0}) {
+        model.templates.push_back(make_template(make_scene(angle), model.limits));
+    }
+    model.review_mm = 0.5;
+    model.threshold_mm = 0.9;
+    save_model((dir / "model.yml.gz").string(), model);
+
+    const auto dent = [](double depth) {
+        return [depth](double& height, double u, double v) {
+            if (std::hypot(u + 8, v) < 2.5) height -= depth;
+        };
+    };
+    const std::tuple<const char*, Edit, int> parts[] = {
+        {"good", {}, 0},
+        {"shallow_dent", dent(0.8), 1},
+        {"deep_dent", dent(2.0), 2},
+        {"empty_tray", [](double& height, double, double) { height = 0; }, 3},
+    };
+    bool as_expected = true;
+    for (const auto& [name, edit, expected] : parts) {
+        const std::string path = (dir / (std::string(name) + ".tiff")).string();
+        cv::Mat bgr;
+        cv::cvtColor(make_scene(0, edit), bgr, cv::COLOR_RGB2BGR);
+        // 1 là không nén: mặc định của OpenCV cho float ba kênh là nén màu, làm hỏng tọa độ.
+        if (!cv::imwrite(path, bgr, {cv::IMWRITE_TIFF_COMPRESSION, 1})) {
+            throw std::runtime_error("Không ghi được " + path);
+        }
+        as_expected &= inspect_files({{{"--model", (dir / "model.yml.gz").string()},
+                                       {"--heatmap-dir", (dir / "pictures").string()}},
+                                      {path}}) == expected;
+    }
+    if (!as_expected) throw std::runtime_error("demo ra kết luận khác dự kiến; bản cài này có lỗi");
+    std::cout << "Ảnh khoanh lỗi: " << (dir / "pictures").string() << "\n";
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -407,6 +457,11 @@ int main(int argc, char** argv) {
             return inspect_files(
                 parse(argc, argv, {"--model", "--threshold", "--log", "--rgb-dir", "--heatmap-dir",
                                    "--multi", "--stdin"}));
+        }
+        if (command == "demo") return demo(argc, argv);
+        if (command == "--version") {
+            std::cout << VISIONQC_VERSION << "\n";
+            return 0;
         }
         if (command == "--help" || command == "-h") {
             std::cout << kUsage;

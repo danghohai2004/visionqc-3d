@@ -36,21 +36,28 @@ Public benchmark images, on a laptop CPU without a graphics card. A few good par
 
 ## Run it
 
-Ubuntu 24.04. The tests need no dataset.
+With Docker. No dataset is needed:
 
 ```bash
-sudo apt install cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
+docker build -t visionqc .
 ```
 
 ```bash
-cmake -S cpp -B cpp/build && cmake --build cpp/build -j4
+docker run --rm visionqc
 ```
 
-```bash
-ctest --test-dir cpp/build -j4
+The second command inspects four made-up parts and answers:
+
+```text
+OK  visionqc-demo/good.tiff  0.162672 mm
+REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
+NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
+UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
 ```
 
-Inspecting parts, Python setup and training: [usage guide](docs/usage.md).
+This shows that the program works, not how accurate it is; for that, see the results above.
+
+For a station with Ubuntu 24.04 there is also a small `.deb` package. Installing it, building from source, inspecting your own parts and training: [usage guide](docs/usage.md).
 
 ## Limits
 

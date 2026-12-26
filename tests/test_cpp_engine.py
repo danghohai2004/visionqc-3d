@@ -414,3 +414,22 @@ def test_unreadable_file_raises_instead_of_being_skipped(parts) -> None:
         cpp_engine.inspect_files(
             [parts / "good.tiff", parts / "broken.tiff"], parts / "model.yml.gz", THRESHOLD, 1
         )
+
+
+def test_demo_needs_no_data_and_checks_itself(tmp_path) -> None:
+    done = subprocess.run(
+        [cpp_engine.BINARY, "demo", tmp_path / "out"], capture_output=True, text=True
+    )
+
+    assert done.returncode == 0, done.stderr
+    answers = [line.split()[0] for line in done.stdout.splitlines()[:4]]
+    assert answers == ["OK", "REVIEW", "NG", "UNMEASURABLE"]
+    assert (tmp_path / "out/pictures/deep_dent.png").exists()
+
+
+@pytest.mark.parametrize("words", [["a", "b"], ["--help"]])
+def test_demo_takes_one_folder_and_no_options(words, tmp_path) -> None:
+    done = subprocess.run([cpp_engine.BINARY, "demo", *words], capture_output=True, cwd=tmp_path)
+
+    assert done.returncode == 4
+    assert not list(tmp_path.iterdir())
