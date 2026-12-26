@@ -23,6 +23,7 @@ Tìm lỗi trên sản phẩm từ ảnh quét 3D và ảnh màu. Ca rõ ràng t
 
 - **Chạy bằng C++ trên CPU thường.** Kiểm tra được nhiều con một khung, và chạy thường trực được ở trạm.
 - **Kết hợp 3D với ảnh màu.** Chỉ dùng 3D thì sót 34 trong 87 lỗi ốc siết cáp, phần lớn là lỗ nhỏ và ren mòn.
+- **Màn hình trực tiếp cho người đứng trạm.** Con nghi ngờ hiện ngay, phóng to và khoanh sẵn, với hai nút Good (tốt) và Defective (hỏng) ([xem ảnh](docs/results.vi.md#xem-lại-các-con-nghi-ngờ)).
 - **Đo trung thực.** Mức đạt viết ra trước khi đo, và [những lần thử trượt](docs/thu-nghiem.md) cũng được công bố.
 
 **Công nghệ:** C++17, OpenCV, Eigen, FLANN, OpenMP, Python, PyTorch, ONNX, GoogleTest, GitHub Actions.

@@ -1,0 +1,161 @@
+"""Màn hình trạm: máy quyết con rõ ràng, người quyết con nghi ngờ, không con nào tự lọt qua."""
+
+import csv
+import json
+import subprocess
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from visionqc import cpp_engine
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import station  # noqa: E402
+
+
+def row(verdict: str, part: str = "", defects: str = "", file: str = "a.tiff") -> dict:
+    return {"file": file, "part": part, "row": "50", "col": "60", "verdict": verdict, "defects": defects}
+
+
+@pytest.fixture
+def line(tmp_path):
+    return station.Station(tmp_path / "decisions.csv")
+
+
+def decisions(line) -> list[tuple[str, str, str]]:
+    with line.path.open(newline="", encoding="utf-8") as file:
+        return [(item["part"], item["decision"], item["by"]) for item in csv.DictReader(file)]
+
+
+PICTURE = np.full((200, 200, 3), 90, np.uint8)
+FRAME = [row("OK", "1"), row("NG", "2", "50:60:shape:2.0"), row("REVIEW", "3", "50:60:shape:0.8")]
+
+
+def test_only_the_doubtful_part_waits_for_a_person(line) -> None:
+    line.add(FRAME, PICTURE)
+
+    state = line.state()
+    assert (state["passed"], state["rejected"], state["waiting"]) == (1, 1, 1)
+    assert [part["part"] for part in state["queue"]] == ["3"]
+    assert decisions(line) == [("1", "pass", "machine"), ("2", "reject", "machine"), ("3", "hold", "machine")]
+
+
+@pytest.mark.parametrize("answer, decision", [("good", "pass"), ("defective", "reject")])
+def test_the_answer_is_written_at_once(line, answer, decision) -> None:
+    line.add(FRAME, PICTURE)
+
+    assert line.answer(line.state()["queue"][0]["id"], answer)
+
+    assert decisions(line)[-1] == ("3", decision, "person")
+    assert line.state()["queue"] == []
+
+
+def test_a_second_tap_does_not_judge_the_next_part(line) -> None:
+    line.add([row("REVIEW", "1"), row("REVIEW", "2")], PICTURE)
+    first = line.state()["queue"][0]["id"]
+
+    assert line.answer(first, "good")
+    assert not line.answer(first, "good")
+
+    assert [part["part"] for part in line.state()["queue"]] == ["2"]
+
+
+def test_undo_puts_the_last_part_back_in_front(line) -> None:
+    line.add([row("REVIEW", "1"), row("REVIEW", "2")], PICTURE)
+    line.answer(line.state()["queue"][0]["id"], "good")
+
+    assert line.undo()
+    assert not line.undo()
+
+    assert [part["part"] for part in line.state()["queue"]] == ["1", "2"]
+    assert line.state()["passed"] == 0
+    assert decisions(line)[-1] == ("1", "hold", "person")
+
+
+@pytest.mark.parametrize("verdict", ["UNMEASURABLE", "ERROR"])
+def test_a_part_that_could_not_be_measured_never_passes(line, verdict) -> None:
+    line.add([row(verdict)], None)
+
+    assert (line.state()["passed"], line.state()["rescan"]) == (0, 1)
+    assert decisions(line) == [("", "rescan", "machine")]
+
+
+def test_a_doubtful_part_without_a_picture_still_waits(line) -> None:
+    line.add([row("REVIEW", "1", "50:60:shape:0.8")], None)
+
+    assert line.state()["queue"][0]["images"] == 0
+
+
+def test_unknown_words_are_refused(line) -> None:
+    line.add([row("REVIEW", "1")], PICTURE)
+
+    with pytest.raises(ValueError):
+        line.answer(line.state()["queue"][0]["id"], "maybe")
+    with pytest.raises(ValueError):
+        line.add([row("FINE", "1")], PICTURE)
+
+
+@pytest.mark.skipif(
+    not cpp_engine.BINARY.exists(), reason="chưa build chương trình C++ (xem README)"
+)
+def test_from_scan_to_answer_through_the_page(tmp_path) -> None:
+    subprocess.run([cpp_engine.BINARY, "demo", tmp_path], check=True, capture_output=True)
+    names = ["good", "shallow_dent", "deep_dent", "empty_tray"]
+    for name in names:
+        Image.fromarray(PICTURE).save(tmp_path / f"{name}.png")
+    line = station.Station(tmp_path / "decisions.csv")
+    scans = [str(tmp_path / f"{name}.tiff") for name in [*names, "missing"]]
+    station.run_line(line, scans, tmp_path / "model.yml.gz", tmp_path, tmp_path / "log.csv", multi=False)
+    server = station.make_server(line, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+
+    def get(path):
+        with urllib.request.urlopen(url + path) as reply:
+            return reply.read()
+
+    def post(path, body, **headers):
+        headers = {"Content-Type": "application/json", **headers}
+        request = urllib.request.Request(url + path, json.dumps(body).encode(), headers)
+        try:
+            with urllib.request.urlopen(request) as reply:
+                return reply.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    try:
+        assert b"Defective" in get("/")
+        state = json.loads(get("/state"))
+        assert (state["passed"], state["rejected"], state["waiting"], state["rescan"]) == (1, 1, 1, 2)
+        assert state["line"] == "stopped"
+        waiting = state["queue"][0]
+        assert waiting["file"] == "shallow_dent.tiff"
+        assert get(f"/image/{waiting['id']}/0").startswith(b"\xff\xd8")  # JPEG
+        assert get("/frame").startswith(b"\xff\xd8")
+        answer = {"id": waiting["id"], "answer": "defective"}
+        # Trang web khác mở trên cùng máy không được trả lời thay người xem.
+        assert post("/answer", answer, **{"Content-Type": "text/plain"}) == 400
+        assert post("/answer", answer, Host="evil.example") == 403
+        assert post("/answer", {"id": waiting["id"], "answer": "maybe"}) == 400
+        assert post("/answer", answer) == 200
+        assert post("/answer", answer) == 409
+        assert json.loads(get("/state"))["rejected"] == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(
+    not cpp_engine.BINARY.exists(), reason="chưa build chương trình C++ (xem README)"
+)
+def test_a_dead_inspector_is_shown_not_hidden(tmp_path, line) -> None:
+    station.run_line(line, ["a.tiff"], tmp_path / "no-model.yml.gz", tmp_path, tmp_path / "log.csv", False)
+
+    assert line.state()["line"] == "failed"

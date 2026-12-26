@@ -165,7 +165,17 @@ A Python reference of the shape check gives the same score as the C++ program, w
 
 ## Checking the doubtful parts
 
-`scripts/review_page.py` turns the log and the colour images into one HTML file that works offline. It enlarges and circles each doubtful spot. The reviewer taps only the defective parts and saves the answers as CSV.
+There are two ways: at once, on a screen at the station, or afterwards, many at a time.
+
+**At once.** `scripts/station.py` shows each doubtful part as soon as the program has measured it, together with its place in the frame. The operator presses Good or Defective.
+
+![Station screen: a damaged thread enlarged and circled, two buttons, the place of the part in the frame, and the latest frame with its answers](images/station.jpg)
+
+- A doubtful part waits until somebody answers. It never passes by itself, and neither does a scan that could not be measured.
+- Every decision is written to a file at once. Nothing reads that file yet: the reject gate is not connected.
+- The conveyor is simulated with composed frames of real scans. In one run of 120 parts all 13 defective parts were stopped, 9 by the machine and 4 for the operator. Five good parts were held as well, which are two different parts used several times. This shows that the screen works; it is no new measurement of accuracy, because the parts come from the test images above.
+
+**Afterwards.** `scripts/review_page.py` turns the log and the colour images into one HTML file that works offline. It enlarges and circles each doubtful spot. The reviewer taps only the defective parts and saves the answers as CSV.
 
 ![Review page: twenty enlarged spots with a yellow circle each; three are marked as defective](images/review.jpg)
 

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionQC station</title>
+<style>
+  :root { --bg: #121216; --panel: #1d1d23; --line: #34343d; --text: #f4f4f5; --muted: #b4b4be;
+          --good: #1d8a45; --bad: #c4261d; --wait: #ffd60a; --focus: #7ab8ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--bg);
+         color: var(--text); font: 18px/1.5 system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 18px; margin: 0; }
+  p { margin: 0; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 12px 24px;
+           border-bottom: 1px solid var(--line); }
+  #line { color: var(--muted); margin-right: auto; }
+  #line.alarm { background: var(--bad); color: #fff; padding: 4px 12px; border-radius: 8px; font-weight: 700; }
+  dl { display: flex; gap: 24px; margin: 0; }
+  dl div { text-align: center; }
+  dt { font-size: 15px; color: var(--muted); }
+  dd { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; padding: 16px 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+            display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; }
+  #task.busy { border-color: var(--wait); }
+  .title { display: flex; justify-content: space-between; gap: 16px; }
+  .muted { color: var(--muted); }
+  /* Ảnh co lại theo chỗ còn trống, để hai nút luôn nằm trong màn hình dù có bao nhiêu chỗ nghi ngờ. */
+  #close { flex: 1; min-height: 0; display: grid; gap: 12px; grid-auto-rows: minmax(0, 1fr); }
+  #close.many { grid-template-columns: 2fr 1fr; }
+  #close.many img:first-child { grid-row: 1 / span var(--rest); }
+  #close img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+  #close .idle { align-self: center; text-align: center; font-size: 22px; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  button { font: 700 24px/1.2 system-ui, sans-serif; color: #fff; border: 0; border-radius: 12px; min-height: 96px;
+           cursor: pointer; touch-action: manipulation; transition: opacity .15s; }
+  button:focus-visible { outline: 4px solid var(--focus); outline-offset: 3px; }
+  button:active { opacity: .75; }
+  button:disabled { opacity: .4; cursor: default; }
+  button small { display: block; font-size: 15px; font-weight: 400; }
+  #good { background: var(--good); }
+  #defective { background: var(--bad); }
+  #undo { min-height: 48px; font-size: 18px; background: #44444d; padding: 0 20px; align-self: flex-start; }
+  #side img { width: 100%; border-radius: 8px; display: block; }
+  [hidden] { display: none !important; }
+  @media (max-width: 800px) { body { height: auto; } main { grid-template-columns: 1fr; padding: 12px; }
+                              #close { height: 60vw; min-height: 300px; } header { padding: 12px; } dl { gap: 16px; } }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>VisionQC station</h1>
+  <span id="line" role="status">Connecting</span>
+  <dl>
+    <div><dt>Passed</dt><dd id="passed">0</dd></div>
+    <div><dt>Rejected</dt><dd id="rejected">0</dd></div>
+    <div><dt>Waiting</dt><dd id="waiting">0</dd></div>
+    <div><dt>Scan again</dt><dd id="rescan">0</dd></div>
+  </dl>
+</header>
+<main>
+  <section id="task">
+    <div class="title"><h2 id="what" aria-live="polite">No part to check</h2><span id="age" class="muted"></span></div>
+    <div id="close"></div>
+    <div class="answers">
+      <button id="good" disabled>Good<small>key G</small></button>
+      <button id="defective" disabled>Defective<small>key D</small></button>
+    </div>
+    <button id="undo" disabled>Undo last answer</button>
+  </section>
+  <section id="side">
+    <div id="where" hidden><h2>Where it is</h2><img id="place" alt="Whole frame with the waiting part boxed"></div>
+    <div><h2>Latest frame</h2><img id="frame" alt="Latest frame with the answer for each part" hidden>
+      <p id="none" class="muted">Waiting for the first scan</p></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LINE = { running: "Line running", stopped: "No more scans",
+               failed: "Inspection stopped. Hold all parts and call support" };
+let current = null, frames = 0, locked = true, timer = 0;
+
+function lock(milliseconds) {                   // chạm hai lần liền tay không được quyết luôn con kế tiếp
+  locked = true;
+  buttons();
+  clearTimeout(timer);
+  timer = setTimeout(() => { locked = false; buttons(); }, milliseconds);
+}
+
+function buttons() {
+  $("good").disabled = $("defective").disabled = locked || current === null;
+}
+
+function show(state) {
+  $("line").textContent = LINE[state.line];
+  $("line").className = state.line === "failed" ? "alarm" : "";
+  for (const name of ["passed", "rejected", "waiting", "rescan"]) $(name).textContent = state[name];
+  $("undo").disabled = !state.can_undo;
+  if (state.frames !== frames) {
+    frames = state.frames;
+    $("frame").src = "/frame?" + frames;
+  }
+  const part = state.queue[0] ?? null;
+  const name = part && part.file + (part.part && ", part " + part.part);
+  $("age").textContent = part ? `${name} · waiting ${part.seconds} s` : "";
+  if ((part?.id ?? null) === current && $("close").childElementCount) return;
+  current = part?.id ?? null;
+  $("task").className = part ? "busy" : "";
+  $("what").textContent = part ? "Is this part good?" : "No part to check";
+  $("where").hidden = !part?.place;
+  if (part?.place) $("place").src = `/image/${part.id}/place`;
+  const pictures = Array.from({ length: part?.images ?? 0 }, (_, i) => {
+    const image = new Image();
+    image.src = `/image/${part.id}/${i}`;
+    image.alt = `Doubtful spot ${i + 1}, circled`;
+    return image;
+  });
+  if (!pictures.length) {
+    const note = document.createElement("p");
+    note.className = "idle " + (part ? "" : "muted");
+    note.textContent = part ? "No picture. Look at the part itself." : "The machine calls you when it is not sure.";
+    pictures.push(note);
+  }
+  $("close").className = pictures.length > 1 ? "many" : "";
+  $("close").style.setProperty("--rest", pictures.length - 1);
+  $("close").replaceChildren(...pictures);
+  lock(500);
+}
+
+async function refresh() {
+  try {
+    show(await (await fetch("/state", { signal: AbortSignal.timeout(3000) })).json());
+  } catch {
+    $("line").textContent = "Connection lost. Hold all parts";
+    $("line").className = "alarm";
+    current = null;
+    $("close").replaceChildren();
+    buttons();
+  }
+}
+
+async function send(path, body) {
+  lock(500);
+  try {
+    await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } finally {
+    await refresh();
+  }
+}
+
+const answer = (word) => { if (!locked && current !== null) send("/answer", { id: current, answer: word }); };
+$("good").onclick = () => answer("good");
+$("defective").onclick = () => answer("defective");
+$("undo").onclick = () => send("/undo", {});
+$("frame").onload = () => { $("frame").hidden = false; $("none").hidden = true; };
+document.addEventListener("keydown", (event) => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key.toLowerCase() === "g") answer("good");
+  if (event.key.toLowerCase() === "d") answer("defective");
+});
+(async function loop() { await refresh(); setTimeout(loop, 500); })();
+</script>
+</body>
+</html>
