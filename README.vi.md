@@ -36,21 +36,28 @@ Tìm lỗi trên sản phẩm từ ảnh quét 3D và ảnh màu. Ca rõ ràng t
 
 ## Cài đặt và chạy
 
-Ubuntu 24.04. Chạy test không cần bộ dữ liệu.
+Dùng Docker, không cần bộ dữ liệu:
 
 ```bash
-sudo apt install cmake g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
+docker build -t visionqc .
 ```
 
 ```bash
-cmake -S cpp -B cpp/build && cmake --build cpp/build -j4
+docker run --rm visionqc
 ```
 
-```bash
-ctest --test-dir cpp/build -j4
+Lệnh thứ hai kiểm tra bốn sản phẩm do máy tính tạo ra và trả lời:
+
+```text
+OK  visionqc-demo/good.tiff  0.162672 mm
+REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
+NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
+UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
 ```
 
-Kiểm tra sản phẩm, cài phần Python và huấn luyện: [hướng dẫn dùng](docs/usage.md) (tiếng Anh).
+Lệnh này cho biết chương trình chạy được, không nói lên độ chính xác; độ chính xác xem ở bảng kết quả phía trên.
+
+Máy ở trạm dùng Ubuntu 24.04 thì có gói `.deb` nhỏ gọn. Cách cài gói đó, tự biên dịch, kiểm tra sản phẩm của bạn và huấn luyện: [hướng dẫn dùng](docs/usage.md) (tiếng Anh).
 
 ## Giới hạn
 

@@ -1,4 +1,4 @@
-// Cảnh tổng hợp giống tests/scenes.py: khối bậc thang trên nền nghiêng.
+// Cảnh tổng hợp cho test và lệnh `visionqc demo`, giống tests/scenes.py: khối bậc thang trên nền nghiêng.
 #pragma once
 
 #include <opencv2/core.hpp>

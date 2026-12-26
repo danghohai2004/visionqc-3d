@@ -2,7 +2,59 @@
 
 [Back to the README](../README.md)
 
-Build the program and install the Python packages first, as described in the [README](../README.md#run-it).
+## Install
+
+### Docker
+
+```bash
+docker build -t visionqc .
+```
+
+The image runs the same `visionqc` program as below. Without arguments it runs `visionqc demo`. To use your own files, give it a folder; paths are then relative to that folder:
+
+```bash
+docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/data" visionqc demo
+```
+
+This leaves the scans, the model and the marked pictures in `visionqc-demo/`.
+
+### Ubuntu 24.04 package
+
+Install the build tools, build the package, then install it. A station only needs the last command and the `.deb` file:
+
+```bash
+sudo apt install cmake dpkg-dev g++ pkg-config libeigen3-dev libopencv-dev libflann-dev libgtest-dev
+```
+
+```bash
+cmake -S cpp -B cpp/build && cmake --build cpp/build -j4 --target package
+```
+
+```bash
+sudo apt install ./cpp/build/visionqc_1.0.0_amd64.deb
+```
+
+`visionqc demo` then checks the installation: exit code 0 means that all four answers were as expected. `sudo apt remove visionqc` removes the program.
+
+Neither package contains models or networks trained on the dataset, because its licence is non-commercial. Bring your own model file, made with `visionqc build-model` or the scripts below.
+
+### Building from source, and Python
+
+The commands in the rest of this page use `cpp/build/visionqc`, built by the second command above, and the Python packages:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+The tests need no dataset:
+
+```bash
+ctest --test-dir cpp/build -j4
+```
+
+```bash
+.venv/bin/pytest
+```
 
 If ROS 2 is sourced and pytest fails on the `launch_testing` plugin, set `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`.
 
@@ -99,6 +151,8 @@ cpp/build/visionqc inspect --model results/cable_gland/with_network/model.yml.gz
 ```bash
 echo datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff | cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --log results/log.csv --stdin
 ```
+
+With Docker, keep the `-i` in the command shown above.
 
 A damaged or missing file gets code 4 and the program goes on. It stops when its input is closed. The link to the scanner trigger and the reject gate is not included, because it depends on the machines at the station.
 
