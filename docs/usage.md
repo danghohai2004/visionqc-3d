@@ -1,8 +1,10 @@
 # Reproduce, train and inspect
 
-[Back to the README](../README.md) · [Tiếng Việt](usage.vi.md)
+[Back to the README](../README.md)
 
 Build the program and install the Python packages first, as described in the [README](../README.md#run-it).
+
+If ROS 2 is sourced and pytest fails on the `launch_testing` plugin, set `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`.
 
 ## Dataset
 

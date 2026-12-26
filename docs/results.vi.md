@@ -132,7 +132,7 @@ Nếu vết khuyết nằm ở chỗ bất kỳ quanh thân và sản phẩm đ�
 - **Chưa tính hai đầu.** Không ảnh nào trong 128 ảnh quét thấy cả hai đầu ở góc dưới 75°. Xoay quanh trục dài không thay đổi được điều đó, nên hai đầu cần camera riêng.
 - **Thêm góc chụp là thêm việc xem lại.** Nếu mỗi góc giữ lại số hàng tốt như bây giờ, ba góc sẽ giữ khoảng 140 tới 200 trên 1.000 thay vì 50 tới 70.
 
-Các vết khuyết này là giả lập. Mạng cũng đã học lỗi giả, nên số của `cable_gland` có thể hơi đẹp hơn thực tế. Bộ dữ liệu không cho biết ảnh nào chụp cùng một con, nên chưa kiểm tra được con thật nào từ nhiều phía. Cách đo nằm trong [nhật ký thử nghiệm](thu-nghiem.md#8-cần-mấy-góc-chụp).
+Các vết khuyết này là giả lập. Mạng cũng đã học lỗi giả, nên số của `cable_gland` có thể hơi đẹp hơn thực tế. Bộ dữ liệu không cho biết ảnh nào chụp cùng một con, nên chưa kiểm tra được con thật nào từ nhiều phía. Cách đo nằm trong [nhật ký thử nghiệm](thu-nghiem.md).
 
 ## Ảnh quét hỏng và đo lại (giả lập)
 
@@ -150,7 +150,7 @@ Laptop Ryzen 7 5800H, không dùng card đồ họa, tính cả đọc file, kh�
 | `cable_gland`, hình dạng | 0,15 s | 0,93 s | 4,3 s |
 | `cable_gland`, hình dạng và ảnh màu | 0,21 s | **1,3–1,4 s** | 5,9 s |
 
-Nạp mô hình mất thêm 0,5 giây (`dowel`) tới 2,4 giây (`cable_gland` có ảnh màu), nên ở trạm thì cho [chạy thường trực](usage.vi.md#chạy-thường-trực-ở-trạm) để chỉ nạp một lần. Dùng nhiều nhất 0,48 GB bộ nhớ, khi khung có sáu con.
+Nạp mô hình mất thêm 0,5 giây (`dowel`) tới 2,4 giây (`cable_gland` có ảnh màu), nên ở trạm thì cho [chạy thường trực](usage.md#running-all-the-time-at-a-station) để chỉ nạp một lần. Dùng nhiều nhất 0,48 GB bộ nhớ, khi khung có sáu con.
 
 Bản Python của phép đo hình dạng cho cùng điểm với chương trình C++, lệch không quá 0,0001 mm, trên cả 711 ảnh đối chiếu, và từ chối đúng những ảnh đó. Ngưỡng xem lại chỉ có trong chương trình C++.
 
@@ -195,3 +195,33 @@ Bốn trong sáu con tốt bị đánh dấu hỏng thật sự có đốm nhỏ
 - Mặt khay phải chiếm hơn nửa số điểm đo được.
 - Vật lạ thấp hơn 4 mm không được báo, vì bản thân mặt khay gợn.
 - Kích thước lỗi báo ra là ước lượng, thường nhỏ hơn thật với lỗi nông.
+
+## Muốn đưa vào nhà máy thì còn thiếu gì
+
+Chương trình chấm các ảnh quét đã lưu thành file. Những việc còn phải làm, gần đúng theo thứ tự:
+
+| Còn thiếu | Bước đầu tiên |
+|---|---|
+| Máy quét và sản phẩm thật | Quét khoảng 50 mẫu tốt và các lỗi đã biết của một sản phẩm, rồi đo lại |
+| Góc chụp cho các mặt còn lại. Hai góc vẫn hở hai bên hông; ba góc bắt được 91% vết khuyết giả 3 mm quanh `cable_gland`, một góc chỉ 32% | Xoay sản phẩm 120° giữa ba lần quét, thêm camera cho mỗi đầu, rồi thử các lỗi đã biết đặt quay lưng về máy quét |
+| Đèn làm hiện vết lõm. Dạy mạng thêm không giải quyết được | Thử đèn chiếu xiên thấp trên vài con bị lõm |
+| Thêm mẫu lỗi. Muốn chứng minh sót dưới 1% thì cần khoảng 300 lỗi mà không sót con nào | Gom hàng bị loại từ sản xuất, để riêng một phần không cho mạng thấy |
+| Độ lặp lại trên vật thật; hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
+| Danh sách lỗi phải bắt | Thống nhất cỡ nhỏ nhất với bộ phận chất lượng, rồi thử đúng cỡ đó |
+| Người xem lại. Cứ 1.000 hàng tốt có khoảng 50 tới 70 cái phải xem, ước tính từ chưa tới 100 mẫu | Thống nhất ai xem, rồi đếm lại trên 1.000 sản phẩm thật đầu tiên |
+| Tín hiệu chụp và tín hiệu gạt hàng lỗi | Chương trình đã [chạy thường trực](usage.md#running-all-the-time-at-a-station) và trả lời ngay từng ảnh quét; còn phải nối hai tín hiệu vào |
+| Tốc độ theo nhịp trạm. Riêng phần tính cho phép khoảng 270 `cable_gland` mỗi phút, sáu con một khung | Hỏi thời gian cho phép mỗi sản phẩm, rồi đo trên máy tính sẽ dùng |
+| Theo dõi trôi lệch khi khuôn mòn hoặc máy quét bị xê dịch | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
+
+Chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng. Chưa đủ để thay người kiểm hàng.
+
+## Cách hoạt động
+
+1. Tìm mặt khay, giữ lại phần nhô lên.
+2. Kiểm tra ảnh quét. Khay trống, có vật thứ hai, sản phẩm chạm mép ảnh hoặc mất quá nhiều điểm thì ra `UNMEASURABLE`.
+3. Khớp (ICP) với 48 mẫu tốt (`cable_gland`: 47), giữ 20 mẫu giống nhất.
+4. Đo khoảng cách hai chiều: sản phẩm → mẫu tìm phần thừa hoặc biến dạng, mẫu → sản phẩm tìm phần thiếu. Chỗ chỉ bị che khuất khỏi máy quét thì bỏ qua.
+5. Vùng vượt ngưỡng `NG` thì sản phẩm là `NG`; vượt ngưỡng xem lại (thấp hơn) thì là `REVIEW`. Cả hai ngưỡng chỉ lấy từ hàng tốt.
+6. Với `cable_gland`, một mạng U-Net nhỏ nhìn ảnh màu cùng bản đồ lệch. Thấy hư hại bề mặt thì chuyển thành `REVIEW`. **Mạng chỉ được gọi người xem, không bao giờ tự loại hàng hay lật lại kết quả đo hình dạng.**
+
+Mạng được huấn luyện bằng PyTorch, xuất sang ONNX và chạy bằng OpenCV ngay trong chương trình C++. Python dùng ngoài dây chuyền để chọn ngưỡng, tạo lỗi giả, huấn luyện và đánh giá. Phép đo hình dạng có một bản Python viết riêng, cho cùng điểm với chương trình C++, lệch không quá 0,0001 mm trên 711 ảnh quét.
