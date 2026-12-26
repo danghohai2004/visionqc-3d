@@ -104,15 +104,17 @@ Simulated round defects of known size on good validation parts, **shape check on
 
 Before any defect was added, 3 of the 34 `dowel` parts and 2 of the 23 `cable_gland` parts already did not get OK, so up to 9 points of these figures are not real detections. Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was caught in 85% of the `dowel` and 17% of the `cable_gland` trials. With the faster alignment the review limit of `cable_gland` came out 0.016 mm higher, and over all 17 simulated defects, on parts that passed before, the shape check now catches 61% instead of 64%.
 
-**Smooth dents and bumps with colour.** The test images contain no dents, so the 1 / 87 above says nothing about them. They were simulated under conditions closer to a production line: six `cable_gland` per frame, slightly poorer images, random positions, 91 good parts the network was not trained on. The brightness inside each dent was changed to fit the light in that image. Share that does not get OK, Ø 2 to 6 mm together:
+**Smooth dents and bumps with colour.** The test images contain no dents, so the 1 / 87 above says nothing about them. They were simulated under conditions closer to a production line: six `cable_gland` per frame, slightly poorer images, random positions, 91 good parts the network was not trained on. The brightness inside each dent was changed under three simulated lights: one fitted to the image, a softer one and a glossy surface. Share that does not get OK, Ø 2 to 6 mm together:
 
-| Depth or height | Shape only | Shape and colour |
+| Depth or height | Shape only | Shape and colour, depending on the light |
 |---|---|---|
-| 1 mm | 20% | **71%** |
-| 0.5 mm | 2% | 29% |
-| 0.3 mm | 0% | 6% |
+| 1 mm | 20% | **50–76%** |
+| 0.5 mm | 2% | 12–44% |
+| 0.3 mm | 0% | 0–12% |
 
-Colour helps a lot, but **most smooth dents shallower than 1 mm still pass**. As a control, dents of 0.05 mm were added too; none of them was held. The brightness is an estimate without shadows or reflections, and there was no real dent to compare it with.
+Colour helps a lot, but **most smooth dents shallower than 1 mm still pass**. As a control, dents of 0.05 mm were added too; none of them was held. The light is simulated without cast shadows, and there was no real dent to compare it with.
+
+The limit is what the picture shows. Of the dents that change the brightness by at least 40 of 255 levels, 84% were caught; below 15 levels, 5%. Networks trained on such dents caught only 4 points more at 0.5 mm. The level fixed beforehand was 15, so they were dropped.
 
 ### Bad scans and repeatability
 
@@ -194,7 +196,7 @@ Download `dowel` and `cable_gland` from [MVTec 3D-AD](https://www.mvtec.com/comp
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-These use `dowel`. The dents with colour come from `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, which needs the trained network and takes about 10 minutes. For the second product add `--config configs/cable_gland.yaml`; each script then takes two to four minutes on 8 cores. Results go to `results/<product>/`.
+These use `dowel`. The dents with colour come from `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, which needs the trained network and takes about 20 minutes. For the second product add `--config configs/cable_gland.yaml`; each script then takes two to four minutes on 8 cores. Results go to `results/<product>/`.
 
 To compare with the Python reference, which takes about 9 minutes for `cable_gland`:
 
@@ -273,6 +275,7 @@ What still has to be done, roughly in this order:
 | Missing | Why it matters | First step |
 |---|---|---|
 | Real scanner and real parts | All scans come from one public dataset. A different scanner or camera has different noise and blind spots, and the network reacts to image quality | Scan about 50 good parts and the known defects of one product, then repeat the measurements above |
+| Light that shows dents | Shallow dents pass because they barely change the picture. More training did not solve this | Try a low light from the side on a few dented parts, then measure again |
 | More defective parts | 87 defects cannot show a miss rate below 1%. About 300 defects without a single miss would be needed | Collect rejected parts from production, and keep some that the network never sees |
 | Repeatability on real parts | So far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
 | An agreed defect list | "Good enough" depends on what each miss costs | Agree with quality control on the smallest defect that must be caught, then test exactly that |

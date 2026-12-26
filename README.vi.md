@@ -104,15 +104,17 @@ Lỗi giả hình tròn đặt lên mẫu tốt `validation`, **chỉ đo hình 
 
 Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` không ra `OK`, nên tới 9 điểm phần trăm trong các số trên không phải do thấy lỗi. Yếu nhất là chỗ phồng thoai thoải: chỏm cầu lồi cao 1 mm, Ø 4 mm chỉ bắt được 85% (`dowel`) và 17% (`cable_gland`). Với cách khớp nhanh hơn, ngưỡng xem lại của `cable_gland` tính ra cao hơn 0,016 mm; tính trên cả 17 kiểu lỗi giả đặt lên mẫu vốn đạt, phép đo hình dạng giờ bắt 61% thay vì 64%.
 
-**Vết lõm và cục lồi trơn, khi có ảnh màu.** Bộ ảnh thi không có vết lõm nào, nên số 1/87 ở trên không nói gì về loại lỗi này. Lỗi được giả lập trong điều kiện gần với dây chuyền hơn: sáu `cable_gland` một khung, ảnh hơi kém, vị trí ngẫu nhiên, 91 con tốt mạng chưa học. Độ sáng trong vết lõm được đổi cho khớp với ánh sáng của chính ảnh đó. Tỉ lệ không ra `OK`, gộp Ø 2 tới 6 mm:
+**Vết lõm và cục lồi trơn, khi có ảnh màu.** Bộ ảnh thi không có vết lõm nào, nên số 1/87 ở trên không nói gì về loại lỗi này. Lỗi được giả lập trong điều kiện gần với dây chuyền hơn: sáu `cable_gland` một khung, ảnh hơi kém, vị trí ngẫu nhiên, 91 con tốt mạng chưa học. Độ sáng trong vết lõm được đổi theo ba kiểu sáng giả lập: khớp với ánh sáng của chính ảnh đó, đèn mờ hơn, và bề mặt bóng. Tỉ lệ không ra `OK`, gộp Ø 2 tới 6 mm:
 
-| Sâu hoặc cao | Chỉ đo hình dạng | Hình dạng và ảnh màu |
+| Sâu hoặc cao | Chỉ đo hình dạng | Hình dạng và ảnh màu, tùy kiểu sáng |
 |---|---|---|
-| 1 mm | 20% | **71%** |
-| 0,5 mm | 2% | 29% |
-| 0,3 mm | 0% | 6% |
+| 1 mm | 20% | **50–76%** |
+| 0,5 mm | 2% | 12–44% |
+| 0,3 mm | 0% | 0–12% |
 
-Ảnh màu giúp nhiều, nhưng **phần lớn vết trơn nông hơn 1 mm vẫn lọt**. Để đối chứng, vết sâu 0,05 mm cũng được thử; không vết nào bị giữ. Độ sáng chỉ là ước tính, không có bóng đổ và ánh loá, và chưa có vết lõm thật để so.
+Ảnh màu giúp nhiều, nhưng **phần lớn vết trơn nông hơn 1 mm vẫn lọt**. Để đối chứng, vết sâu 0,05 mm cũng được thử; không vết nào bị giữ. Ánh sáng chỉ là giả lập, không có bóng đổ, và chưa có vết lõm thật để so.
+
+Giới hạn nằm ở chỗ ảnh có cho thấy vết lõm không. Vết làm độ sáng đổi từ 40 mức trên 255 trở lên bị bắt 84%, dưới 15 mức chỉ 5%. Mạng được dạy thêm loại vết này chỉ bắt thêm 4 điểm phần trăm ở độ sâu 0,5 mm. Mức đặt trước là 15, nên không dùng.
 
 ### Ảnh quét hỏng và đo lại (giả lập)
 
@@ -204,7 +206,7 @@ Tải `dowel` và `cable_gland` từ [MVTec 3D-AD](https://www.mvtec.com/company
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-Hai lệnh trên dùng `dowel`. Số về vết lõm có ảnh màu lấy từ `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, cần mạng đã huấn luyện và mất khoảng 10 phút. Sản phẩm thứ hai thêm `--config configs/cable_gland.yaml`, mỗi lệnh mất 2–4 phút trên 8 nhân. Kết quả nằm trong `results/<sản phẩm>/`.
+Hai lệnh trên dùng `dowel`. Số về vết lõm có ảnh màu lấy từ `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, cần mạng đã huấn luyện và mất khoảng 20 phút. Sản phẩm thứ hai thêm `--config configs/cable_gland.yaml`, mỗi lệnh mất 2–4 phút trên 8 nhân. Kết quả nằm trong `results/<sản phẩm>/`.
 
 Đối chiếu với bản Python (mất khoảng 9 phút với `cable_gland`):
 
@@ -283,6 +285,7 @@ Những việc còn phải làm, gần đúng theo thứ tự:
 | Còn thiếu | Vì sao cần | Bước đầu tiên |
 |---|---|---|
 | Máy quét và sản phẩm thật | Mọi ảnh đều từ một bộ dữ liệu công khai. Máy khác thì nhiễu và điểm mù cũng khác, và mạng nhạy với chất lượng ảnh | Quét khoảng 50 mẫu tốt và các lỗi đã biết của một sản phẩm, rồi đo lại như ở trên |
+| Đèn làm hiện vết lõm | Vết nông lọt vì gần như không hiện trên ảnh. Dạy mạng thêm không giải quyết được | Thử đèn chiếu xiên thấp trên vài con bị lõm, rồi đo lại |
 | Thêm mẫu lỗi | 87 lỗi không thể chứng minh tỉ lệ sót dưới 1%. Cần khoảng 300 lỗi mà không sót con nào | Gom hàng bị loại từ sản xuất, để riêng một phần không cho mạng thấy |
 | Độ lặp lại trên vật thật | Hiện mới giả lập | Quét 10 sản phẩm, mỗi cái 10 lần, nhấc ra đặt lại giữa các lần |
 | Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
