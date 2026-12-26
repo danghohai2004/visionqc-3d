@@ -860,7 +860,7 @@ Lỗi giả từ trước tới nay chỉ dời điểm 3D, ảnh màu giữ ngu
   2. mô hình giao đi, ảnh màu giữ nguyên: trường hợp xấu nhất, camera không thấy gì;
   3. mô hình giao đi, ảnh màu được tô lại sáng tối.
 - **Tô sáng tối:** trên mỗi ảnh, khớp độ sáng theo hướng bề mặt bằng một hàm bậc nhất, rồi nhân màu với tỉ lệ độ sáng mới trên cũ. Thử trên 13
-  mẫu `train`: hàm này giải thích 51–67% độ sáng của những pixel không dùng để khớp. Không có bóng đổ và ánh loá.
+  mẫu `train`: hàm này giải thích 51–68% độ sáng của những pixel không dùng để khớp. Không có bóng đổ và ánh loá.
 - **Số chính:** tỉ lệ lỗi không ra `OK`, chỉ tính trên mẫu vốn ra `OK` với chính cách kiểm tra đó.
 - **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả.
 
