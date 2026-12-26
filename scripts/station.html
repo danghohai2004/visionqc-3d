@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VisionQC station</title>
 <style>
-  :root { --bg: #121216; --panel: #1d1d23; --line: #34343d; --text: #f4f4f5; --muted: #b4b4be;
+  :root { color-scheme: dark; --bg: #121216; --panel: #1d1d23; --line: #34343d; --text: #f4f4f5; --muted: #b4b4be;
           --good: #1d8a45; --bad: #c4261d; --wait: #ffd60a; --focus: #7ab8ff; }
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--bg);
@@ -43,9 +43,10 @@
   #good { background: var(--good); }
   #defective { background: var(--bad); }
   #undo { min-height: 48px; font-size: 18px; background: #44444d; padding: 0 20px; align-self: flex-start; }
-  #side img { width: 100%; border-radius: 8px; display: block; }
+  #side > div { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #side img { width: 100%; min-height: 0; flex: 1; object-fit: contain; object-position: top; }
   [hidden] { display: none !important; }
-  @media (max-width: 800px) { body { height: auto; } main { grid-template-columns: 1fr; padding: 12px; }
+  @media (max-width: 800px) { body { height: auto; } #side img { flex: none; } main { grid-template-columns: 1fr; padding: 12px; }
                               #close { height: 60vw; min-height: 300px; } header { padding: 12px; } dl { gap: 16px; } }
   @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 </style>
