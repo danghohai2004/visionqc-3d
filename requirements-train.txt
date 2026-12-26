@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Chỉ cần khi huấn luyện mạng nhìn ảnh màu; kiểm tra sản phẩm không cần.
+torch==2.16.0
+onnx==1.24.0  # bộ xuất ONNX của PyTorch cần gói này

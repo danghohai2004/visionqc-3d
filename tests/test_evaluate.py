@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from visionqc.evaluate import auroc, confusion, threshold_from_good, upper_bound
+from visionqc.evaluate import (
+    auroc,
+    confusion,
+    review_limits,
+    threshold_from_good,
+    upper_bound,
+)
 
 
 def test_auroc_perfect_reversed_and_tied() -> None:
@@ -48,3 +54,33 @@ def test_upper_bound_matches_known_values() -> None:
 def test_upper_bound_rejects_impossible_counts() -> None:
     with pytest.raises(ValueError):
         upper_bound(3, 2)
+
+
+def test_one_score_keeps_the_requested_share() -> None:
+    assert review_limits([np.arange(1, 101)], 0.10) == [90]
+
+
+def test_two_scores_share_one_budget() -> None:
+    up = np.arange(100)
+
+    assert review_limits([up, up[::-1]], 0.10) == [94, 94]  # 5 mẫu mỗi bên, tổng 10%
+
+
+def test_overlapping_scores_use_the_whole_budget() -> None:
+    up = np.arange(100)
+
+    assert review_limits([up, 2 * up], 0.10) == [89, 178]  # cùng 10 mẫu ở cả hai
+
+
+def test_equal_good_scores_never_exceed_the_budget() -> None:
+    # một nửa số điểm bằng nhau: không giữ lại quá mức chỉ vì các điểm trùng nhau
+    scores = np.array([0.0] * 50 + [1.0] * 50)
+
+    assert (scores > review_limits([scores], 0.10)[0]).mean() <= 0.10
+
+
+def test_review_limits_reject_missing_scores() -> None:
+    with pytest.raises(ValueError):
+        review_limits([[1.0, np.nan]], 0.10)
+    with pytest.raises(ValueError):
+        review_limits([[]], 0.10)

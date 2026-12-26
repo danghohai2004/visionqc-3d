@@ -7,7 +7,17 @@ from scenes import make_scene
 from visionqc.baseline3d import Limits, plane_frame, read_scene
 from visionqc.inspection import input_problem
 from visionqc.mvtec3d import valid_mask
-from visionqc.synthetic import INPUT_PROBLEMS, add_defect, empty_tray, remeasure
+from visionqc.synthetic import (
+    INPUT_PROBLEMS,
+    LIGHTS,
+    SURFACE_KINDS,
+    add_defect,
+    empty_tray,
+    height_map,
+    paint_defect,
+    remeasure,
+    shade,
+)
 
 
 def _height(xyz: np.ndarray) -> np.ndarray:
@@ -112,3 +122,145 @@ def test_lost_defect_has_no_valid_points() -> None:
 
     assert mask.any() and not valid_mask(edited)[mask].any()
     np.testing.assert_array_equal(edited[~mask], xyz[~mask])
+
+
+@pytest.fixture(scope="module")
+def surface() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Ảnh màu có vân, mask vật và tọa độ mặt nền của cảnh tổng hợp."""
+    part, _, ground_xy = height_map(make_scene(), Limits())
+    rows, cols = np.indices(part.shape)
+    rgb = np.stack([120 + rows % 50, 110 + cols % 40, 90 + (rows + cols) % 60], axis=-1)
+    return rgb.astype(np.uint8), part, ground_xy
+
+
+@pytest.mark.parametrize("kind", SURFACE_KINDS)
+def test_paint_changes_only_the_mask_on_the_part(surface, kind) -> None:
+    rgb, part, ground_xy = surface
+    before = rgb.copy()
+    edited, mask = paint_defect(rgb, part, ground_xy, kind, 4.0, np.random.default_rng(0))
+
+    assert edited.dtype == np.uint8 and mask.any() and not (mask & ~part).any()
+    np.testing.assert_array_equal(edited[~mask], rgb[~mask])
+    np.testing.assert_array_equal(rgb, before)
+    assert (edited != rgb).any(axis=-1)[mask].mean() > 0.8  # vết phải thật sự đổi màu
+
+
+@pytest.mark.parametrize("kind", ["stain", "patch", "rough"])
+def test_round_paint_has_the_requested_diameter(surface, kind) -> None:
+    for seed in range(50):
+        _, mask = paint_defect(*surface, kind, 4.0, np.random.default_rng(seed))
+        # đường kính tương đương; phần nhìn thấy luôn từ một nửa diện tích trở lên
+        assert 2.8 <= 2 * np.sqrt(mask.sum() / np.pi) * 0.25 <= 4.4
+
+
+def test_scratch_is_long_and_thin(surface) -> None:
+    for seed in range(50):
+        _, mask = paint_defect(*surface, "scratch", 10.0, np.random.default_rng(seed))
+        points = surface[2][mask]
+        longest = np.linalg.norm(points[:, None] - points[None], axis=-1).max()
+        assert 5.0 <= longest <= 10.8
+        assert 2.5 <= mask.sum() * 0.25**2 <= 7.5  # mm²
+
+
+@pytest.mark.parametrize("kind", SURFACE_KINDS)
+def test_same_seed_paints_the_same(surface, kind) -> None:
+    first, again, other = (
+        paint_defect(*surface, kind, 4.0, np.random.default_rng(seed))[0] for seed in (7, 7, 8)
+    )
+    np.testing.assert_array_equal(first, again)
+    assert (first != other).any()
+
+
+def test_patch_is_copied_from_the_donor_part_only(surface) -> None:
+    rgb, part, ground_xy = surface
+    donor = np.full_like(rgb, 255)  # khay trắng: không được lẫn vào mảnh dán
+    donor_part = np.roll(part, 6, axis=1)
+    donor[donor_part] = (10, 20, 30)
+    for seed in range(20):
+        edited, mask = paint_defect(
+            rgb, part, ground_xy, "patch", 6.0, np.random.default_rng(seed), (donor, donor_part)
+        )
+        assert (edited[mask] <= rgb[mask]).all()  # pha với màu tối, không pha với khay trắng
+        assert (np.abs(edited[mask].astype(int) - (10, 20, 30)).max(axis=1) <= 1).mean() > 0.3
+
+
+def test_unknown_surface_kind_is_rejected(surface) -> None:
+    with pytest.raises(ValueError, match="kind"):
+        paint_defect(*surface, "dent", 4.0, np.random.default_rng(0))
+
+
+def test_mark_that_never_fits_is_an_error(surface) -> None:
+    rgb, part, ground_xy = surface
+    sliver = np.zeros_like(part)
+    sliver[tuple(np.argwhere(part)[:3].T)] = True
+    with pytest.raises(ValueError, match="không đặt được"):
+        paint_defect(rgb, sliver, ground_xy, "stain", 8.0, np.random.default_rng(0))
+
+
+def _hill() -> np.ndarray:
+    """Vật là một chỏm tròn thoải, đủ mọi hướng bề mặt để khớp độ sáng."""
+    xyz = make_scene()
+    part, _, ground_xy = height_map(xyz, Limits())
+    middle = ground_xy[part].mean(axis=0)
+    away = np.linalg.norm(ground_xy - middle, axis=-1)
+    xyz[part, 2] += (0.02 * away[part] ** 2).astype(xyz.dtype) / 1000.0
+    return xyz
+
+
+def _lit(xyz: np.ndarray) -> np.ndarray:
+    """Ảnh màu của bề mặt mờ, đèn chiếu xiên từ bên trái."""
+    across = np.stack([np.gradient(xyz, axis=axis).astype(np.float64) for axis in (1, 0)])
+    normal = np.cross(across[0], across[1])
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    normal *= np.where(normal[..., 2:] > 0, -1.0, 1.0)
+    light = 120 + 100 * normal @ np.array([0.6, 0.0, -0.3])
+    return np.repeat(np.clip(light, 0, 255)[..., None], 3, axis=2).astype(np.uint8)
+
+
+@pytest.mark.parametrize("light", LIGHTS)
+def test_shading_leaves_an_unchanged_surface_alone(light) -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+
+    np.testing.assert_array_equal(shade(rgb, xyz, xyz, light=light), rgb)
+
+
+@pytest.mark.parametrize("kind", ["hollow", "bulge"])
+def test_shading_follows_the_light(kind) -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, kind, 6.0, 1.0, np.random.default_rng(1))
+    true = _lit(edited).astype(float)
+
+    shaded = shade(rgb, xyz, edited)
+
+    inside = mask & (np.abs(true - rgb).max(axis=2) > 5)  # chỗ ánh sáng thật sự đổi
+    assert inside.sum() > 50
+    error = np.abs(shaded.astype(float) - true)[inside].mean()
+    assert error < 0.5 * np.abs(rgb.astype(float) - true)[inside].mean()
+
+
+def test_shading_stays_near_the_defect() -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, "hollow", 4.0, 1.0, np.random.default_rng(1))
+
+    changed = (shade(rgb, xyz, edited) != rgb).any(axis=2)
+
+    rows, cols = np.nonzero(mask)
+    near = np.zeros_like(mask)
+    near[rows.min() - 4 : rows.max() + 5, cols.min() - 4 : cols.max() + 5] = True
+    assert changed.any() and not (changed & ~near).any()
+
+
+def test_soft_light_shows_less_and_a_glossy_surface_shows_more() -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, "hollow", 6.0, 1.0, np.random.default_rng(1))
+
+    change = {
+        light: shade(rgb, xyz, edited, light=light).astype(float)[mask] - rgb[mask] for light in LIGHTS
+    }
+
+    assert 0 < np.abs(change["soft"]).mean() < 0.7 * np.abs(change["fitted"]).mean()
+    assert change["glossy"].max() > change["fitted"].max() + 20  # có vệt loá

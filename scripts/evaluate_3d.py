@@ -40,6 +40,7 @@ from visionqc.baseline3d import (  # noqa: E402
 from visionqc.evaluate import (  # noqa: E402
     auroc,
     confusion,
+    review_limits,
     threshold_from_good,
     upper_bound,
 )
@@ -80,6 +81,47 @@ def split_train(train: list[Sample], count: int) -> tuple[list[Sample], list[Sam
         [sample for i, sample in enumerate(train) if i in chosen],
         [sample for i, sample in enumerate(train) if i not in chosen],
     )
+
+
+def split_held_out(held_out: list[Sample]) -> tuple[list[Sample], list[Sample]]:
+    """Chia phần còn lại của train: 3/5 để huấn luyện mạng, 2/5 để chỉnh ngưỡng."""
+    ordered = sorted(held_out, key=lambda sample: sample.stem)
+    return (
+        [sample for i, sample in enumerate(ordered) if i % 5 < 3],
+        [sample for i, sample in enumerate(ordered) if i % 5 >= 3],
+    )
+
+
+def calibrate(
+    scores: dict[Sample, float | None], reject_keep: float, review_share: float | None
+) -> dict[str, float | int | None]:
+    """Hai ngưỡng từ điểm của mẫu tốt trong train không làm tham chiếu.
+
+    Ngưỡng NG lấy từ mọi mẫu, ngưỡng xem lại chỉ từ nhóm chỉnh. Mẫu của split khác bị bỏ
+    qua, để validation còn dùng được làm nhóm kiểm tra. Điểm None là mẫu không đo được.
+    ``other_*`` đếm trên các mẫu không dùng để đặt ngưỡng xem.
+    """
+    train = [sample for sample in scores if sample.split == "train"]
+    _, tune = split_held_out(train)  # chia trước khi bỏ mẫu, để nhóm không bị xô lệch
+    measured = [scores[sample] for sample in train if scores[sample] is not None]
+    tuning = np.array([scores[sample] for sample in tune if scores[sample] is not None])
+    if not len(tuning):
+        raise ValueError("Không có mẫu tốt nào đo được trong nhóm chỉnh ngưỡng")
+    threshold = threshold_from_good(measured, reject_keep)
+    review = None
+    if review_share is not None:
+        review = min(review_limits([tuning], review_share)[0], threshold)
+    accept = threshold if review is None else review
+    seen = set(tune)
+    other = [score for sample, score in scores.items() if sample not in seen and score is not None]
+    return {
+        "threshold_mm": threshold,
+        "review_mm": review,
+        "tuning_held": int((tuning > accept).sum()),
+        "tuning_parts": len(tuning),
+        "other_held": sum(score > accept for score in other),
+        "other_parts": len(other),
+    }
 
 
 def build_templates(samples: list[Sample], workers: int, limits: Limits) -> list[Template]:
@@ -177,7 +219,7 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument(
-        "--figures", type=int, default=6, help="Số ảnh FN và FP tệ nhất cần lưu"
+        "--figures", type=int, default=6, help="Số ảnh tệ nhất cần lưu: FN là lỗi ra OK, FP là hàng tốt không ra OK"
     )
     parser.add_argument(
         "--skip-test", action="store_true", help="chỉ tạo mô hình và ngưỡng, không đọc test"
@@ -188,31 +230,42 @@ def main() -> None:
     args.out_dir = args.out_dir or output_dir(root, args.engine)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    keep = config["threshold"]["good_keep"]
     limits = Limits(**config["inspection"])
 
     references, held_out = choose_references(
         list_samples(root, "train"), config["baseline3d"]["templates"], limits, args.workers
     )
-    calibration = held_out + list_samples(root, "validation")
+    calibration = held_out + list_samples(root, "validation")  # validation: chỉ đo, không chọn
     test = [] if args.skip_test else list_samples(root, "test")
     samples = calibration + test  # test đứng cuối, _measure_all giữ thứ tự này
     model = args.out_dir / MODEL_NAME
     measured = _measure_all(args.engine, references, samples, model, args.workers, limits)
 
-    good_scores = [m["score"] for m in measured[: len(calibration)] if m["score"] is not None]
-    if not good_scores:
-        reasons = Counter(m["reason"] for m in measured[: len(calibration)])
+    good = {sample: m["score"] for sample, m in zip(calibration, measured)}
+    held_out_scores = [good[sample] for sample in held_out if good[sample] is not None]
+    if not held_out_scores:
+        reasons = Counter(m["reason"] for m in measured[: len(held_out)])
         raise SystemExit(f"Không đo được mẫu tốt nào, chưa đặt được ngưỡng: {dict(reasons)}")
-    threshold = threshold_from_good(good_scores, keep)
+    limit = calibrate(
+        good,
+        config["threshold"]["reject_keep"],
+        config["threshold"]["review_share"] if args.engine == "cpp" else None,
+    )
+    threshold = limit["threshold_mm"]
+    accept = limit["review_mm"] or threshold  # lệch quá mức này thì không ra OK
     if args.engine == "cpp":  # mô hình giao đi phải kèm ngưỡng
         cpp_engine.build_model(
-            model, [s.xyz_path for s in references], NEAREST_TEMPLATES, threshold, limits
+            model,
+            [s.xyz_path for s in references],
+            NEAREST_TEMPLATES,
+            threshold,
+            limits,
+            limit["review_mm"],
         )
 
     if args.skip_test:
-        (args.out_dir / "metrics.json").write_text(json.dumps({"threshold_mm": threshold}))
-        print(f"Ngưỡng {threshold:.4f} mm từ {len(good_scores)}/{len(calibration)} mẫu tốt")
+        (args.out_dir / "metrics.json").write_text(json.dumps(limit))
+        print(f"{limit} từ {len(held_out_scores)}/{len(held_out)} mẫu tốt")
         return
 
     records = [(s, m) for s, m in zip(test, measured[len(calibration) :]) if m["heat"] is not None]
@@ -221,7 +274,9 @@ def main() -> None:
     heats = np.stack([m["heat"] for _, m in records])
     masks = np.stack([binary_mask(load_gt(sample.gt_path)) for sample, _ in records])
     defect = kinds != "good"
-    counts = confusion(scores, defect, threshold)
+    missed_count = int((scores[defect] <= accept).sum())
+    held_count = int((scores[~defect] > accept).sum())
+    rejected_count = int((scores[~defect] > threshold).sum())
     unmeasurable = [
         f"{s.split}/{s.defect_type}/{s.stem}: {m['reason']}"
         for s, m in zip(samples, measured)
@@ -230,29 +285,33 @@ def main() -> None:
     metrics = {
         "engine": args.engine,
         "templates": len(references),
-        "calibration_parts": len(good_scores),
-        "threshold_mm": threshold,
+        "calibration_parts": len(held_out_scores),
+        **limit,
         "image_auroc": auroc(scores[defect], scores[~defect]),
         "pixel_auroc": auroc(heats[masks], heats[~masks]),
         "peak_on_defect": float(
             np.mean([_peak_on_defect(h, g) for h, g in zip(heats[defect], masks[defect])])
         ),
-        **counts,
-        "missed_rate_upper_95": upper_bound(counts["FN"], int(defect.sum())),
-        "false_reject_rate_upper_95": upper_bound(counts["FP"], int((~defect).sum())),
+        "defects": int(defect.sum()),
+        "missed": missed_count,  # lỗi ra OK, không ai nhìn lại
+        "missed_rate_upper_95": upper_bound(missed_count, int(defect.sum())),
+        "good_parts": int((~defect).sum()),
+        "good_held": held_count,  # hàng tốt không ra OK, gồm cả phần bị loại
+        "good_rejected": rejected_count,
+        "good_rejected_rate_upper_95": upper_bound(rejected_count, int((~defect).sum())),
         "unmeasurable": unmeasurable,
         "per_defect": {
             str(kind): {
                 "auroc": auroc(scores[kinds == kind], scores[~defect]),
-                "missed": int((scores[kinds == kind] <= threshold).sum()),
+                "missed": int((scores[kinds == kind] <= accept).sum()),
                 "total": int((kinds == kind).sum()),
             }
             for kind in np.unique(kinds[defect])
         },
-        "threshold_tradeoff": [
+        "threshold_tradeoff": [  # nếu chỉ dùng một ngưỡng
             {
                 "good_keep": level,
-                "threshold_mm": (value := threshold_from_good(good_scores, level)),
+                "threshold_mm": (value := threshold_from_good(held_out_scores, level)),
                 "missed": confusion(scores, defect, value)["FN"],
                 "false_reject": confusion(scores, defect, value)["FP"],
             }
@@ -269,6 +328,8 @@ def main() -> None:
                 row = [Verdict.UNMEASURABLE.value, m["reason"], ""]
             elif m["score"] > threshold:
                 row = [Verdict.NG.value, "deviation", f"{m['score']:.4f}"]
+            elif m["score"] > accept:
+                row = [Verdict.REVIEW.value, "near_limit", f"{m['score']:.4f}"]
             else:
                 row = [Verdict.OK.value, "", f"{m['score']:.4f}"]
             writer.writerow([s.split, s.defect_type, s.stem, *row])
@@ -276,8 +337,8 @@ def main() -> None:
     for old in [*args.out_dir.glob("FN_*.png"), *args.out_dir.glob("FP_*.png")]:
         old.unlink()  # ảnh của lần chạy trước không còn khớp với số liệu mới
     order = np.argsort(scores)
-    missed = [i for i in order if defect[i] and scores[i] <= threshold]
-    rejected = [i for i in order[::-1] if not defect[i] and scores[i] > threshold]
+    missed = [i for i in order if defect[i] and scores[i] <= accept]
+    rejected = [i for i in order[::-1] if not defect[i] and scores[i] > accept]
     for name, indices in (("FN", missed), ("FP", rejected)):
         for i in indices[: args.figures]:
             sample = records[i][0]

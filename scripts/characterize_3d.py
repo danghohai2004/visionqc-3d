@@ -98,6 +98,12 @@ def unseen_parts(train: list[Sample], references: int) -> list[Sample]:
     return [sample for sample in train[UNSEEN_FROM:] if sample not in chosen][::2]
 
 
+def caught_on_ok_parts(untouched: list[str], verdicts: list[str]) -> list[int]:
+    """Số lỗi bắt được và số lỗi, chỉ tính trên mẫu ra OK khi chưa có lỗi."""
+    judged = [verdict for clean, verdict in zip(untouched, verdicts, strict=True) if clean == "OK"]
+    return [sum(verdict != "OK" for verdict in judged), len(judged)]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -163,7 +169,8 @@ def main() -> None:
         grouped.setdefault(key, []).append(result)
 
     report: dict = {"threshold_mm": threshold, "detection": [], "input_problems": {}, "repeatability": {}}
-    untouched = Counter(verdict for verdict, _ in grouped["untouched", None, None])
+    clean = [verdict for verdict, _ in grouped["untouched", None, None]]
+    untouched = Counter(clean)
     report["untouched"] = dict(untouched)
     print(f"Ngưỡng {threshold:.3f} mm\n\nMẫu tốt khi chưa tạo lỗi: {dict(untouched)}")
     print("\nTỉ lệ phát hiện theo kích thước lỗi (cận dưới 95%):")
@@ -176,6 +183,7 @@ def main() -> None:
             "diameter_mm": diameter,
             "detected": 1 - missed / len(verdicts),
             "detected_lower_95": 1 - upper_bound(missed, len(verdicts)),
+            "detected_on_ok_parts": caught_on_ok_parts(clean, verdicts),
         }
         report["detection"].append(entry)
         print(

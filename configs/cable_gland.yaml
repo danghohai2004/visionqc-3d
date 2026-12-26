@@ -11,4 +11,15 @@ inspection:                 # đo trên mẫu tốt của sản phẩm này
   min_height_mm: 4.0        # khay có chỗ gợn quá 3 mm sát sản phẩm
 
 threshold:
-  good_keep: 0.95
+  reject_keep: 0.99         # NG: lệch hơn 99% mẫu tốt của train không làm tham chiếu
+  review_share: 0.05        # cần người xem: ngưỡng để 5% mẫu tốt ở nhóm chỉnh không ra OK
+
+network:
+  gate_max_held: 5          # số mẫu tốt validation tối đa được giữ lại ở cổng kiểm tra
+  same_part:                # ảnh lỗi trong test có thể chụp cùng một con: không được nằm ở hai nửa
+    - [bent/002, bent/013]
+    - [bent/005, bent/012]
+    - [bent/007, bent/014]
+    - [bent/008, bent/017]
+    - [thread/009, thread/020]
+    - [thread/010, thread/016]
