@@ -247,7 +247,7 @@ def _square_defect(name: str, score: float = 0.1) -> RealDefect:
     area = np.zeros((96, 96), dtype=bool)
     area[30:45, 30:45] = True
     rgb = np.where(area[..., None], 250, part.rgb).astype(np.uint8)
-    rgb[0, 0] = [ord(kind[0]), int(stem), 0]  # để nhận ra ảnh trong lúc chấm
+    rgb[:3, :3] = [ord(kind[0]), int(stem), 0]  # để nhận ra ảnh trong lúc chấm; một pixel lẻ thì bị vá mất
     return RealDefect(kind, stem, rgb, part.heat, score, part.mask, part.region, area)
 
 

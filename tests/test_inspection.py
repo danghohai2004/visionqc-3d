@@ -12,6 +12,7 @@ from visionqc.inspection import (
     inspect,
     network_tile,
     part_region,
+    repair_dead_pixels,
     surface_score,
 )
 
@@ -217,6 +218,19 @@ def test_brightness_is_the_median_grey_on_the_part_only() -> None:
     rgb[5, 5:15] = 255  # một hàng lóa sáng không kéo lệch trung vị
 
     assert brightness(rgb, part) == pytest.approx(0.299 * 200 + 0.587 * 100 + 0.114 * 50, abs=1)
+
+
+def test_repair_replaces_lone_pixels_and_nothing_else() -> None:
+    image = np.full((40, 40, 3), 120, np.uint8)
+    image[20:30, 20:30] = 200  # cạnh sắc nét thật
+    image[:, 5] = (255, 0, 0)  # vết xước rộng một pixel
+    clean = image.copy()
+    image[10, 12] = image[0, 0] = 255
+    image[24, 24] = 0
+    image[30, 12] = image[31, 13] = 255  # hai điểm chết sát nhau
+
+    np.testing.assert_array_equal(repair_dead_pixels(image), clean)
+    np.testing.assert_array_equal(repair_dead_pixels(clean), clean)
 
 
 def test_thin_line_scores_as_high_as_a_blob() -> None:

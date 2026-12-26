@@ -50,6 +50,7 @@ from visionqc.inspection import (  # noqa: E402
     input_problem,
     network_tile,
     part_region,
+    repair_dead_pixels,
     surface_score,
 )
 from visionqc.mvtec3d import (  # noqa: E402
@@ -377,7 +378,8 @@ def _scores(nets: list, items: Sequence[Part | RealDefect]) -> np.ndarray:
     surface = []
     for item in items:
         tile = network_tile(item.mask, appearance.CROP)
-        seen = appearance.probability(nets, item.rgb[tile], item.heat[tile])
+        rgb = repair_dead_pixels(item.rgb)  # như chương trình C++ làm trước khi cho mạng nhìn
+        seen = appearance.probability(nets, rgb[tile], item.heat[tile])
         surface.append(surface_score(seen, item.region[tile]))
     return np.array([[item.score for item in items], surface])
 

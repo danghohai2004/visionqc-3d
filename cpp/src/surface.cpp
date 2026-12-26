@@ -1,6 +1,9 @@
 #include "visionqc/surface.hpp"
 
+#include <opencv2/imgproc.hpp>
+
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -8,9 +11,41 @@
 namespace visionqc {
 namespace {
 
+constexpr int kDeadGap = 40;  // mức xám; ảnh sạch có trung bình 1–3 pixel như vậy, phần lớn là bụi trên khay
 constexpr double kMaxHeat = 2.0;  // mm; lệch hơn mức này thì phép đo hình dạng đã tự loại
 
 }  // namespace
+
+cv::Mat3b repair_dead_pixels(const cv::Mat3b& bgr) {
+    cv::Mat3b padded, out = bgr.clone();
+    cv::copyMakeBorder(bgr, padded, 1, 1, 1, 1, cv::BORDER_REFLECT_101);
+    constexpr int around[8][2] = {{-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 1}};
+#pragma omp parallel for
+    for (int row = 0; row < bgr.rows; ++row) {
+        for (int col = 0; col < bgr.cols; ++col) {
+            const cv::Vec3b& pixel = bgr(row, col);
+            const auto beside = [&](int k) -> const cv::Vec3b& {
+                return padded(row + 1 + around[k][0], col + 1 + around[k][1]);
+            };
+            const auto dead = [&](int c) {
+                int not_darker = 0, not_brighter = 0;
+                for (int k = 0; k < 8 && (not_darker < 2 || not_brighter < 2); ++k) {
+                    not_darker += beside(k)[c] >= pixel[c] - kDeadGap;
+                    not_brighter += beside(k)[c] <= pixel[c] + kDeadGap;
+                }
+                return not_darker < 2 || not_brighter < 2;
+            };
+            if (!dead(0) && !dead(1) && !dead(2)) continue;
+            for (int c = 0; c < 3; ++c) {
+                std::array<int, 8> values;
+                for (int k = 0; k < 8; ++k) values[k] = beside(k)[c];
+                std::sort(values.begin(), values.end());
+                out(row, col)[c] = uchar((values[3] + values[4]) / 2);
+            }
+        }
+    }
+    return out;
+}
 
 SurfaceNetwork::SurfaceNetwork(std::vector<uchar> onnx) : onnx_(std::move(onnx)) {
     try {
