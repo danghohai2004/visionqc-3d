@@ -869,3 +869,34 @@ Biết trước khi đo:
 - Lúc huấn luyện, mạng đã gặp `dent` và `hollow` giả (trên mẫu khác, ảnh màu giữ nguyên), nên hai loại này có lợi thế. `bump` và `bulge` thì chưa.
 - Thành đứng của `dent` và `bump` tạo một viền sáng tối gắt hơn vết lõm thật. `hollow` và `bulge` gần thật hơn.
 - Ít mẫu, nên số của từng cỡ dao động nhiều; số gộp đáng tin hơn.
+
+### Kết quả lần 1 (2026-12-26): ảnh sạch, một con mỗi ảnh
+
+Lỗi không ra `OK`, trên mẫu vốn ra `OK`. Phần chỉ đo hình dạng ra đúng số đã công bố ở các cỡ trùng nhau.
+
+| Lỗi sâu hoặc cao 1 mm | Chỉ đo hình dạng | Ảnh màu giữ nguyên | Ảnh màu tô sáng tối |
+|---|---|---|---|
+| `dent`, Ø 2, 3, 4, 6 mm | 7, 13, 14, 17/21 | 10, 12, 13, 15/19 | 18, 19, 19, 19/19 |
+| `bump`, Ø 2, 3, 4, 6 mm | 0, 11, 15, 16/21 | 7, 11, 13, 14/19 | 17, 18, 18, 19/19 |
+| `hollow`, Ø 2, 3, 4, 6 mm | 0, 5, 7, 13/21 | 3, 7, 9, 13/19 | 16, 17, 17, 17/19 |
+| `bulge`, Ø 2, 3, 4, 6 mm | 0, 0, 2, 11/21 | 0, 3, 9, 11/19 | 14, 17, 17, 18/19 |
+| Riêng chỏm cầu trơn | 38/168 (23%) | 55/152 (36%) | **133/152 (88%)** |
+
+Khi chưa có lỗi, mô hình có mạng giữ lại 4/23 mẫu, phép đo hình dạng 2/23.
+
+**Chưa nên tin con số 88%.** Xem ảnh các ca bị bắt và bị sót thì thấy ba chỗ khác xa điều kiện sản xuất:
+
+1. Lỗi sâu 1 mm là quá rõ, nhất là khi chỉ rộng 2 mm.
+2. Vị trí lỗi trên một mẫu giống nhau ở mọi cỡ, vì dùng chung hạt giống. Vậy thật ra chỉ có 19 vị trí, không phải 152 lần thử độc lập.
+3. Ảnh chụp sạch, mỗi ảnh một con.
+
+### Cách đo lần 2: giống sản xuất hơn (chốt trước khi đo)
+
+- **Mẫu:** cả 91 mẫu tốt nhóm chỉnh. Mạng chưa học mẫu nào, nhưng ngưỡng lấy từ chúng.
+- **Khung:** sáu con một khung như trên băng chuyền, mỗi con xoay một góc vuông khác nhau, chung một camera. Mỗi khung chịu một trong 12 kiểu
+  ảnh kém nhẹ ở mục 11, lần lượt từng kiểu.
+- **Lỗi:** chỉ chỏm cầu trơn (`hollow`, `bulge`), sâu 0,3, 0,5 và 1 mm, Ø 2, 4 và 6 mm. Mỗi loại trên 45 hoặc 46 con, vị trí bốc lại mỗi lần.
+- **Vết không đáng kể:** một lượt thêm vết sâu 0,05 mm, Ø 4 hoặc 6 mm. Nếu lượt này cũng bị giữ nhiều thì máy đang bắt dấu vết của cách tô chứ
+  không phải bắt lỗi, và kết quả của các cỡ khác không có giá trị.
+- Cách tô sáng tối giữ y như lần 1. Tính trên con vốn ra `OK` trong đúng khung đó khi chưa có lỗi. So với phép đo chỉ hình dạng trên cùng các khung.
+- **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả. Dự đoán: thấp hơn lần 1.
