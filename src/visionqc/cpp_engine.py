@@ -183,10 +183,14 @@ def inspect_files(
 
 
 def inspect_frames(
-    paths: Sequence[Path], model: Path, threshold: float, workers: int
+    paths: Sequence[Path],
+    model: Path,
+    threshold: float,
+    workers: int,
+    rgb_paths: Sequence[Path] | None = None,
 ) -> list[list[dict]]:
     """Như inspect_files, nhưng mỗi file có nhiều sản phẩm, xếp từ trái sang phải.
 
     Khung trống cho một mục ``no_part``; ``row``, ``col`` là tâm sản phẩm theo pixel.
     """
-    return _inspect(paths, model, threshold, workers, True, False)
+    return _inspect(paths, model, threshold, workers, True, False, rgb_paths)
