@@ -777,8 +777,8 @@ Mô hình mới, ngưỡng tính lại từ mẫu tốt theo đúng cách cũ:
 | Như trên, chỉ tính lỗi đặt lên mẫu vốn ra `OK` | 967 → 967/1.054 | 326 → 330/629 |
 | Mẫu tốt không dùng lấy ngưỡng bị giữ | 16 → 16/178 | 9 → 8/126 |
 
-`cable_gland` bắt lỗi giả giảm 1,3 điểm %, trong mức cho phép 2 điểm. Ngưỡng người xem của nó tăng 0,016 mm, nên vài lỗi nhỏ sát ngưỡng
-lọt qua phần đo hình dạng.
+`cable_gland` bắt lỗi giả giảm 1,3 điểm %, trong mức cho phép 2 điểm. Cả phần giảm nằm ở lỗi đặt lên ba mẫu vốn đã bị giữ dù chưa có
+lỗi nào (51 → 38/51); trên mẫu vốn ra `OK`, bản mới bắt nhiều hơn 4 lỗi.
 
 ### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
 
