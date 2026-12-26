@@ -107,6 +107,25 @@ TEST(Inspect, MarkOnThePartNeedsReview) {
     EXPECT_GT(mark.peak, 0.9);
 }
 
+TEST(RepairDeadPixels, ReplacesLonePixelsAndNothingElse) {
+    cv::Mat3b image = picture({40, 40});
+    cv::rectangle(image, {20, 20, 10, 10}, cv::Scalar(200, 200, 200), cv::FILLED);  // cạnh sắc nét thật
+    image.col(5).setTo(cv::Scalar(kRed));  // vết xước rộng một pixel
+    const cv::Mat3b clean = image.clone();
+    image(10, 12) = {255, 255, 255};
+    image(24, 24) = {0, 0, 0};
+    image(30, 12) = image(31, 13) = {255, 255, 255};  // hai điểm chết sát nhau
+    image(0, 0) = {255, 255, 255};
+    EXPECT_EQ(cv::norm(repair_dead_pixels(image), clean, cv::NORM_INF), 0);
+    EXPECT_EQ(cv::norm(repair_dead_pixels(clean), clean, cv::NORM_INF), 0);
+}
+
+TEST(Inspect, DeadPixelsDoNotReachTheNetwork) {
+    cv::Mat3b image = picture();
+    for (int i = 0; i < 40; ++i) image(85 + 7 * (i / 8), 50 + 11 * (i % 8)) = kRed;
+    EXPECT_EQ(inspect(make_scene(), model(), image).verdict, Verdict::OK);
+}
+
 TEST(Inspect, MarkOnTheTrayIsIgnored) {
     const Inspection result = inspect(make_scene(), model(), marked({30, 30}));
     EXPECT_EQ(result.verdict, Verdict::OK);

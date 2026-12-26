@@ -29,6 +29,7 @@ MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao 
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
 
 SURFACE_PIXELS = 25  # khoảng 1 mm²: vài pixel lẻ không đủ để nghi ngờ
+DEAD_GAP = 40  # mức xám; ảnh sạch có trung bình 1–3 pixel như vậy, phần lớn là bụi trên khay
 TILE_MARGIN = 8  # pixel; mạng cần thấy một chút khay quanh vật
 
 
@@ -113,6 +114,31 @@ def surface_score(probability: np.ndarray, region: np.ndarray) -> float:
     """
     worst = np.sort(probability[region].astype(np.float64))[-SURFACE_PIXELS:]
     return float(worst.sum() / SURFACE_PIXELS)
+
+
+def repair_dead_pixels(rgb: np.ndarray) -> np.ndarray:
+    """Vá các điểm ảnh chết: pixel khác hẳn mọi pixel kề, trừ nhiều nhất một, lấy trung vị của chúng.
+
+    Vết xước mảnh một pixel vẫn được giữ, vì nó có hai pixel kề giống nó. Phải giống
+    repair_dead_pixels trong cpp/src/surface.cpp.
+    """
+    padded = np.pad(rgb.astype(np.int16), ((1, 1), (1, 1), (0, 0)), mode="reflect")
+    height, width = rgb.shape[:2]
+    beside = np.stack(
+        [
+            padded[row : row + height, col : col + width]
+            for row in range(3)
+            for col in range(3)
+            if (row, col) != (1, 1)
+        ]
+    )
+    pixel = rgb.astype(np.int16)
+    not_darker = (beside >= pixel - DEAD_GAP).sum(axis=0)
+    not_brighter = (beside <= pixel + DEAD_GAP).sum(axis=0)
+    dead = (np.minimum(not_darker, not_brighter) < 2).any(axis=-1)
+    out = rgb.copy()
+    out[dead] = np.sort(beside[:, dead], axis=0)[3:5].sum(axis=0) // 2
+    return out
 
 
 def brightness(rgb: np.ndarray, part: np.ndarray) -> float:

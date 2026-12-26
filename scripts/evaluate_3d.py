@@ -39,7 +39,6 @@ from visionqc.baseline3d import (  # noqa: E402
 )
 from visionqc.evaluate import (  # noqa: E402
     auroc,
-    confusion,
     review_limits,
     threshold_from_good,
     upper_bound,
@@ -312,8 +311,8 @@ def main() -> None:
             {
                 "good_keep": level,
                 "threshold_mm": (value := threshold_from_good(held_out_scores, level)),
-                "missed": confusion(scores, defect, value)["FN"],
-                "false_reject": confusion(scores, defect, value)["FP"],
+                "missed": int((scores[defect] <= value).sum()),
+                "false_reject": int((scores[~defect] > value).sum()),
             }
             for level in (0.90, 0.95, 0.98, 0.99, 1.0)
         ],

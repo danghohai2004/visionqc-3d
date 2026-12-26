@@ -39,18 +39,6 @@ def review_limits(scores: ArrayLike, share: float) -> list[float]:
     return limits.tolist()
 
 
-def confusion(scores: ArrayLike, is_defect: ArrayLike, threshold: float) -> dict[str, int]:
-    """Đếm TP/FN/FP/TN; điểm lớn hơn ngưỡng là NG."""
-    rejected = np.ravel(scores) > threshold
-    defect = np.ravel(is_defect).astype(bool)
-    return {
-        "TP": int((rejected & defect).sum()),
-        "FN": int((~rejected & defect).sum()),
-        "FP": int((rejected & ~defect).sum()),
-        "TN": int((~rejected & ~defect).sum()),
-    }
-
-
 def upper_bound(errors: int, total: int, confidence: float = 0.95) -> float:
     """Tỉ lệ lỗi thật cao nhất còn phù hợp với ``errors``/``total`` quan sát được.
 

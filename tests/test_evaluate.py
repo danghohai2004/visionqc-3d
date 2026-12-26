@@ -5,7 +5,6 @@ import pytest
 
 from visionqc.evaluate import (
     auroc,
-    confusion,
     review_limits,
     threshold_from_good,
     upper_bound,
@@ -33,13 +32,6 @@ def test_threshold_keeps_requested_share_of_good_parts() -> None:
 
     assert (good > threshold_from_good(good, 0.95)).sum() == 5
     assert (good > threshold_from_good(good, 1.0)).sum() == 0
-
-
-def test_confusion_counts_missed_defects_and_false_rejects() -> None:
-    result = confusion([0.1, 0.9, 0.2, 0.8, 0.5], [False, False, True, True, True], 0.5)
-
-    # đúng bằng ngưỡng vẫn là OK
-    assert result == {"TP": 1, "FN": 2, "FP": 1, "TN": 1}
 
 
 def test_upper_bound_matches_known_values() -> None:
