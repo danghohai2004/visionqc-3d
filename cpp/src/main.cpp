@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -25,7 +26,7 @@ namespace {
 
 constexpr int kError = 4;
 constexpr const char* kLogHeader =
-    "file,part,row,col,verdict,reason,score_mm,appearance,threshold_mm,defects,seconds,heatmap";
+    "time,file,part,row,col,verdict,reason,score_mm,appearance,threshold_mm,defects,seconds,heatmap";
 constexpr const char* kUsage =
     "Cách dùng:\n"
     "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
@@ -35,9 +36,12 @@ constexpr const char* kUsage =
     "                        --brightness-min <x> --brightness-max <x>\n"
     "                        --network-tile <pixel>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
-    "                   [--rgb-dir <thư mục>] [--heatmap-dir <thư mục>] [--multi] <xyz.tiff...>\n"
+    "                   [--rgb-dir <thư mục>] [--heatmap-dir <thư mục>] [--multi]\n"
+    "                   <xyz.tiff...> | --stdin\n"
     "  --rgb-dir: nơi có ảnh màu <tên file XYZ>.png; phải có khi mô hình có mạng\n"
     "  --multi: ảnh có nhiều sản phẩm nằm rời nhau, mỗi sản phẩm một kết luận\n"
+    "  --stdin: chạy thường trực, chỉ nạp mô hình một lần. Mỗi dòng gửi vào là một file XYZ;\n"
+    "           trả lời xong file nào thì in ngay \"DONE  <mã>  <file>\"\n"
     "Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi\n"
     "          (nhiều file: lấy mã cao nhất)\n";
 
@@ -63,7 +67,7 @@ Arguments parse(int argc, char** argv, const std::vector<std::string>& allowed) 
             arguments.files.push_back(word);
         } else if (std::find(allowed.begin(), allowed.end(), word) == allowed.end()) {
             throw std::invalid_argument("Tham số lạ: " + word);
-        } else if (word == "--multi") {
+        } else if (word == "--multi" || word == "--stdin") {
             arguments.options[word] = "1";
         } else if (++i == argc) {
             throw std::invalid_argument("Thiếu giá trị cho " + word);
@@ -71,7 +75,11 @@ Arguments parse(int argc, char** argv, const std::vector<std::string>& allowed) 
             arguments.options[word] = argv[i];
         }
     }
-    if (arguments.files.empty()) throw std::invalid_argument("Chưa có file XYZ nào");
+    const bool waits = arguments.options.count("--stdin");
+    if (waits && !arguments.files.empty()) {
+        throw std::invalid_argument("Đã dùng --stdin thì không truyền file trên dòng lệnh");
+    }
+    if (!waits && arguments.files.empty()) throw std::invalid_argument("Chưa có file XYZ nào");
     return arguments;
 }
 
@@ -107,6 +115,16 @@ std::string quote(const std::string& text) {
 std::string format(const char* pattern, double value) {
     char buffer[64];
     std::snprintf(buffer, sizeof buffer, pattern, value);
+    return buffer;
+}
+
+// Giờ địa phương kèm múi giờ, để lần lại được từng sản phẩm theo ca.
+std::string now() {
+    const std::time_t seconds = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&seconds, &local);
+    char buffer[32];
+    std::strftime(buffer, sizeof buffer, "%Y-%m-%dT%H:%M:%S%z", &local);
     return buffer;
 }
 
@@ -292,8 +310,9 @@ int inspect_files(const Arguments& arguments) {
     std::ofstream log;
     if (const std::string path = arguments.get("--log"); !path.empty()) log = open_log(path);
 
-    int worst = 0;
-    for (const std::string& file : arguments.files) {
+    // Trả về mã của riêng file này.
+    const auto handle = [&](const std::string& file) {
+        int worst = 0;
         const auto start = std::chrono::steady_clock::now();
         std::vector<PartResult> parts;
         std::string error, heatmap;
@@ -347,13 +366,26 @@ int inspect_files(const Arguments& arguments) {
                       << (score.empty() ? "" : "  " + score + " mm")
                       << (surface.empty() ? "" : "  surface " + surface) << "\n";
             if (log.is_open()) {
-                log << quote(file) << "," << place.str() << "," << verdict << ","
+                log << now() << "," << quote(file) << "," << place.str() << "," << verdict << ","
                     << quote(result.reason) << "," << score << "," << surface << ","
                     << format("%.6f", *model.threshold_mm) << "," << defects.str() << ","
                     << format("%.4f", seconds) << "," << quote(heatmap) << "\n";
             }
         }
         if (log.is_open() && !log.flush()) throw std::runtime_error("Không ghi được log");
+        return worst;
+    };
+
+    int worst = 0;
+    for (const std::string& file : arguments.files) worst = std::max(worst, handle(file));
+    if (!arguments.get("--stdin").empty()) {
+        for (std::string file; std::getline(std::cin, file);) {
+            if (file.empty()) continue;
+            const int code = handle(file);
+            // Đẩy ra ngay: bên nhận đang chờ để gạt hàng, không đợi được bộ đệm đầy.
+            std::cout << "DONE  " << code << "  " << file << std::endl;
+            worst = std::max(worst, code);
+        }
     }
     return worst;
 }
@@ -374,7 +406,7 @@ int main(int argc, char** argv) {
         if (command == "inspect") {
             return inspect_files(
                 parse(argc, argv, {"--model", "--threshold", "--log", "--rgb-dir", "--heatmap-dir",
-                                   "--multi"}));
+                                   "--multi", "--stdin"}));
         }
         if (command == "--help" || command == "-h") {
             std::cout << kUsage;

@@ -85,9 +85,22 @@ cpp/build/visionqc inspect --model results/cable_gland/with_network/model.yml.gz
 ```
 
 - Mã thoát: 0 `OK`, 1 `REVIEW`, 2 `NG`, 3 `UNMEASURABLE`, 4 lỗi chương trình. Nhiều file thì lấy mã cao nhất, nên 0 luôn nghĩa là mọi sản phẩm đều đạt.
-- Log CSV có một dòng cho mỗi sản phẩm: kết luận, lý do, điểm, ngưỡng, vị trí và kích thước từng lỗi.
+- Một sản phẩm quét ở nhiều góc thì truyền mọi ảnh quét của nó trong một lệnh: mã thoát là kết luận xấu nhất trong các góc. Đây mới là cách gộp; bộ ảnh không có sản phẩm nào quét ở nhiều góc để thử.
+- Log CSV có một dòng cho mỗi sản phẩm: thời điểm, kết luận, lý do, điểm, ngưỡng, vị trí và kích thước từng lỗi.
 - `--heatmap-dir` ghi bản đồ lệch và ảnh khoanh lỗi. `--multi` cho phép nhiều sản phẩm nằm rời trong một ảnh.
 - Thiếu ngưỡng `NG`, hoặc mô hình có mạng mà thiếu ảnh màu, thì chương trình từ chối kiểm tra.
+
+### Chạy thường trực ở trạm
+
+`--stdin` thay cho danh sách file: chương trình nạp mô hình một lần rồi chờ. Mỗi dòng gửi vào là một file XYZ. Mỗi file được trả lời ngay, kết thúc bằng dòng `DONE  <mã>  <file>`, với mã như bảng mã thoát ở trên:
+
+```bash
+echo datasets/mvtec_3d_ad/dowel/test/bent/xyz/000.tiff | cpp/build/visionqc inspect --model results/dowel/inspector_cpp/model.yml.gz --log results/log.csv --stdin
+```
+
+File hỏng hoặc không có thì trả mã 4 và chương trình chạy tiếp. Chương trình dừng khi đầu vào đóng lại. Phần nối với tín hiệu chụp và cơ cấu gạt hàng thì chưa có, vì tùy máy ở trạm.
+
+## Thêm sản phẩm và xem lại
 
 Sản phẩm mới: thu ảnh quét hàng tốt và đặt giới hạn trong một file mới ở `configs/`.
 
