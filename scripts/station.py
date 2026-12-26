@@ -15,6 +15,8 @@ import csv
 import gzip
 import io
 import json
+import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -26,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -45,6 +48,7 @@ DECISION = {
     Verdict.UNMEASURABLE: "rescan",
     ERROR: "rescan",
 }
+BROWSERS = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")  # cùng nhận --kiosk
 ANSWERS = {"good": "pass", "defective": "reject"}
 COLOURS = {"pass": (34, 160, 75), "reject": (205, 45, 45), "hold": (205, 140, 10), "rescan": (110, 110, 110)}
 
@@ -304,6 +308,20 @@ def make_server(station: Station, port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
+def kiosk_command(url: str, profile: Path) -> list[str]:
+    """Lệnh mở trang toàn màn hình, không có thanh địa chỉ.
+
+    ``profile`` là hồ sơ trình duyệt riêng; thiếu nó, trình duyệt đang mở sẵn chỉ thêm một tab thường.
+    """
+    browser = next(filter(None, map(shutil.which, BROWSERS)), None)
+    if browser is None:
+        raise FileNotFoundError(f"--kiosk cần một trong các trình duyệt: {', '.join(BROWSERS)}")
+    # Kho mật khẩu của hệ điều hành chưa mở khoá thì trình duyệt đứng chờ ở màn hình trắng; trang này
+    # không cần mật khẩu nào.
+    options = ["--kiosk", f"--user-data-dir={profile}", "--no-first-run", "--password-store=basic"]
+    return [browser, *options, url]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -313,10 +331,17 @@ def main() -> None:
     parser.add_argument("--multi", action="store_true", help="mỗi ảnh có nhiều sản phẩm")
     parser.add_argument("--out", type=Path, default=None, help="mặc định results/station/<giờ bắt đầu>")
     parser.add_argument("--port", type=int, default=8000)
-    parser.add_argument("--no-browser", action="store_true")
+    screen = parser.add_mutually_exclusive_group()
+    screen.add_argument("--no-browser", action="store_true")
+    screen.add_argument("--kiosk", action="store_true", help="mở toàn màn hình; Alt+F4 để đóng")
     args = parser.parse_args()
     if not args.model.exists():
         parser.error(f"không có mô hình {args.model}")
+    if args.kiosk:
+        try:  # biết ngay từ đầu, trước khi dây chuyền chạy
+            kiosk_command("", Path())
+        except FileNotFoundError as error:
+            parser.error(str(error))
 
     out = args.out or PROJECT_ROOT / "results/station" / f"{datetime.now():%Y%m%d-%H%M%S}"
     station = Station(out / "decisions.csv")
@@ -325,12 +350,20 @@ def main() -> None:
     threading.Thread(target=run_line, args=work, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"Mở {url} để xem. Quyết định ghi vào {station.path}. Ctrl+C để dừng.", file=sys.stderr)
-    if not args.no_browser:
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # bị tắt kiểu nào cũng đóng trình duyệt
+    with TemporaryDirectory(prefix="visionqc_", ignore_cleanup_errors=True) as profile:
+        kiosk = None
+        if args.kiosk:
+            kiosk = subprocess.Popen(kiosk_command(url, Path(profile)), stderr=subprocess.DEVNULL)
+        elif not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        if kiosk:
+            kiosk.terminate()
+            kiosk.wait()
     if left := station.state()["waiting"]:
         print(f"Còn {left} sản phẩm chưa có người xem; chúng vẫn ở trạng thái hold.", file=sys.stderr)
 
