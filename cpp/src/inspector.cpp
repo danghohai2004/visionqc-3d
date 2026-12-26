@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 #include <limits>
 #include <numeric>
@@ -147,9 +148,11 @@ Eigen::VectorXd distances(const Points& source, const NearestNeighbor& target) {
 
 struct Fit {
     const Template* reference;
-    Eigen::Matrix4d pose;
+    // std::stable_sort cấp vùng nhớ tạm không theo độ căn lề mà Eigen cần khi có AVX.
+    Eigen::Matrix<double, 4, 4, Eigen::DontAlign> pose;
     double error;
 };
+static_assert(alignof(Fit) <= alignof(std::max_align_t));
 
 // Khớp thô với mọi mẫu, trả về các mẫu giống nhất kèm phép biến đổi.
 std::vector<Fit> nearest_templates(const Points& part, const Model& model) {
