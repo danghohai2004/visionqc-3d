@@ -134,7 +134,7 @@ The [other limitations](docs/results.md#limitations), such as foreign objects lo
 | `scripts/` | Evaluation, training, speed, review page |
 | `configs/` | Parameters of each product |
 | `tests/` | Python tests, which also run the C++ program |
-| `docs/` | Detailed results and usage in English and Vietnamese; design and experiment notes in Vietnamese |
+| `docs/` | Detailed results and usage in English and Vietnamese; [log of every trial](docs/thu-nghiem.md) in Vietnamese |
 
 Code comments and program messages are in Vietnamese.
 

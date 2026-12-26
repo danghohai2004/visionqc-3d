@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md) · [Tiếng Việt](results.vi.md)
 
-Everything that was measured, including what failed. The working notes, in Vietnamese, are in [thu-nghiem](thu-nghiem/).
+Everything that was measured, including what failed. The log of every trial, in Vietnamese, is in [thu-nghiem.md](thu-nghiem.md).
 
 ## Main result and how to read it
 
@@ -64,7 +64,7 @@ The two columns use slightly different limits (0.351 mm, and 0.373 or 0.384 mm p
 
 More training did not help against dead pixels, so the program now repairs them before the network looks: a pixel that differs clearly from all its neighbours but one is replaced by their median. With black dead pixels, all 91 good parts were held without the repair and 4 with it. On the original images nothing changes: the same 3 parts are held and no further real defect is missed. Three or more dead pixels that touch, or a dead row, are not repaired. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions, and one worn thread on 3 of them.
 
-**What did not work.** Three approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images; a network trained only on simulated damage, which failed both rounds because its result changed too much from one training run to the next; and an exact projection from 3D points to pixels in place of the simpler affine one. The exact projection cut the misses of the shape check on `cable_gland` from 34 to 28, but it missed one more `dowel` defect, made `cable_gland` fail the test with several parts in one frame, and changed nothing once colour is used. The full record, in Vietnamese, is in [docs/thu-nghiem](thu-nghiem/).
+**What did not work.** Three approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images; a network trained only on simulated damage, which failed both rounds because its result changed too much from one training run to the next; and an exact projection from 3D points to pixels in place of the simpler affine one. The exact projection cut the misses of the shape check on `cable_gland` from 34 to 28, but it missed one more `dowel` defect, made `cable_gland` fail the test with several parts in one frame, and changed nothing once colour is used. The full record, in Vietnamese, is in the [trial log](thu-nghiem.md).
 
 ## `dowel`
 
@@ -132,7 +132,7 @@ If a chip can sit anywhere around the body and the part is turned evenly between
 - **The two ends are not included.** None of 128 scans saw both ends at less than 75°. Turning the part around its long axis does not change that, so the ends need their own cameras.
 - **More views mean more review.** If every view holds as many good parts as now, three views would hold about 140 to 200 of every 1,000 instead of 50 to 70.
 
-These chips are simulated. The network was trained on simulated damage too, so the `cable_gland` figures may be slightly too good. The dataset does not say which scans show the same part, so no real part could be checked from several sides. The full record, in Vietnamese, is in [docs/thu-nghiem/goc-chup.md](thu-nghiem/goc-chup.md).
+These chips are simulated. The network was trained on simulated damage too, so the `cable_gland` figures may be slightly too good. The dataset does not say which scans show the same part, so no real part could be checked from several sides. How this was measured, in Vietnamese: [trial log](thu-nghiem.md#8-cần-mấy-góc-chụp).
 
 ## Bad scans and repeatability
 
