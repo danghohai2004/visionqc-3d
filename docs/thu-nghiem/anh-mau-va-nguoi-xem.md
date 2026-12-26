@@ -758,6 +758,28 @@ chắc chắn sẽ nhảy.
 Trượt mức nào thì dừng và giữ bản cũ. Bộ ảnh `test` được dùng thêm một lần, chỉ để kiểm tra rằng kết quả không kém đi; không tham số
 nào được chọn từ đó.
 
+### Kết quả
+
+Mô hình mới, ngưỡng tính lại từ mẫu tốt theo đúng cách cũ:
+
+| Ngưỡng (mm), cũ → mới | `dowel` | `cable_gland` |
+|---|---|---|
+| Loại (`NG`) | 0,331 → 0,329 | 0,421 → 0,422 |
+| Cần người xem (`REVIEW`) | 0,237 → 0,236 | 0,327 → 0,343 |
+
+**Điều kiện 2, trên lỗi giả và mẫu tốt của `train`: nhận cả hai sản phẩm.** Hai bản đo trong cùng một buổi sáng.
+
+| Cũ → mới | `dowel` | `cable_gland` (chỉ hình dạng) |
+|---|---|---|
+| Sáu sản phẩm một khung | 0,60 → 0,53 s | 1,37 → 0,94 s |
+| Như trên, một nhân CPU | 2,33 → 1,87 s | 5,95 → 4,34 s |
+| Lỗi giả bị bắt | 92,6 → 92,7% | 55,4 → 54,1% |
+| Như trên, chỉ tính lỗi đặt lên mẫu vốn ra `OK` | 967 → 967/1.054 | 326 → 330/629 |
+| Mẫu tốt không dùng lấy ngưỡng bị giữ | 16 → 16/178 | 9 → 8/126 |
+
+`cable_gland` bắt lỗi giả giảm 1,3 điểm %, trong mức cho phép 2 điểm. Ngưỡng người xem của nó tăng 0,016 mm, nên vài lỗi nhỏ sát ngưỡng
+lọt qua phần đo hình dạng.
+
 ### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
 
 91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
