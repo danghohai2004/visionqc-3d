@@ -50,6 +50,10 @@ COLOURS = {
     "NG": (205, 45, 45),
     "UNMEASURABLE": (110, 110, 110),
 }
+RINGS = {"shape": (255, 60, 50), "appearance": (255, 214, 10)}
+WHITE, GREY, ALARM = (255, 255, 255), (205, 205, 205), (255, 90, 80)
+KEPT = (*COLOURS.values(), *RINGS.values(), WHITE, GREY, ALARM)  # không được đổi khi nén thành GIF
+GIF_COLOURS = 96
 TRUTH = {"thread": "thread damage", "combined": "several defects"}
 
 
@@ -83,7 +87,9 @@ def caption(verdict: str, kind: str) -> tuple[str, bool]:
 
 
 def _write(paint: ImageDraw.ImageDraw, x: float, y: float, text: str, size: int, colour) -> None:
-    paint.text((x, y), text, font=ImageFont.load_default(size), fill=colour, anchor="mm")
+    # Viền tối để chữ vẫn đọc được khi vòng khoanh nằm đè lên chỗ đó.
+    font = ImageFont.load_default(size)
+    paint.text((x, y), text, font=font, fill=colour, anchor="mm", stroke_width=1, stroke_fill=(20, 20, 20))
 
 
 def draw(
@@ -96,26 +102,31 @@ def draw(
     _write(paint, image.width / 2, HEADER / 2, title, 27, (240, 240, 240))
     for part in parts[:shown]:
         for mark in marks(part["defects"]):
-            shape = mark["kind"] == "shape"
-            x, y, r = mark["col"], mark["row"] + HEADER, 28 if shape else 35
-            paint.ellipse((x - r, y - r, x + r, y + r), outline=(255, 60, 50) if shape else (255, 214, 10), width=4)
+            x, y, r = mark["col"], mark["row"] + HEADER, 28 if mark["kind"] == "shape" else 35
+            paint.ellipse((x - r, y - r, x + r, y + r), outline=RINGS[mark["kind"]], width=4)
         row, col = part["row"] // CELL, part["col"] // CELL
-        x, y, verdict = (col + 0.5) * CELL, row * CELL + HEADER + 26, part["verdict"]
+        x, y, verdict = (col + 0.5) * CELL, row * CELL + HEADER + 21, part["verdict"]
         half = paint.textlength(verdict, font=ImageFont.load_default(25)) / 2 + 16
-        paint.rounded_rectangle((x - half, y - 19, x + half, y + 19), 9, fill=COLOURS[verdict])
-        _write(paint, x, y, verdict, 25, (255, 255, 255))
+        paint.rounded_rectangle((x - half, y - 18, x + half, y + 18), 9, fill=COLOURS[verdict])
+        _write(paint, x, y, verdict, 25, WHITE)
         if truth is not None:
             text, missed = caption(verdict, truth[row * CELLS[1] + col])
-            _write(paint, x, y + 32, text, 19, (255, 90, 80) if missed else (205, 205, 205))
+            _write(paint, x, y + 29, text, 19, ALARM if missed else GREY)
     return image
+
+
+def _few_colours(image: Image.Image) -> Image.Image:
+    """Bảng màu nhỏ cho GIF, trong đó màu của nhãn và vòng khoanh được giữ nguyên."""
+    own = GIF_COLOURS - len(KEPT)
+    palette = Image.new("P", (1, 1))
+    palette.putpalette([*image.quantize(own).getpalette()[: 3 * own], *(v for rgb in KEPT for v in rgb)])
+    return image.quantize(palette=palette, dither=Image.Dither.NONE)
 
 
 def save_gif(steps: list[tuple[Image.Image, int]], path: Path, width: int = 800) -> None:
     """Ghi các bước (ảnh, mili giây) thành ảnh động lặp mãi."""
     small = [
-        image.resize((width, round(image.height * width / image.width)), Image.LANCZOS).convert(
-            "P", palette=Image.ADAPTIVE, colors=96
-        )
+        _few_colours(image.resize((width, round(image.height * width / image.width)), Image.LANCZOS))
         for image, _ in steps
     ]
     small[0].save(

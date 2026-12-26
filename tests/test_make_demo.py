@@ -10,7 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from make_demo import CELL, HEADER, caption, choose, draw, marks, save_gif  # noqa: E402
+from make_demo import CELL, COLOURS, HEADER, caption, choose, draw, marks, save_gif  # noqa: E402
 
 NAMES = {
     "good": [f"{i:03}" for i in range(21)],
@@ -115,3 +115,17 @@ def test_gif_keeps_every_step_and_its_time(tmp_path) -> None:
             gif.seek(i)
             times.append(gif.info["duration"])
     assert times == [100, 200, 300, 400]
+
+
+@pytest.mark.parametrize("verdict", ["OK", "REVIEW", "NG"])
+def test_gif_keeps_the_colour_of_the_verdict(verdict, tmp_path) -> None:
+    """Ảnh có hàng nghìn màu xám ngả màu thì nhãn nhỏ dễ bị gộp vào một màu xỉn."""
+    noise = np.random.default_rng(0).integers(0, 256, (400, 600, 1)) * [1.0, 0.97, 0.9]
+    image = Image.fromarray((noise + np.random.default_rng(1).integers(0, 12, (400, 600, 3))).clip(0, 255).astype(np.uint8))
+    image.paste(COLOURS[verdict], (280, 180, 320, 200))
+
+    save_gif([(image, 100), (image.rotate(180), 100)], tmp_path / "demo.gif", width=600)
+
+    with Image.open(tmp_path / "demo.gif") as gif:
+        shown = gif.convert("RGB").getpixel((300, 190))
+    assert np.abs(np.subtract(shown, COLOURS[verdict])).max() <= 8
