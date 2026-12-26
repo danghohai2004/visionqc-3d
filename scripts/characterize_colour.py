@@ -39,7 +39,7 @@ from visionqc.camera import MILD
 from visionqc.frames import compose_frame, paint_frame, pixel_pitch
 from visionqc.inspection import input_problem
 from visionqc.mvtec3d import Sample, list_samples, load_rgb, load_xyz
-from visionqc.synthetic import add_defect, shade
+from visionqc.synthetic import LIGHTS, add_defect, shade
 
 SMOOTH = ("hollow", "bulge")  # chỏm cầu, giống vết lõm thật hơn thành đứng của dent và bump
 # Loại, độ sâu mm, đường kính mm.
@@ -50,15 +50,15 @@ FAINT_SHAPES = tuple(product(SMOOTH, (FAINT_MM,), (4.0, 6.0)))
 
 
 def _with_defect(
-    xyz_path: Path, rgb_path: Path, seed, shape: tuple | None, limits: Limits
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Ảnh 3D có lỗi, ảnh màu gốc và ảnh màu đã tô sáng tối; ``shape`` trống thì là mẫu gốc."""
+    xyz_path: Path, rgb_path: Path, seed, shape: tuple | None, limits: Limits, lights=LIGHTS
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Ảnh 3D có lỗi, ảnh màu gốc và ảnh màu dưới từng kiểu sáng; ``shape`` trống thì là mẫu gốc."""
     xyz, rgb = load_xyz(xyz_path), load_rgb(rgb_path)
     if shape is None:
-        return xyz, rgb, rgb
+        return xyz, rgb, dict.fromkeys(lights, rgb)
     kind, depth, diameter = shape
     after, _ = add_defect(xyz, kind, diameter, depth, np.random.default_rng(seed), limits)
-    return after, rgb, shade(rgb, xyz, after, limits)
+    return after, rgb, {light: shade(rgb, xyz, after, limits, light) for light in lights}
 
 
 def _save(folder: Path, index: int, xyz: np.ndarray, pictures: dict[str, np.ndarray]) -> None:
@@ -72,19 +72,27 @@ def _save(folder: Path, index: int, xyz: np.ndarray, pictures: dict[str, np.ndar
 def make_images(folder: Path, limits: Limits, job: tuple) -> None:
     """Một con một ảnh, kèm hai ảnh màu: giữ nguyên và tô sáng tối."""
     index, *item = job
-    xyz, rgb, shaded = _with_defect(*item, limits)
-    _save(folder, index, xyz, {"unchanged": rgb, "shaded": shaded})
+    xyz, rgb, lit = _with_defect(*item, limits, ("fitted",))
+    _save(folder, index, xyz, {"unchanged": rgb, **lit})
 
 
 def make_frame(folder: Path, limits: Limits, pitch: float, job: tuple) -> list[np.ndarray]:
-    """Một khung nhiều con, ảnh màu kém đi theo kiểu ``change``; trả về tâm từng con."""
+    """Một khung nhiều con, ảnh màu kém đi theo kiểu ``change``; trả về tâm từng con.
+
+    Mỗi kiểu sáng một ảnh màu, cùng một ảnh 3D.
+    """
     index, items, change = job
     parts = [_with_defect(xyz, rgb, seed, shape, limits) for xyz, rgb, _, seed, shape in items]
     turns = [item[2] for item in items]
-    shapes, colours = [part[0] for part in parts], [part[2] for part in parts]
+    shapes = [part[0] for part in parts]
     frame, centres = compose_frame(shapes, CELLS, CELL, turns, None, limits, pitch)
-    painted = paint_frame(shapes, colours, CELLS, CELL, turns, limits, pitch)
-    _save(folder, index, frame, {"shaded": MILD[change](painted)})
+    pictures = {
+        light: MILD[change](
+            paint_frame(shapes, [part[2][light] for part in parts], CELLS, CELL, turns, limits, pitch)
+        )
+        for light in LIGHTS
+    }
+    _save(folder, index, frame, pictures)
     return centres
 
 
@@ -161,7 +169,7 @@ def measure_single(parts: list[Sample], models: dict, limits: Limits, workers: i
         with get_context("spawn").Pool(workers) as pool:
             pool.map(partial(make_images, folder, limits), jobs)
         paths = sorted((folder / "xyz").iterdir())
-        for way, kind in (("shape", "shape"), ("unchanged", "colour"), ("shaded", "colour")):
+        for way, kind in (("shape", "shape"), ("unchanged", "colour"), ("fitted", "colour")):
             pictures = [folder / way / f"{path.stem}.png" for path in paths] if kind == "colour" else None
             found = cpp_engine.inspect_files(paths, *models[kind], workers, rgb_paths=pictures)
             verdicts = [row["verdict"] for row in found]
@@ -171,12 +179,11 @@ def measure_single(parts: list[Sample], models: dict, limits: Limits, workers: i
     return report
 
 
-def measure_frames(parts: list[Sample], models: dict, limits: Limits, workers: int) -> dict:
-    order = np.random.default_rng(0).permutation(len(parts))
-    parts = [parts[i] for i in order]
+def frame_jobs(parts: list[Sample]) -> tuple[list[Sample], list[list], list[tuple]]:
+    """Thứ tự các con, lỗi của từng con trong từng lượt, và việc cho make_frame."""
+    parts = [parts[i] for i in np.random.default_rng(0).permutation(len(parts))]
     size, changes = CELLS[0] * CELLS[1], list(MILD)
     rounds = [[None] * len(parts), *plan_rounds(len(parts))]
-    pitch = pixel_pitch(load_xyz(parts[0].xyz_path), limits)  # một camera cho mọi khung
     jobs = []
     for turn, shapes in enumerate(rounds):
         # Chỗ nằm, hướng xoay và kiểu ảnh kém của mỗi khung giống nhau ở mọi lượt; chỉ lỗi thay đổi.
@@ -186,13 +193,19 @@ def measure_frames(parts: list[Sample], models: dict, limits: Limits, workers: i
                 for p in range(start, min(start + size, len(parts)))
             ]
             jobs.append((len(jobs), items, changes[number % len(changes)]))
+    return parts, rounds, jobs
+
+
+def measure_frames(parts: list[Sample], models: dict, limits: Limits, workers: int) -> dict:
+    parts, rounds, jobs = frame_jobs(parts)
+    pitch = pixel_pitch(load_xyz(parts[0].xyz_path), limits)  # một camera cho mọi khung
     report: dict = {"parts": [sample.xyz_path.stem for sample in parts], "shapes": rounds}
     with TemporaryDirectory(prefix="visionqc_") as name:
         folder = Path(name)
         with get_context("spawn").Pool(workers) as pool:
             centres = pool.map(partial(make_frame, folder, limits, pitch), jobs, chunksize=1)
         paths = sorted((folder / "xyz").iterdir())
-        for way, kind in (("shape", "shape"), ("shaded", "colour")):
+        for way, kind in (("shape", "shape"), *((light, "colour") for light in LIGHTS)):
             pictures = [folder / way / f"{path.stem}.png" for path in paths] if kind == "colour" else None
             found = cpp_engine.inspect_frames(paths, *models[kind], workers, pictures)
             verdicts = [v for rows, places in zip(found, centres) for v in in_order(rows, places)]
@@ -234,8 +247,9 @@ def main() -> None:
             for sample in list_samples(root, split)
         }
         report = measure_frames([samples[name] for name in names], models, limits, args.workers)
-        _print(report, ["shape", "shaded"])
-        print("  vết 0,05 mm:", report["shape"]["faint"], "|", report["shaded"]["faint"])
+        ways = ["shape", *LIGHTS]
+        _print(report, ways)
+        print("  vết 0,05 mm:", " | ".join(str(report[way]["faint"]) for way in ways))
     else:
         parts = [
             sample
@@ -243,7 +257,7 @@ def main() -> None:
             if not input_problem(read_scene(load_xyz(sample.xyz_path), limits), limits)
         ]
         report = measure_single(parts, models, limits, args.workers)
-        _print(report, ["shape", "unchanged", "shaded"])
+        _print(report, ["shape", "unchanged", "fitted"])
     out = with_network / f"characterization_colour{'_frames' if args.frames else ''}.json"
     out.write_text(json.dumps(report, indent=2))
     print(f"Đã lưu {out}")

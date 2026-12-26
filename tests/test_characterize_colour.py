@@ -22,6 +22,7 @@ from characterize_colour import (  # noqa: E402
 from measure_speed import CELL  # noqa: E402
 from scenes import make_scene  # noqa: E402
 from visionqc.baseline3d import Limits  # noqa: E402
+from visionqc.synthetic import LIGHTS  # noqa: E402
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def _read(folder: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return (
         tifffile.imread(folder / "xyz/0007.tiff"),
         np.asarray(Image.open(folder / "unchanged/0007.png")),
-        np.asarray(Image.open(folder / "shaded/0007.png")),
+        np.asarray(Image.open(folder / "fitted/0007.png")),
     )
 
 
@@ -109,11 +110,14 @@ def test_lost_or_doubled_parts_are_an_error(found) -> None:
 
 
 def test_frame_holds_every_part_and_its_picture(part, tmp_path) -> None:
-    items = [(*part, turns, 0, None) for turns in range(4)]
+    items = [(*part, turns, 0, ("hollow", 1.0, 6.0) if turns == 2 else None) for turns in range(4)]
 
     centres = make_frame(tmp_path / "out", Limits(), 0.25, (3, items, "darker"))
 
     xyz = tifffile.imread(tmp_path / "out/xyz/0003.tiff")
-    picture = np.asarray(Image.open(tmp_path / "out/shaded/0003.png"))
-    assert xyz.shape == picture.shape and len(centres) == 4
+    pictures = [np.asarray(Image.open(tmp_path / f"out/{light}/0003.png")) for light in LIGHTS]
+    assert all(xyz.shape == picture.shape for picture in pictures) and len(centres) == 4
     assert xyz.shape[:2] == (2 * CELL, 3 * CELL)
+    differ = (pictures[0] != pictures[1]).any(axis=2)  # chỉ con thứ ba có lỗi
+    assert differ[:CELL, 2 * CELL :].any() and not differ[:CELL, : 2 * CELL].any()
+    assert not differ[CELL:].any()
