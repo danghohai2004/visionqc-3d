@@ -102,6 +102,38 @@ Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` 
 
 Giới hạn nằm ở chỗ ảnh có cho thấy vết lõm không. Vết làm độ sáng đổi từ 40 mức trên 255 trở lên bị bắt 81%, dưới 15 mức chỉ 4%. Mạng được dạy thêm loại vết này chỉ bắt thêm 4 điểm phần trăm ở độ sâu 0,5 mm. Mức đặt trước là 15, nên không dùng.
 
+## Một góc chụp bỏ lỡ những gì
+
+Máy quét chỉ nhìn từ một phía. Mặt dưới thì không bao giờ thấy, còn hai bên hông của vật tròn thì bị nhìn rất xiên. Trên hàng tốt, một ảnh quét có điểm đo trên **48%** mặt ngoài của `dowel` và **42%** của `cable_gland` (96 và 75 ảnh `train`).
+
+Có điểm đo chưa chắc đã bắt được lỗi ở đó. Để đo điều này, một vết khuyết sâu 2 mm được khoét vào hàng tốt ở một góc biết trước quanh trục dài, 0° là ngay trước camera. Ảnh quét được tính lại để chỗ khuất vẫn khuất, rồi chính chương trình đang giao chấm: hình dạng và ảnh màu với `cable_gland`, hình dạng với `dowel`. Tỉ lệ không ra `OK`, 48 mẫu mỗi dải góc (một ô 47), mẫu nào cũng đạt khi chưa có vết khuyết:
+
+| Vết khuyết | 0–30° | 30–40° | 40–50° | 50–60° | 60–70° | 70–80° | 80–90° |
+|---|---|---|---|---|---|---|---|
+| `cable_gland`, 3 mm | 100% | 85% | 85% | 73% | 29% | 0% | 0% |
+| `cable_gland`, 5 mm | 100% | 94% | 100% | 92% | 75% | 33% | 4% |
+| `dowel`, 3 mm | 100% | 100% | 100% | 100% | 85% | 85% | 60% |
+| `dowel`, 5 mm | 100% | 100% | 100% | 100% | 100% | 100% | 85% |
+
+Nếu vết khuyết nằm ở chỗ bất kỳ quanh thân và sản phẩm được xoay đều giữa các lần chụp:
+
+| Vết khuyết | 1 góc | 2 góc | 3 góc | 4 góc |
+|---|---|---|---|---|
+| `cable_gland`, 3 mm | 32% | 64% | **91%** | 95% |
+| `cable_gland`, 5 mm | 39% | 78% | **98%** | 99% |
+| `dowel`, 3 mm | 46% | 92% | **100%** | 100% |
+| `dowel`, 5 mm | 49% | 98% | **100%** | 100% |
+
+![Các vòng tròn là mặt cắt ngang của sản phẩm với một, hai và ba camera xung quanh. Với một hoặc hai camera, hai bên hông vẫn nhạt, nghĩa là vết khuyết ở đó bị sót; với ba camera, vòng đậm gần như kín](images/views.vi.png)
+
+- **Hai góc còn hở hai bên hông. Ba góc thì gần kín**, thêm góc thứ tư được ít.
+- **Ba góc chưa đạt mức đặt trước với vết 3 mm trên `cable_gland`.** Mức đó đòi 95% mặt ngoài nằm ở góc còn giữ được ít nhất 90% tỉ lệ bắt của mặt trước, kể cả khi một lần xoay lệch 15°. Ba góc đạt với `dowel` và với vết 5 mm trên `cable_gland`; vết 3 mm ở đó cần tới sáu góc.
+- **Số 1/87 ở trên chủ yếu nói về mặt trước.** Trong 65 lỗi thật của `cable_gland` đo được và không phải lỗi cong, 58 lỗi nằm trong vòng 45° quanh hướng camera, chỉ 3 lỗi nằm từ 45° tới 90°. 4 lỗi còn lại ở mặt trong hoặc ở đầu.
+- **Chưa tính hai đầu.** Không ảnh nào trong 128 ảnh quét thấy cả hai đầu ở góc dưới 75°. Xoay quanh trục dài không thay đổi được điều đó, nên hai đầu cần camera riêng.
+- **Thêm góc chụp là thêm việc xem lại.** Nếu mỗi góc giữ lại số hàng tốt như bây giờ, ba góc sẽ giữ khoảng 140 tới 200 trên 1.000 thay vì 50 tới 70.
+
+Các vết khuyết này là giả lập. Mạng cũng đã học lỗi giả, nên số của `cable_gland` có thể hơi đẹp hơn thực tế. Bộ dữ liệu không cho biết ảnh nào chụp cùng một con, nên chưa kiểm tra được con thật nào từ nhiều phía. Bản ghi đầy đủ: [docs/thu-nghiem/goc-chup.md](thu-nghiem/goc-chup.md).
+
 ## Ảnh quét hỏng và đo lại (giả lập)
 
 - Khay trống, vật lạ, mất 40% điểm, lệch khung: cả 136 lần thử `dowel` và 92 lần thử `cable_gland` đều ra `UNMEASURABLE`.
@@ -153,6 +185,7 @@ Bốn trong sáu con tốt bị đánh dấu hỏng thật sự có đốm nhỏ
 
 ## Giới hạn
 
+- Một góc chụp thấy chưa tới nửa mặt ngoài; xem [một góc chụp bỏ lỡ những gì](#một-góc-chụp-bỏ-lỡ-những-gì).
 - Dữ liệu phòng thí nghiệm. Ảnh quét hỏng, lỗi theo cỡ và khung nhiều con là giả lập hoặc ghép.
 - Mạng mới biết bốn kiểu lỗi thật, do người tạo ra cho bộ dữ liệu. Trong các kiểu khác, mới thử vết lõm và cục lồi giả lập, và phần lớn vết nông vẫn lọt.
 - Mạng chịu được các kiểu ảnh kém ở bảng trên, nhưng chúng do phần mềm tạo ra; máy ảnh thật có thể kém theo cách khác. Chương trình nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, nhưng không nhận ra điểm ảnh chết, thứ làm mạng giữ lại phần lớn hàng tốt.

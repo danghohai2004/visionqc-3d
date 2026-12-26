@@ -102,6 +102,38 @@ Colour helps a lot, but **most smooth dents shallower than 1 mm still pass**. As
 
 The limit is what the picture shows. Of the dents that change the brightness by at least 40 of 255 levels, 81% were caught; below 15 levels, 4%. Networks trained on such dents caught only 4 points more at 0.5 mm. The level fixed beforehand was 15, so they were dropped.
 
+## What one view misses
+
+The scanner looks from one side. It never sees the underside, and it sees the sides of a round part at a steep angle. On good parts, one scan has points on **48%** of the outer surface of `dowel` and **42%** of `cable_gland` (96 and 75 training scans).
+
+Having points on a spot does not mean a defect there is caught. To measure that, a chip 2 mm deep was cut into good parts at a known angle around the long axis, where 0° faces the camera. The scan was then computed again, so that hidden surfaces stay hidden, and the delivered program judged it: shape and colour for `cable_gland`, shape for `dowel`. Share that does not get OK, 48 parts per angle range (47 in one), all of which pass without the chip:
+
+| Chip | 0–30° | 30–40° | 40–50° | 50–60° | 60–70° | 70–80° | 80–90° |
+|---|---|---|---|---|---|---|---|
+| `cable_gland`, 3 mm | 100% | 85% | 85% | 73% | 29% | 0% | 0% |
+| `cable_gland`, 5 mm | 100% | 94% | 100% | 92% | 75% | 33% | 4% |
+| `dowel`, 3 mm | 100% | 100% | 100% | 100% | 85% | 85% | 60% |
+| `dowel`, 5 mm | 100% | 100% | 100% | 100% | 100% | 100% | 85% |
+
+If a chip can sit anywhere around the body and the part is turned evenly between the views:
+
+| Chip | 1 view | 2 views | 3 views | 4 views |
+|---|---|---|---|---|
+| `cable_gland`, 3 mm | 32% | 64% | **91%** | 95% |
+| `cable_gland`, 5 mm | 39% | 78% | **98%** | 99% |
+| `dowel`, 3 mm | 46% | 92% | **100%** | 100% |
+| `dowel`, 5 mm | 49% | 98% | **100%** | 100% |
+
+![Rings showing the cross-section of each part with one, two and three cameras around it. With one or two cameras the sides stay pale, which means chips there are missed; with three the ring is dark almost all the way round](images/views.png)
+
+- **Two views leave the sides open. Three nearly close them**, and a fourth adds little.
+- **Three views do not meet the level fixed beforehand for 3 mm chips on `cable_gland`.** That level asks for 95% of the surface to lie at angles where at least 90% of the front catch rate remains, even if one turn is off by 15°. Three views meet it for `dowel` and for 5 mm chips on `cable_gland`; 3 mm chips there would take six.
+- **The 1 / 87 above is mostly about the front.** Of the 65 real `cable_gland` defects that could be measured and are not bends, 58 lie within 45° of the camera direction and only 3 between 45° and 90°. The other 4 are on the inside or at an end.
+- **The two ends are not included.** None of 128 scans saw both ends at less than 75°. Turning the part around its long axis does not change that, so the ends need their own cameras.
+- **More views mean more review.** If every view holds as many good parts as now, three views would hold about 140 to 200 of every 1,000 instead of 50 to 70.
+
+These chips are simulated. The network was trained on simulated damage too, so the `cable_gland` figures may be slightly too good. The dataset does not say which scans show the same part, so no real part could be checked from several sides. The full record, in Vietnamese, is in [docs/thu-nghiem/goc-chup.md](thu-nghiem/goc-chup.md).
+
 ## Bad scans and repeatability
 
 - Empty tray, foreign object, 40% of points lost, part out of view (simulated): UNMEASURABLE in all 136 `dowel` and 92 `cable_gland` trials.
@@ -153,6 +185,7 @@ Four of the six good parts marked as defective do have a tiny speck, a frayed th
 
 ## Limitations
 
+- One view sees less than half of the outer surface; see [what one view misses](#what-one-view-misses).
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
 - The network knows four kinds of real defects, made by hand for the dataset. Of other kinds, only simulated dents and bumps have been tested, and most of the shallow ones pass.
 - The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
