@@ -5,6 +5,9 @@ sót không, và có đủ nhanh để chạy ở trạm không. Bản ghi giữ
 mọi kết quả, dù tốt hay xấu. Cách làm nằm trong
 [thiết kế](../specs/2026-12-25-human-review-colour-design.md).
 
+Vài công cụ chỉ dùng cho một lần thử (`speed_gate`, lỗi giả trên mẫu `train`, phép đo vết lõm lần 1) đã bỏ khỏi code
+sau khi xong; chúng còn trong lịch sử git.
+
 ## 1. Mạng có chạy được trong C++ không, và mất bao lâu
 
 Đo ngày 2026-12-25 bằng mạng **chưa huấn luyện**: tốc độ không phụ thuộc vào việc đã học hay chưa.

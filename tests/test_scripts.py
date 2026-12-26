@@ -17,7 +17,7 @@ from visionqc.mvtec3d import Sample
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import evaluate_3d  # noqa: E402
-from characterize_3d import caught_on_ok_parts, unseen_parts  # noqa: E402
+from characterize_3d import caught_on_ok_parts  # noqa: E402
 from evaluate_3d import (  # noqa: E402
     calibrate,
     choose_references,
@@ -154,16 +154,6 @@ def test_review_limit_never_exceeds_the_reject_limit() -> None:
     limits = calibrate(scores, reject_keep=0.5, review_share=0.10)
 
     assert limits["review_mm"] == limits["threshold_mm"] == 4.5
-
-
-def test_unseen_parts_are_late_and_never_references() -> None:
-    train = [Sample("train", "good", f"{i:03}", Path(), Path(), None) for i in range(200)]
-    references, _ = evaluate_3d.split_train(train, 48)
-
-    parts = unseen_parts(train, 48)
-
-    assert parts and all(int(part.stem) >= 120 for part in parts)
-    assert not set(parts) & set(references)
 
 
 def test_good_parts_are_split_three_to_two() -> None:

@@ -31,7 +31,6 @@ from evaluate_3d import (  # noqa: E402
     build_templates,
     choose_references,
     output_dir,
-    split_train,
 )
 from inspect_dataset import (  # noqa: E402
     DEFAULT_CONFIG,
@@ -41,7 +40,7 @@ from visionqc import cpp_engine  # noqa: E402
 from visionqc.baseline3d import Limits, read_scene  # noqa: E402
 from visionqc.evaluate import upper_bound  # noqa: E402
 from visionqc.inspection import input_problem, inspect  # noqa: E402
-from visionqc.mvtec3d import Sample, list_samples, load_xyz  # noqa: E402
+from visionqc.mvtec3d import list_samples, load_xyz  # noqa: E402
 from visionqc.synthetic import INPUT_PROBLEMS, add_defect, remeasure  # noqa: E402
 
 SHAPES = (  # loại, độ sâu mm, đường kính mm
@@ -53,7 +52,6 @@ SHAPES = (  # loại, độ sâu mm, đường kính mm
     ("lost", 0.0, 4.0),
     ("lost", 0.0, 6.0),
 )
-UNSEEN_FROM = 120  # các mẫu train trước vị trí này đã dùng khi chọn cách đo
 REPEAT_PARTS, REPEATS = 10, 5
 BATCH = 16  # số ảnh giả mỗi lần gọi chương trình
 
@@ -92,12 +90,6 @@ def _run(jobs: list[tuple]) -> list[tuple[str, float | None]]:
         return [(row["verdict"], row["score"]) for row in rows]
 
 
-def unseen_parts(train: list[Sample], references: int) -> list[Sample]:
-    """Mẫu tốt của train chưa dùng để chọn cách đo và không làm mẫu tham chiếu."""
-    chosen, _ = split_train(train, references)
-    return [sample for sample in train[UNSEEN_FROM:] if sample not in chosen][::2]
-
-
 def caught_on_ok_parts(untouched: list[str], verdicts: list[str]) -> list[int]:
     """Số lỗi bắt được và số lỗi, chỉ tính trên mẫu ra OK khi chưa có lỗi."""
     judged = [verdict for clean, verdict in zip(untouched, verdicts, strict=True) if clean == "OK"]
@@ -111,10 +103,6 @@ def main() -> None:
     parser.add_argument(
         "--engine", choices=OUT_DIRS, default="cpp", help="cpp: chương trình triển khai"
     )
-    parser.add_argument(
-        "--parts", choices=("validation", "train"), default="validation",
-        help="nhóm mẫu tốt để đặt lỗi giả; train: xem unseen_parts",
-    )
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
@@ -127,13 +115,10 @@ def main() -> None:
     threshold = json.loads(metrics_path.read_text())["threshold_mm"]
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     limits = Limits(**config["inspection"])
-    samples = list_samples(root, args.parts)
-    if args.parts == "train":
-        samples = unseen_parts(samples, config["baseline3d"]["templates"])
     # Mẫu vốn không đo được thì không nói lên gì về khả năng thấy lỗi.
     paths = [
         sample.xyz_path
-        for sample in samples
+        for sample in list_samples(root, "validation")
         if not input_problem(read_scene(load_xyz(sample.xyz_path), limits), limits)
     ]
 
@@ -212,8 +197,7 @@ def main() -> None:
             f" {changed}/{len(groups)} sản phẩm đổi kết luận"
         )
 
-    suffix = "" if args.parts == "validation" else f"_{args.parts}"
-    path = args.out_dir / f"characterization{suffix}.json"
+    path = args.out_dir / "characterization.json"
     path.write_text(json.dumps(report, indent=2))
     print(f"\nĐã lưu {path}")
 

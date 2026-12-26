@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,9 +46,7 @@ def _find_xyz(xyz_dir: Path, stem: str) -> Path:
     )
 
 
-def _samples_in_folder(
-    split: str, defect_type: str, folder: Path, *, allow_missing_gt: bool
-) -> list[Sample]:
+def _samples_in_folder(split: str, defect_type: str, folder: Path) -> list[Sample]:
     rgb_dir = folder / "rgb"
     xyz_dir = folder / "xyz"
     gt_dir = folder / "gt"
@@ -64,7 +63,7 @@ def _samples_in_folder(
             candidate = gt_dir / f"{stem}.png"
             if candidate.exists():
                 gt_path = candidate
-        if gt_path is None and not (defect_type == "good" and allow_missing_gt):
+        if gt_path is None and defect_type != "good":
             raise FileNotFoundError(
                 f"Không tìm thấy ground-truth cho mẫu {defect_type}/{stem}"
             )
@@ -89,57 +88,28 @@ def _samples_in_folder(
     return samples
 
 
-def list_samples(
-    root: str | Path, split: str, defect_type: str | None = None
-) -> list[Sample]:
+def list_samples(root: str | Path, split: str) -> list[Sample]:
     """Liệt kê các mẫu của một split, ghép cặp RGB/XYZ (và GT với test)."""
     root = Path(root)
     if split not in SPLITS:
         raise ValueError(f"split phải là một trong {SPLITS}, nhận {split!r}")
 
-    if split in ("train", "validation"):
-        if defect_type not in (None, "good"):
-            raise ValueError(
-                f"split {split!r} chỉ có mẫu 'good', nhận {defect_type!r}"
-            )
-        return _samples_in_folder(
-            split,
-            "good",
-            root / split / "good",
-            allow_missing_gt=True,
-        )
+    if split != "test":
+        return _samples_in_folder(split, "good", root / split / "good")
 
     test_dir = root / "test"
     if not test_dir.is_dir():
         raise FileNotFoundError(f"Không tìm thấy thư mục test: {test_dir}")
-
-    defect_types = (
-        [defect_type]
-        if defect_type is not None
-        else sorted(p.name for p in test_dir.iterdir() if p.is_dir())
-    )
-    samples: list[Sample] = []
-    for name in defect_types:
-        folder = test_dir / name
-        if not folder.is_dir():
-            raise FileNotFoundError(f"Không tìm thấy thư mục test/{name}")
-        samples.extend(
-            _samples_in_folder(
-                split, name, folder, allow_missing_gt=(name == "good")
-            )
-        )
-    return samples
+    kinds = sorted(folder.name for folder in test_dir.iterdir() if folder.is_dir())
+    return [s for kind in kinds for s in _samples_in_folder(split, kind, test_dir / kind)]
 
 
 def dataset_summary(root: str | Path) -> dict[str, dict[str, int]]:
     """Đếm số mẫu theo split và loại (defect_type)."""
-    summary: dict[str, dict[str, int]] = {}
-    for split in SPLITS:
-        counts: dict[str, int] = {}
-        for sample in list_samples(root, split):
-            counts[sample.defect_type] = counts.get(sample.defect_type, 0) + 1
-        summary[split] = counts
-    return summary
+    return {
+        split: dict(Counter(sample.defect_type for sample in list_samples(root, split)))
+        for split in SPLITS
+    }
 
 
 def load_rgb(path: str | Path) -> np.ndarray:
