@@ -11,7 +11,7 @@ namespace visionqc {
 namespace {
 
 // Tăng khi cách tính điểm hoặc cách kết luận đổi: ngưỡng chỉ đúng với cách đã tạo ra nó.
-constexpr int kMethod = 4;
+constexpr int kMethod = 5;
 
 // Eigen 3×N theo cột trùng bố cục bộ nhớ với cv::Mat N×3 theo hàng.
 cv::Mat to_mat(const Points& points) {

@@ -13,6 +13,7 @@ namespace visionqc {
 namespace {
 
 constexpr double kFineVoxel = 0.5, kCoarseVoxel = 1.5;
+constexpr int kAlignEvery = 4;  // khớp tinh chỉ cần một phần tư số điểm; đo thì dùng đủ điểm
 constexpr double kFineRadius = 1.0, kCoarseRadius = 3.0;  // bán kính ghép cặp ICP
 constexpr double kFineCell = 0.5, kCoarseCell = 1.0;      // ô của bảng tra điểm gần nhất
 constexpr double kMaxDistance = 3.0;  // để vài điểm nhiễu xa không chi phối điểm số
@@ -226,7 +227,8 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     const Points points =
         transform(canonical_pose(select(scene.points, index)), scene.points);
     const Points part = select(points, index);
-    const Points fine = downsample(part, kFineVoxel);
+    const Points sparse =
+        downsample(part, kFineVoxel)(Eigen::all, Eigen::seq(0, Eigen::last, kAlignEvery));
     const Eigen::Matrix<double, 2, 4> to_pixel = fit_pixels(points, scene.pixels);
 
     cv::Mat1d height(scene.valid.size(), std::numeric_limits<double>::quiet_NaN());
@@ -241,7 +243,7 @@ cv::Mat1d deviation_map(const Scene& scene, const Model& model) {
     for (std::size_t i = 0; i < fits.size(); ++i) {
         const NearestNeighbor& reference = fits[i].reference->fine;
         const Eigen::Matrix4d pose =
-            icp(fine, fits[i].reference->fine_table, kFineRadius, fits[i].pose);
+            icp(sparse, fits[i].reference->fine_table, kFineRadius, fits[i].pose);
         const Points moved = transform(pose, part);
         extra[i] = distances(moved, reference);
         const Points back = transform(pose.inverse(), reference.points());

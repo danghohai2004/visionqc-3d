@@ -4,6 +4,7 @@ Ví dụ:
     python scripts/train_network.py data --config configs/cable_gland.yaml   # đo mọi ảnh cần dùng
     python scripts/train_network.py real-gate --config configs/cable_gland.yaml   # có dùng được không
     python scripts/train_network.py real-gate --rehearse ...   # chạy thử, không đọc ảnh test
+    python scripts/train_network.py recheck --config configs/cable_gland.yaml   # chấm lại khi cách đo đổi, không học
     python scripts/train_network.py final --config configs/cable_gland.yaml   # mô hình giao đi, sau khi qua cổng
 """
 
@@ -82,6 +83,8 @@ REVIEW_SHARE = 0.10  # phần hàng tốt được phép không ra OK
 MAX_MISSED, MAX_GOOD_HELD = 4, 5
 # Ảnh màu xấu đi: mọi kiểu nhẹ phải đạt, kiểu nặng chỉ để công bố. Ngưỡng vẫn lấy từ ảnh sạch.
 MAX_MILD_MISSED, MAX_MILD_HELD = 8, 18  # trên 87 lỗi thật và trên 91 mẫu tốt nhóm chỉnh
+# Chấm lại các mạng đã qua cổng sau khi đổi cách đo: chỉ để biết kết quả có kém đi không.
+MAX_RECHECK_MISSED, MAX_RECHECK_MILD_MISSED = 2, 3
 CONDITIONS = {
     f"{group}/{name}": change
     for group, changes in (("mild", MILD), ("severe", SEVERE))
@@ -332,7 +335,9 @@ def _names(defects: Sequence[RealDefect]) -> list[str]:
     return [f"{defect.kind}/{defect.stem}" for defect in defects]
 
 
-def _trained(folder: Path, label: str, data: GateData, names: list[str], steps: int) -> list:
+def _trained(
+    folder: Path, label: str, data: GateData, names: list[str], steps: int, may_train: bool = True
+) -> list:
     """Ba mạng học từ các lỗi thật trong ``names``; mạng đã học đúng như vậy thì đọc lại."""
     import torch
 
@@ -348,6 +353,8 @@ def _trained(folder: Path, label: str, data: GateData, names: list[str], steps: 
             net = appearance.SurfaceNet(BASE).to("cuda" if torch.cuda.is_available() else "cpu")
             net.load_state_dict(saved["weights"])
             net.eval()
+        elif not may_train:
+            raise SystemExit(f"Chưa có trọng số đúng công thức ở {path}")
         else:
             net = appearance.train(
                 data.learn, appearance.LEARNED, steps, seed, BASE, workers=WORKERS, real=real
@@ -428,24 +435,21 @@ def real_gate_passed(result: dict) -> dict[str, bool]:
     }
 
 
-def run_real_gate(
-    folder: Path, data: GateData, same_part: list[list[str]], steps: int = STEPS
-) -> dict:
-    """Mỗi nửa lỗi thật được chấm bởi các mạng chỉ học nửa kia. Chỉ chấm được một lần."""
-    path = folder / "real_gate.json"
-    if path.exists():
-        raise SystemExit(f"Cổng chỉ được chấm một lần, xem {path}")
-    names = sorted([*_names(data.defects), *data.refused])
-    halves = dict(zip("AB", split_halves(names, same_part)))
-    nets = {
-        judged: _trained(folder, f"for_{judged}", data, halves[other], steps)
-        for judged, other in (("A", "B"), ("B", "A"))
+def _halves(
+    folder: Path, data: GateData, same_part: list[list[str]], steps: int, may_train: bool
+) -> dict[str, tuple[list[str], list]]:
+    """Mỗi nửa lỗi thật, kèm ba mạng chỉ học nửa kia."""
+    halves = split_halves(sorted([*_names(data.defects), *data.refused]), same_part)
+    return {
+        half: (own, _trained(folder, f"for_{half}", data, other, steps, may_train))
+        for half, own, other in zip("AB", halves, halves[::-1])
     }
-    result: dict = {"status": "started", "steps": steps, "seeds": SEEDS, "same_part": same_part}
-    path.write_text(json.dumps(result))  # từ đây là đã nhìn kết quả, không được làm lại
-    result["halves"] = {half: _judge(nets[half], data, halves[half]) for half in halves}
 
-    judged = {n: d for half in result["halves"].values() for n, d in half["defects"].items()}
+
+def _summary(halves: dict[str, dict], data: GateData) -> dict:
+    """Gộp kết quả của hai nửa."""
+    names = sorted([*_names(data.defects), *data.refused])
+    judged = {n: d for half in halves.values() for n, d in half["defects"].items()}
 
     def per_kind(chosen: Sequence[str]) -> dict[str, int]:
         found = Counter(name.split("/")[0] for name in chosen)
@@ -453,8 +457,9 @@ def run_real_gate(
 
     missed = [name for name, defect in judged.items() if defect["ok"]]
     totals = per_kind(names)
-    both = result["halves"].values()
-    result |= {
+    both = halves.values()
+    return {
+        "halves": halves,
         "defects": len(names),
         "refused": data.refused,
         "missed": {kind: [n, totals[kind]] for kind, n in per_kind(missed).items()},
@@ -474,14 +479,61 @@ def run_real_gate(
             for name in CONDITIONS
         },
         "good_parts": len(data.good) + data.good_refused,
-        "good_held": float(np.mean([half["good_held"] for half in result["halves"].values()])),
+        "good_held": float(np.mean([half["good_held"] for half in both])),
         "good_held_by_shape_only": float(
-            np.mean([half["good_held_by_shape_only"] for half in result["halves"].values()])
+            np.mean([half["good_held_by_shape_only"] for half in both])
         ),
     }
+
+
+def run_real_gate(
+    folder: Path, data: GateData, same_part: list[list[str]], steps: int = STEPS
+) -> dict:
+    """Mỗi nửa lỗi thật được chấm bởi các mạng chỉ học nửa kia. Chỉ chấm được một lần."""
+    path = folder / "real_gate.json"
+    if path.exists():
+        raise SystemExit(f"Cổng chỉ được chấm một lần, xem {path}")
+    halves = _halves(folder, data, same_part, steps, may_train=True)
+    result: dict = {"status": "started", "steps": steps, "seeds": SEEDS, "same_part": same_part}
+    path.write_text(json.dumps(result))  # từ đây là đã nhìn kết quả, không được làm lại
+    result |= _summary({half: _judge(nets, data, own) for half, (own, nets) in halves.items()}, data)
     result["passed"] = real_gate_passed(result)
     result |= {"status": "done", "seeds": list(SEEDS)}
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
+    return result
+
+
+def _need_passed_gate(folder: Path) -> None:
+    gate = folder / "real_gate.json"
+    result = json.loads(gate.read_text()) if gate.exists() else {}
+    if result.get("status") != "done" or not all(result["passed"].values()):
+        raise SystemExit(f"Mạng chưa qua cổng nên không được dùng, xem {gate}")
+
+
+def recheck_passed(result: dict) -> dict[str, bool]:
+    """Kết quả chấm lại có kém đi không."""
+    mild = [seen for name, seen in result["conditions"].items() if name.startswith("mild/")]
+    return {
+        "missed": sum(n for n, _ in result["missed"].values()) <= MAX_RECHECK_MISSED,
+        "good": all(half["good_held"] <= MAX_GOOD_HELD for half in result["halves"].values()),
+        "mild_images": all(
+            seen["missed"] <= MAX_RECHECK_MILD_MISSED and seen["tune_held"] <= MAX_MILD_HELD
+            for seen in mild
+        ),
+    }
+
+
+def recheck(folder: Path, data: GateData, same_part: list[list[str]], steps: int = STEPS) -> dict:
+    """Chấm lại các mạng đã qua cổng, sau khi cách đo hoặc phần ảnh mạng nhìn đã đổi.
+
+    Mỗi mạng vẫn chỉ chấm nửa nó chưa học. Các ảnh này đã được nhìn ở cổng, nên kết quả chỉ
+    cho biết bản mới có kém đi không, không phải bằng chứng mới.
+    """
+    _need_passed_gate(folder)
+    halves = _halves(folder, data, same_part, steps, may_train=False)
+    result = _summary({half: _judge(nets, data, own) for half, (own, nets) in halves.items()}, data)
+    result["passed"] = recheck_passed(result)
+    (folder / "recheck.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
     return result
 
 
@@ -493,14 +545,42 @@ def make_final(
     Không còn ảnh lỗi nào mà các mạng này chưa thấy, nên không có số bắt lỗi của riêng chúng;
     số công bố là số của cổng. Ở đây chỉ kiểm tra chương trình C++ kết luận giống hệt Python.
     """
-    gate = folder / "real_gate.json"
-    result = json.loads(gate.read_text()) if gate.exists() else {}
-    if result.get("status") != "done" or not all(result["passed"].values()):
-        raise SystemExit(f"Mạng chưa qua cổng nên không được giao đi, xem {gate}")
-    from visionqc import appearance
-
+    _need_passed_gate(folder)
     data = load_gate_data(folder / "data")
     nets = _trained(folder, "final", data, _names(data.defects), STEPS)
+    return _package(root, folder, out, data, nets, reject_keep, limits, workers)
+
+
+def make_halves(
+    root: Path,
+    folder: Path,
+    same_part: list[list[str]],
+    reject_keep: float,
+    limits: Limits,
+    workers: int,
+) -> dict[str, dict]:
+    """Hai mô hình ``half_A`` và ``half_B`` để minh hoạ: mỗi mô hình chưa từng thấy lỗi của nửa nó chấm."""
+    _need_passed_gate(folder)
+    data = load_gate_data(folder / "data")
+    return {
+        half: _package(root, folder, folder / f"half_{half}", data, nets, reject_keep, limits, workers)
+        for half, (_, nets) in _halves(folder, data, same_part, STEPS, may_train=False).items()
+    }
+
+
+def _package(
+    root: Path,
+    folder: Path,
+    out: Path,
+    data: GateData,
+    nets: list,
+    reject_keep: float,
+    limits: Limits,
+    workers: int,
+) -> dict:
+    """Đóng gói mạng, mẫu tham chiếu và ngưỡng; báo lỗi nếu C++ và Python kết luận khác nhau."""
+    from visionqc import appearance
+
     scores = _scores(nets, data.tune)
     # Ngưỡng NG như evaluate_3d.py: mọi mẫu train đo được mà không làm mẫu tham chiếu.
     train = [part.score for part in data.learn + data.tune if "_" not in part.stem]
@@ -557,11 +637,17 @@ def make_final(
     return result
 
 
+def _report(result: dict) -> None:
+    summary = {k: v for k, v in result.items() if k != "halves"}
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    print("ĐẠT" if all(result["passed"].values()) else "KHÔNG ĐẠT")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=("data", "real-gate", "final"))
+    parser.add_argument("command", choices=("data", "real-gate", "recheck", "final"))
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
@@ -595,15 +681,21 @@ def main() -> None:
         )
         print(json.dumps(result, indent=2))
         return
+    if args.command == "recheck":
+        same_part = config["network"]["same_part"]
+        result = recheck(folder, load_gate_data(folder / "data"), same_part)
+        _report(result)
+        if all(result["passed"].values()):
+            reject_keep, limits = config["threshold"]["reject_keep"], Limits(**config["inspection"])
+            make_halves(root, folder, same_part, reject_keep, limits, args.workers)
+        return
     if args.rehearse:
         with TemporaryDirectory(prefix="visionqc_") as name:
             result = run_real_gate(Path(name), rehearsal_data(folder / "data"), [], steps=200)
     else:
         data = load_gate_data(folder / "data")
         result = run_real_gate(folder, data, config["network"]["same_part"])
-    summary = {k: v for k, v in result.items() if k != "halves"}
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
-    print("ĐẠT" if all(result["passed"].values()) else "KHÔNG ĐẠT")
+    _report(result)
 
 
 if __name__ == "__main__":

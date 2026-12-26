@@ -722,3 +722,121 @@ Dời ô ảnh một pixel theo bốn hướng, giữ nguyên ngưỡng:
 Có con điểm nhảy từ 0,004 tới 0,66 chỉ vì một pixel. Chuyện này có từ trước, không phải do ô nhỏ. 84 lỗi còn lại không đổi ở hướng nào.
 Hệ quả: `cut/017` không được coi là chắc chắn bắt được, nên số để dẫn là sót 1–2/87. Hướng sửa có thể thử sau: cho mạng nhìn hai ba lần, mỗi
 lần lệch một chút, rồi lấy trung bình; đổi lại thì chậm hơn.
+
+## 13. Khớp hình bằng một phần tư số điểm
+
+### Vì sao
+
+Sáu `cable_gland`, chỉ đo hình dạng, mất 1,5 s. Trong phần khớp tinh, 74% thời gian CPU là khớp hình (ICP) với 20 mẫu. Bản nháp chỉ
+dùng một phần số điểm **lúc khớp**, phép đo sau đó vẫn dùng đủ điểm. Thử trên mẫu tốt của `validation`:
+
+| Điểm dùng để khớp | 6 `cable_gland` | 6 `dowel` | Điểm số lệch, mốc 95% (`cable_gland`, `dowel`) |
+|---|---|---|---|
+| Tất cả (nay) | 1,52 s | 0,64 s | |
+| 1/2 | 1,10 s | | 0,011 và 0,010 mm |
+| **1/4 (chọn)** | **0,97 s** | **0,54 s** | 0,017 và 0,009 mm |
+| 1/8 | 0,89 s | | 0,014 và 0,010 mm |
+| Gộp điểm theo ô 1 mm | 1,06 s | | 0,017 và 0,034 mm |
+
+Chọn 1/4: từ 1/8 trở đi chỉ nhanh thêm 0,08 s. Mức lệch cỡ sai số khi đo lại cùng một con (0,012–0,022 mm).
+
+### Mức đạt (chốt trước khi sửa code)
+
+| # | Điều kiện | Mức | Nay | Lấy từ đâu |
+|---|---|---|---|---|
+| 1 | 6 `cable_gland` có ảnh màu, đo xen kẽ bản cũ và mới | ≤ 1,6 s | 2,0 s | ước tính 1,45 s, thêm 10% |
+| 2 | `speed_gate` cho từng sản phẩm, trên lỗi giả và mẫu tốt của `train` | nhận | | quy tắc cũ: bắt lỗi giảm ≤ 2 điểm %, giữ nhầm tăng ≤ 3 điểm % |
+| 3 | `dowel`, bộ `test`: lỗi ra `OK`; hàng tốt không ra `OK` | ≤ 3/104; ≤ 4/26 | 3; 1 | không được kém đi. Hiện không con nào nằm trong ±0,02 mm quanh ngưỡng |
+| 4 | Sáu mạng của cổng, ảnh gốc: lỗi ra `OK`; mẫu tốt bị giữ mỗi nửa | ≤ 2/87; ≤ 5/21 | 1; 2 và 1 | `cut/017` vốn đã lúc bắt lúc sót |
+| 5 | Như trên, từng kiểu trong 12 kiểu ảnh kém nhẹ | ≤ 3/87; ≤ 18/91 | 2; 13 | như mục 12 của bản ghi |
+| 6 | C++ và Python: lệch điểm; kết luận | ≤ 0,001 mm; giống hệt | 0,0001 | 0,001 mm bằng khoảng 1% khoảng cách giữa hai ngưỡng |
+| 7 | Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | 2 | như mục 12 của bản ghi |
+
+`cable_gland` chỉ đo hình dạng (nay sót 30/87) chỉ công bố, không có mức: 12 lỗi nằm trong ±0,02 mm quanh ngưỡng, nên số này
+chắc chắn sẽ nhảy.
+
+Trượt mức nào thì dừng và giữ bản cũ. Bộ ảnh `test` được dùng thêm một lần, chỉ để kiểm tra rằng kết quả không kém đi; không tham số
+nào được chọn từ đó.
+
+### Kết quả
+
+Mô hình mới, ngưỡng tính lại từ mẫu tốt theo đúng cách cũ:
+
+| Ngưỡng (mm), cũ → mới | `dowel` | `cable_gland` |
+|---|---|---|
+| Loại (`NG`) | 0,331 → 0,329 | 0,421 → 0,422 |
+| Cần người xem (`REVIEW`) | 0,237 → 0,236 | 0,327 → 0,343 |
+
+**Điều kiện 2, trên lỗi giả và mẫu tốt của `train`: nhận cả hai sản phẩm.** Hai bản đo trong cùng một buổi sáng.
+
+| Cũ → mới | `dowel` | `cable_gland` (chỉ hình dạng) |
+|---|---|---|
+| Sáu sản phẩm một khung | 0,60 → 0,53 s | 1,37 → 0,94 s |
+| Như trên, một nhân CPU | 2,33 → 1,87 s | 5,95 → 4,34 s |
+| Lỗi giả bị bắt | 92,6 → 92,7% | 55,4 → 54,1% |
+| Như trên, chỉ tính lỗi đặt lên mẫu vốn ra `OK` | 967 → 967/1.054 | 326 → 330/629 |
+| Mẫu tốt không dùng lấy ngưỡng bị giữ | 16 → 16/178 | 9 → 8/126 |
+
+`cable_gland` bắt lỗi giả giảm 1,3 điểm %, trong mức cho phép 2 điểm. Cả phần giảm nằm ở lỗi đặt lên ba mẫu vốn đã bị giữ dù chưa có
+lỗi nào (51 → 38/51); trên mẫu vốn ra `OK`, bản mới bắt nhiều hơn 4 lỗi.
+
+**Điều kiện 4 và 5, sáu mạng của cổng: đạt.** Không huấn luyện lại, mỗi mạng vẫn chỉ chấm nửa nó chưa học (`train_network.py recheck`).
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| Ảnh gốc: lỗi ra `OK` | ≤ 2/87 | 1 (`cut/013`) | 1 (`cut/013`) |
+| Ảnh gốc: mẫu tốt không ra `OK`, mỗi nửa | ≤ 5/21 | 2 và 1 | 2 và 1 |
+| 12 kiểu ảnh nhẹ, kiểu tệ nhất: lỗi ra `OK` | ≤ 3/87 | 2 | 2 |
+| Như trên: mẫu tốt nhóm chỉnh bị giữ | ≤ 18/91 | 13 | 12 |
+
+`cut/017` vẫn sát ngưỡng: lọt ở 11 trên 17 kiểu ảnh đã đổi (trước 13), nên số để dẫn vẫn là sót 1–2/87. Đây là lần thứ ba chấm trên cùng
+các ảnh lỗi, chỉ để biết bản mới có kém đi không.
+
+**Điều kiện 1 và 7, mạng giao đi đóng gói lại: đạt.** Ngưỡng người xem: hình dạng 0,351 mm, bề mặt 0,527. C++ và Python cùng kết luận ở
+91/91 mẫu, giữ lại 9.
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| Sáu con có ảnh màu, trung vị 6 cặp đo xen kẽ | ≤ 1,6 s | 1,86 s | **1,34 s** |
+| Như trên, một nhân CPU | | 7,58 s | 5,76 s |
+| Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | 2 | 2 |
+
+Hai con đổi kết luận đều là mẫu tốt, từ `REVIEW` sang `OK`; cả 85 lỗi đều bị giữ, trong khung cũng như chụp riêng. Các mạng này đã học
+85 lỗi đó, nên số ấy không phải khả năng bắt lỗi.
+
+Mạng giao đi với ảnh xấu, số mẫu tốt nhóm chỉnh bị giữ lại trên 91: ảnh gốc 9; 12 kiểu nhẹ 7–12; nhiễu 6/255, JPEG 70, mờ, tối hơn 30%:
+7, 8, 7, 9; 0,2% pixel chết 54 (trước 62). Dời ô ảnh một pixel: 3/91 mẫu tốt và 1/85 lỗi (`cut/017`) đổi kết luận.
+
+**Điều kiện 3 và 6, bộ ảnh `test`, mỗi sản phẩm một lần: đạt.**
+
+| | Mức | Cũ | Mới |
+|---|---|---|---|
+| `dowel`: lỗi ra `OK` | ≤ 3/104 | 3 | 3, vẫn ba con cũ |
+| `dowel`: hàng tốt không ra `OK` | ≤ 4/26 | 1 | 1 |
+| C++ và Python, 404 ảnh `dowel` và 307 ảnh `cable_gland`: lệch điểm | ≤ 0,001 mm | 0,0001 | 0,0001 |
+| Như trên: kết luận theo cùng một ngưỡng | giống hệt | giống hệt | giống hệt |
+| `cable_gland` chỉ đo hình dạng: lỗi ra `OK` | không đặt mức | 30/87 | 32/87 |
+
+Với `dowel` chỉ `cut/018` đổi, từ `NG` sang `REVIEW`. Với `cable_gland`, `hole/004` và `thread/013` từ `REVIEW` sang `OK`, `thread/015` từ
+`REVIEW` sang `NG`. Lấy cùng một ngưỡng 0,327 mm thì bản cũ sót 30, bản mới sót 29, nên phần kém đi đến từ ngưỡng chứ không phải từ
+điểm số.
+
+**Kém đi trên lỗi giả của nhóm `validation`, `cable_gland` chỉ đo hình dạng:** tính trên 21 mẫu vốn ra `OK`, 229 xuống 217 trên 357 lần
+thử (64,1% xuống 60,8%), chủ yếu ở vết lõm và chỗ lồi nông. `dowel`: 476 xuống 475 trên 527. Điều kiện 2 chỉ xét nhóm `train`, ở đó
+`cable_gland` giảm 1,3 điểm % nên đạt; nếu xét nhóm này thì đã vượt mức 2 điểm %. Vẫn nhận bản mới, vì mức đạt đã chốt trước trên nhóm
+`train`, và mô hình giao đi dùng thêm ảnh màu với kết quả trên lỗi thật không đổi. Số mới được ghi trong README.
+
+**Tốc độ, đo cả bảng trong một buổi khi máy rảnh:**
+
+| | Một con | Sáu con | Sáu con, một nhân | Nạp mô hình | Bộ nhớ |
+|---|---|---|---|---|---|
+| `dowel` | 0,08 s | 0,52 s | 1,87 s | 0,53 s | 0,29 GB |
+| `cable_gland`, hình dạng | 0,15 s | 0,93 s | 4,33 s | 1,95 s | 0,42 GB |
+| `cable_gland`, có ảnh màu | 0,21 s | 1,31 s | 5,77 s | 2,41 s | 0,48 GB |
+
+README cũ ghi `dowel` 0,82 s, có lẽ vì lần đó đo lúc máy nóng: bản cũ đo lại sáng nay được 0,60 s.
+
+### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
+
+91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
+mạng nhìn hai lần hoặc bốn lần rồi lấy trung bình: vẫn 4. Không cách nào giảm được số con đổi kết luận.

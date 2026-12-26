@@ -14,6 +14,7 @@ from visionqc.mvtec3d import valid_mask
 
 # Các hằng số được chọn trên train/validation (kèm lỗi giả), không dùng tập test.
 FINE_VOXEL, COARSE_VOXEL = 0.5, 1.5
+ALIGN_EVERY = 4  # khớp tinh chỉ cần một phần tư số điểm; phép đo sau đó dùng đủ điểm
 NEAREST_TEMPLATES = 20  # số mẫu gần nhất được khớp tinh; chọn trên train
 MAX_DISTANCE = 3.0  # chặn trên để vài điểm nhiễu xa không chi phối điểm số
 SMOOTH_PIXELS = 15
@@ -133,6 +134,13 @@ def _cloud(points: np.ndarray) -> o3d.geometry.PointCloud:
 
 def _downsample(points: np.ndarray, voxel: float) -> np.ndarray:
     return np.asarray(_cloud(points).voxel_down_sample(voxel).points)
+
+
+def _alignment_points(part: np.ndarray) -> np.ndarray:
+    """Các điểm dùng để khớp tinh, lấy cách đều theo thứ tự ô (x, y, z) như bản C++."""
+    fine = _downsample(part, FINE_VOXEL)
+    cells = np.floor((fine - part.min(axis=0)) / FINE_VOXEL + 0.5)
+    return fine[np.lexsort(cells.T[::-1])[::ALIGN_EVERY]]
 
 
 def _transform(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
@@ -325,7 +333,7 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
     pose = _canonical_pose(points[index])
     points = _transform(pose, points)
     part = points[index]
-    fine = _downsample(part, FINE_VOXEL)
+    sparse = _alignment_points(part)
 
     pixels = np.argwhere(valid)
     # Đơn giản hoá: xấp xỉ affine điểm → pixel; dùng camera_parameters.json nếu vật cao
@@ -338,7 +346,7 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
 
     extra, cuts, losses = [], [], []
     for template, initial in _nearest_templates(part, templates):
-        aligned = _icp(fine, template.fine_table, FINE_RADIUS, initial)
+        aligned = _icp(sparse, template.fine_table, FINE_RADIUS, initial)
         moved = _transform(aligned, part)
         extra.append(_distance(moved, template.fine))
         back = _transform(np.linalg.inv(aligned), template.fine)

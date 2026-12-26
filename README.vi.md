@@ -15,9 +15,9 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 
 Đây là bản thử nghiệm, đo trên bộ dữ liệu công khai, chưa dùng trong nhà máy. Xem [còn thiếu gì](#muốn-đưa-vào-nhà-máy-thì-còn-thiếu-gì).
 
-![Sáu ốc siết cáp: một con đạt, con cong và con khuyết bị loại, lỗ nhỏ và ren mòn được chuyển cho người xem, một vết cắt nông bị sót](docs/images/cable_gland.jpg)
+![Ảnh động: sáu sản phẩm trượt vào khung, rồi từng con hiện kết luận, vòng khoanh chỗ lỗi và lỗi thật của nó](docs/images/demo.gif)
 
-*Hàng trên: ảnh cho người xem. Vòng đỏ: lệch hình dạng. Vòng vàng: mạng thấy hư hại trên bề mặt. Hàng dưới: bề mặt lệch bao nhiêu so với hàng tốt. Lỗ nhỏ và ren mòn gần như không hiện ở hàng dưới, nên sản phẩm này cần ảnh màu. Con cuối có vết cắt nông sát chân ren mà cả hai cách đều sót. Các mạng dùng cho ảnh này chưa từng thấy những con này. Ảnh phỏng theo [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
+*Vòng đỏ: lệch hình dạng. Vòng vàng: mạng thấy hư hại trên bề mặt. Thời gian hiện ra là thời gian đo thật. Mỗi cảnh có hai con tốt và mỗi loại lỗi một con, chọn ngẫu nhiên với hạt giống cố định, không chọn tay. Ba cảnh này không sót lỗi nào; trên cả bộ ảnh thi thì có, xem [Kết quả](#kết-quả). Các mạng chưa từng thấy những con này. Khung được ghép từ ảnh quét từng con, không phải quay trên băng chuyền, và được làm sáng thêm cho dễ nhìn. Ảnh phỏng theo [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
 
 ## Kết quả
 
@@ -26,7 +26,7 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 | Sản phẩm | Dùng | Lỗi bị sót | Hàng tốt phải xem lại | Hàng tốt bị loại |
 |---|---|---|---|---|
 | `dowel` (tắc kê) | Hình dạng | **3/104** | 1/26 | 0/26 |
-| `cable_gland` (ốc siết cáp) | Hình dạng | 30/87 | 0/21 | 0/21 |
+| `cable_gland` (ốc siết cáp) | Hình dạng | 32/87 | 0/21 | 0/21 |
 | `cable_gland` | Hình dạng và ảnh màu | **1/87**, có thể thành 2 khi ảnh hơi kém đi | 1–2/21 | 0/21 |
 
 Đọc các số này cần dè dặt:
@@ -34,12 +34,16 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 - **Ít mẫu.** Với độ tin cậy 95%, tỉ lệ sót thật dưới 7,3% (`dowel`) và dưới 7,1% (`cable_gland` có ảnh màu, tính là sót 2). Chưa chứng minh được là dưới 1%.
 - **Kết quả có ảnh màu là chấm chéo.** Ảnh lỗi được chia đôi. Mạng học nửa này thì chấm nửa kia, theo mức đạt đã viết trước. Một nửa giữ lại 2 con tốt, nửa kia 1 con.
 - **Không so được với các bài báo về bộ dữ liệu này**, vì họ chỉ học từ hàng tốt.
-- **Đây là lần chấm thứ hai trên cùng ảnh lỗi.** Mạng đầu tiên sót 2 và giữ lại 4 và 2 con tốt, nhưng hỏng khi ảnh có nhiễu (xem bên dưới), nên phải học lại và chấm lại. Hơn kém một lỗi trên 87 là may rủi, không phải tiến bộ.
+- **Đây là lần chấm thứ hai trên cùng ảnh lỗi.** Mạng đầu tiên sót 2 và giữ lại 4 và 2 con tốt, nhưng hỏng khi ảnh có nhiễu (xem bên dưới), nên phải học lại và chấm lại. Hơn kém một lỗi trên 87 là may rủi, không phải tiến bộ. Chính các mạng đó được chấm thêm hai lần nữa, chỉ để biết các bản chạy nhanh hơn có kém đi không.
 - **Mạng giao đi không có số của riêng nó.** Nó đã học mọi ảnh lỗi, nên không còn ảnh nào để chấm.
-- **Bộ ảnh `test` đã được chấm nhiều lần** bằng các bản cũ, nên không còn hoàn toàn khách quan.
+- **Bộ ảnh `test` đã được chấm nhiều lần** trong lúc phát triển, nên không còn hoàn toàn khách quan. Lần cuối là để kiểm tra rằng cách khớp nhanh hơn không làm kết quả kém đi; không tham số nào được chọn từ đó.
 - Ngưỡng được đặt để giữ lại khoảng 10% hàng tốt cho người xem. Đó là một lựa chọn: xem lại ít hơn thì sót nhiều hơn.
 
 ### `cable_gland`: từ không đo được tới sót 1–2
+
+![Sáu ốc siết cáp: một con đạt, con cong và con khuyết bị loại, lỗ nhỏ và ren mòn được chuyển cho người xem, một vết cắt nông bị sót](docs/images/cable_gland.jpg)
+
+*Hàng trên: ảnh cho người xem. Vòng đỏ: lệch hình dạng. Vòng vàng: mạng thấy hư hại trên bề mặt. Hàng dưới: bề mặt lệch bao nhiêu so với hàng tốt. Lỗ nhỏ và ren mòn gần như không hiện ở hàng dưới, nên sản phẩm này cần ảnh màu. Con cuối có vết cắt nông sát chân ren mà cả hai cách đều sót. Các mạng dùng cho ảnh này chưa từng thấy những con này. Ảnh phỏng theo [MVTec 3D-AD](https://www.mvtec.com/company/research/datasets/mvtec-3d-ad), CC BY-NC-SA 4.0.*
 
 | Bước | Lỗi bị sót, trên 87 |
 |---|---|
@@ -49,6 +53,7 @@ Bộ kiểm tra là một chương trình C++17 chạy bằng CPU. Python dùng 
 | Ca gần ngưỡng được chuyển cho người thay vì cho qua | 30 |
 | Thêm mạng nhỏ nhìn ảnh màu và bản đồ lệch | 2 |
 | Cho mạng đó học thêm ảnh xấu | 1 |
+| Khớp hình nhanh hơn, vẫn các mạng đó | 1 |
 
 Riêng phép đo hình dạng khó đi xa hơn nữa. Các con tốt vốn đã lệch nhau tới 0,3 mm, và phần lớn lỗ thủng, ren mòn lệch ít hơn mức đó. Trên ảnh màu thì nhìn thấy dễ dàng.
 
@@ -56,22 +61,22 @@ Riêng phép đo hình dạng khó đi xa hơn nữa. Các con tốt vốn đã 
 |---|---|---|
 | Cong | 0/21 | 0/21 |
 | Khuyết | 4/22 | 1/22 |
-| Thủng | 13/22 | 0/22 |
-| Hỏng ren | 13/22 | 0/22 |
+| Thủng | 14/22 | 0/22 |
+| Hỏng ren | 14/22 | 0/22 |
 
-Hai cột dùng ngưỡng hơi khác nhau (0,327 mm, và 0,34–0,36 mm cộng với mạng). Khi lấy ngưỡng từ cùng một nhóm hàng tốt thì bản chỉ đo hình dạng sót 22, bản có mạng sót 1. Có tám lỗi nằm giữa 0,310 và 0,327 mm, nên kết quả đo hình dạng rất nhạy với ngưỡng.
+Hai cột dùng ngưỡng hơi khác nhau (0,343 mm, và 0,351 mm cộng với mạng). Khi lấy ngưỡng từ cùng một nhóm hàng tốt thì bản chỉ đo hình dạng sót 30, bản có mạng sót 1. Có tám lỗi nằm giữa 0,310 và 0,343 mm, nên kết quả đo hình dạng rất nhạy với ngưỡng.
 
 **Khi ảnh màu kém đi.** Mạng đầu tiên giữ lại gần hết hàng tốt chỉ vì ảnh có chút nhiễu hoặc bị nén, nên khó dùng được với máy ảnh thật. Mạng được học lại, với một nửa số ảnh học bị làm xấu ngẫu nhiên. Số con tốt bị giữ lại, trên 91 con không dùng để học:
 
 | Ảnh màu (làm xấu bằng phần mềm) | Mạng đầu tiên | Mạng hiện tại |
 |---|---|---|
 | Ảnh gốc | 8 | 9 |
-| Nhiễu, JPEG 90, làm nét, mép răng cưa | 91, 44, 33, 90 | 10, 9, 12, 9 |
-| Tám thay đổi nhẹ khác, như ánh sáng, độ mờ, độ phân giải | 6–12 | 8–11 |
-| Nhiễu mạnh, JPEG 70 | 91, 74 | 8, 8 |
-| 0,2% điểm ảnh chết | 91 | **62** |
+| Nhiễu, JPEG 90, làm nét, mép răng cưa | 91, 44, 33, 90 | 9, 9, 12, 9 |
+| Tám thay đổi nhẹ khác, như ánh sáng, độ mờ, độ phân giải | 6–12 | 7–10 |
+| Nhiễu mạnh, JPEG 70 | 91, 74 | 7, 8 |
+| 0,2% điểm ảnh chết | 91 | **54** |
 
-Điểm ảnh chết vẫn làm mạng hỏng, nên phải sửa trước khi đưa ảnh vào chương trình. Một vết cắt chỉ vừa đủ điểm để bị giữ lại trên ảnh gốc thì bị sót ở 13 trong 17 kiểu ảnh kém.
+Điểm ảnh chết vẫn làm mạng hỏng, nên phải sửa trước khi đưa ảnh vào chương trình. Một vết cắt chỉ vừa đủ điểm để bị giữ lại trên ảnh gốc thì bị sót ở 11 trong 17 kiểu ảnh kém.
 
 **Những cách đã thử và bỏ,** vì không đạt mức đặt trước: PatchCore (anomalib) trên ảnh màu; và một mạng chỉ học từ lỗi giả, trượt cả hai lượt vì kết quả thay đổi quá nhiều giữa các lần huấn luyện. Chi tiết trong [bản ghi thử nghiệm](docs/thu-nghiem/anh-mau-va-nguoi-xem.md).
 
@@ -79,7 +84,7 @@ Hai cột dùng ngưỡng hơi khác nhau (0,327 mm, và 0,34–0,36 mm cộng v
 
 ![Năm tắc kê: một con đạt, ba con lỗi bị loại, một vết bẩn nhỏ được chuyển cho người xem](docs/images/dowel.jpg)
 
-Trong 104 lỗi, 96 bị loại, 5 chuyển cho người xem và 3 bị sót: một con cong và hai con dính vết bẩn nhỏ. Muốn bắt cả ba thì phải giữ lại 30% hàng tốt.
+Trong 104 lỗi, 95 bị loại, 6 chuyển cho người xem và 3 bị sót: một con cong và hai con dính vết bẩn nhỏ. Muốn bắt cả ba thì phải giữ lại 30% hàng tốt.
 
 ### Lỗi nhỏ đến đâu thì bắt được
 
@@ -87,23 +92,23 @@ Lỗi giả hình tròn đặt lên mẫu tốt `validation`, **chỉ đo hình 
 
 | `dowel` (34 mẫu) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Lõm 1 mm | 88% (≥ 75%) | 97% (≥ 87%) | 100% (≥ 92%) | 100% (≥ 92%) |
+| Lõm 1 mm | 88% (≥ 75%) | 97% (≥ 87%) | 97% (≥ 87%) | 100% (≥ 92%) |
 | Lồi 1 mm | 65% (≥ 49%) | 91% (≥ 79%) | 97% (≥ 87%) | 97% (≥ 87%) |
-| Khuyết | 85% (≥ 72%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
+| Khuyết | 88% (≥ 75%) | 94% (≥ 83%) | 97% (≥ 87%) | 100% (≥ 92%) |
 
 | `cable_gland` (23 mẫu) | Ø 2 mm | Ø 3 mm | Ø 4 mm | Ø 6 mm |
 |---|---|---|---|---|
-| Lõm 1 mm | 43% (≥ 26%) | 65% (≥ 46%) | 78% (≥ 60%) | 87% (≥ 70%) |
-| Lồi 1 mm | 9% (≥ 2%) | 61% (≥ 42%) | 74% (≥ 55%) | 78% (≥ 60%) |
+| Lõm 1 mm | 39% (≥ 22%) | 65% (≥ 46%) | 70% (≥ 50%) | 83% (≥ 65%) |
+| Lồi 1 mm | 9% (≥ 2%) | 57% (≥ 38%) | 74% (≥ 55%) | 78% (≥ 60%) |
 | Khuyết | 83% (≥ 65%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
-Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` không ra `OK`, nên tới 9 điểm phần trăm trong các số trên không phải do thấy lỗi. Yếu nhất là chỗ phồng thoai thoải: chỏm cầu lồi cao 1 mm, Ø 4 mm chỉ bắt được 85% (`dowel`) và 26% (`cable_gland`).
+Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` không ra `OK`, nên tới 9 điểm phần trăm trong các số trên không phải do thấy lỗi. Yếu nhất là chỗ phồng thoai thoải: chỏm cầu lồi cao 1 mm, Ø 4 mm chỉ bắt được 85% (`dowel`) và 17% (`cable_gland`). Với cách khớp nhanh hơn, ngưỡng xem lại của `cable_gland` tính ra cao hơn 0,016 mm; tính trên cả 17 kiểu lỗi giả đặt lên mẫu vốn đạt, phép đo hình dạng giờ bắt 61% thay vì 64%. Chưa đo xem ảnh màu giúp được bao nhiêu với các vết lõm, lồi nhỏ như vậy.
 
 ### Ảnh quét hỏng và đo lại (giả lập)
 
 - Khay trống, vật lạ, mất 40% điểm, lệch khung: cả 136 lần thử `dowel` và 92 lần thử `cable_gland` đều ra `UNMEASURABLE`.
 - Hàng tốt bị báo nhầm `UNMEASURABLE`: 0/300 với `dowel`. Với `cable_gland`: 5/199 mẫu `train` và `validation`, 0/21 mẫu `test`.
-- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,012–0,022 mm, không trường hợp nào trong 40 trường hợp đổi kết luận.
+- Đo lại cùng một sản phẩm sau khi xoay, nghiêng, thêm nhiễu: điểm lệch chuẩn 0,012–0,025 mm, không trường hợp nào trong 40 trường hợp đổi kết luận.
 
 ### Tốc độ
 
@@ -111,19 +116,20 @@ Laptop Ryzen 7 5800H, không dùng card đồ họa, tính cả đọc file, kh�
 
 | | Một con, mọi nhân | Sáu con trong một khung, mọi nhân | Sáu con, một nhân |
 |---|---|---|---|
-| `dowel` | 0,10 s | 0,82 s | 2,9 s |
-| `cable_gland`, hình dạng | 0,24 s | 1,67 s | 7,3 s |
-| `cable_gland`, hình dạng và ảnh màu | 0,30 s | 2,0 s | 7,8 s |
+| `dowel` | 0,08 s | 0,52 s | 1,9 s |
+| `cable_gland`, hình dạng | 0,15 s | 0,93 s | 4,3 s |
+| `cable_gland`, hình dạng và ảnh màu | 0,21 s | **1,3 s** | 5,8 s |
 
-Nạp mô hình mất thêm 0,6 giây (`dowel`) tới 2,5 giây (`cable_gland` có ảnh màu), nên ở trạm phải nạp một lần rồi kiểm tra nhiều ảnh. Dùng nhiều nhất 0,49 GB bộ nhớ, khi khung có sáu con.
+Nạp mô hình mất thêm 0,5 giây (`dowel`) tới 2,4 giây (`cable_gland` có ảnh màu), nên ở trạm phải nạp một lần rồi kiểm tra nhiều ảnh. Dùng nhiều nhất 0,48 GB bộ nhớ, khi khung có sáu con.
 
 Bản Python của phép đo hình dạng cho cùng điểm với chương trình C++, lệch không quá 0,0001 mm, trên cả 711 ảnh đối chiếu, và từ chối đúng những ảnh đó. Ngưỡng xem lại chỉ có trong chương trình C++.
 
 ### Nhiều sản phẩm trong một khung
 
-`--multi` cho mỗi con nằm rời một kết luận riêng. Phần này thử trên khung ghép từ các ảnh quét đơn, chưa phải băng chuyền thật, và thử trước lần tăng tốc cuối:
+`--multi` cho mỗi con nằm rời một kết luận riêng. Phần này thử trên khung ghép từ các ảnh quét đơn, chưa phải băng chuyền thật:
 
-- `cable_gland` đạt: tìm đủ số con, không kết luận nào đổi vì có con bên cạnh. Khi dùng thêm ảnh màu, 2/176 con đổi kết luận so với lúc chụp riêng.
+- `cable_gland` có ảnh màu, thử bằng bản hiện tại: tìm đủ số con, 2/176 con đổi kết luận so với lúc chụp riêng. Cả hai là hàng tốt, từ `REVIEW` sang `OK`.
+- Phép đo hình dạng được thử bằng các bản cũ, chậm hơn. `cable_gland` đạt: không kết luận nào đổi vì có con bên cạnh.
 - `dowel` **không đạt**: điểm lệch tới 0,027 mm ở mốc 95%, mức cho phép là 0,02 mm. Một trên 170 kết luận đổi dù điểm không sát ngưỡng. Coi như chưa được kiểm chứng.
 - Hai con chạm nhau chưa lần nào ra `OK`.
 
@@ -131,7 +137,7 @@ Bản Python của phép đo hình dạng cho cùng điểm với chương trìn
 
 1. Tìm mặt khay, giữ lại phần nhô lên.
 2. Kiểm tra ảnh quét. Khay trống, có vật thứ hai, sản phẩm chạm mép ảnh hoặc mất quá nhiều điểm thì ra `UNMEASURABLE`.
-3. Khớp (ICP) với 48 mẫu tốt, giữ 20 mẫu giống nhất. `cable_gland` dùng 47, vì một ảnh được chọn bị hỏng.
+3. Khớp (ICP) với 48 mẫu tốt, giữ 20 mẫu giống nhất. `cable_gland` dùng 47, vì một ảnh được chọn bị hỏng. Để nhanh hơn, bước khớp tinh chỉ dùng một phần tư số điểm; phép đo sau đó vẫn dùng đủ điểm.
 4. Đo khoảng cách hai chiều: sản phẩm → mẫu tìm phần thừa hoặc biến dạng, mẫu → sản phẩm tìm phần thiếu, bỏ qua chỗ chỉ bị che khuất. Mỗi vị trí lấy mẫu gần nhất trong 20.
 5. Vùng vượt ngưỡng `NG` thì sản phẩm là `NG`; vượt ngưỡng xem lại (thấp hơn) thì là `REVIEW`. Ngưỡng `NG` là mức mà 1% hàng tốt dùng để đặt ngưỡng vượt qua.
 6. Với `cable_gland`, một mạng U-Net nhỏ nhìn ảnh màu cùng bản đồ lệch, trong ô 256 × 256 pixel quanh sản phẩm. Thấy hư hại bề mặt thì chuyển thành `REVIEW`. **Mạng chỉ được gọi người xem, không bao giờ tự loại hàng hay lật lại kết quả đo hình dạng.**
@@ -190,7 +196,7 @@ Tải `dowel` và `cable_gland` từ [MVTec 3D-AD](https://www.mvtec.com/company
 
 Hai lệnh trên dùng `dowel`. Sản phẩm thứ hai thêm `--config configs/cable_gland.yaml`, mỗi lệnh mất 2–4 phút trên 8 nhân. Kết quả nằm trong `results/<sản phẩm>/`.
 
-Đối chiếu với bản Python (mất khoảng 11 phút với `cable_gland`):
+Đối chiếu với bản Python (mất khoảng 9 phút với `cable_gland`):
 
 ```bash
 .venv/bin/python scripts/evaluate_3d.py --engine python
@@ -221,6 +227,16 @@ Chỉ cần cho `cable_gland`. Trọng số không kèm trong repo, vì giấy p
 ```
 
 `real-gate` huấn luyện sáu mạng, chấm mỗi nửa ảnh lỗi đúng một lần và từ chối chấm lại. `final` chỉ chạy khi cổng đã đạt; nó huấn luyện ba mạng trên mọi ảnh lỗi rồi ghi mô hình vào `results/cable_gland/with_network/`. Trên card RTX 3050 của laptop, mỗi mạng mất khoảng 20 phút.
+
+Khi cách đo thay đổi, `recheck` chấm lại sáu mạng mà không huấn luyện, và dừng nếu kết quả kém đi. Lệnh này cũng tạo hai mô hình dùng cho ảnh động ở đầu trang, trong đó mỗi mạng chỉ gặp những lỗi nó chưa học:
+
+```bash
+.venv/bin/python scripts/train_network.py recheck --config configs/cable_gland.yaml
+```
+
+```bash
+.venv/bin/python scripts/make_demo.py
+```
 
 ### Kiểm tra một sản phẩm
 
@@ -262,7 +278,7 @@ Những việc còn phải làm, gần đúng theo thứ tự:
 | Danh sách lỗi phải bắt | Thế nào là đủ tốt tùy thiệt hại của mỗi lần sót | Thống nhất với bộ phận chất lượng cỡ lỗi nhỏ nhất phải bắt, rồi thử đúng cỡ đó |
 | Người xem lại | Khoảng 10% hàng tốt bị giữ lại, tức cứ 1.000 cái có khoảng 100 cái phải xem | Chọn người xem, hoặc chấp nhận sót nhiều hơn để xem ít đi |
 | Kết nối dây chuyền | Chương trình đọc file, chưa có tín hiệu chụp và tín hiệu gạt hàng lỗi | Cho chương trình chạy thường trực để chỉ nạp mô hình một lần |
-| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 180 `cable_gland` có ảnh màu mỗi phút, sáu con một khung, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
+| Tốc độ theo nhịp trạm | Trên laptop đang dùng, riêng phần tính cho phép khoảng 270 `cable_gland` có ảnh màu mỗi phút, sáu con một khung, chưa kể quét và đưa hàng vào | Hỏi thời gian cho phép mỗi sản phẩm trước, rồi đo trên máy tính sẽ dùng |
 | Theo dõi trôi lệch | Khuôn mòn hoặc máy quét bị xê dịch làm điểm đổi dần | Mỗi ca đo lại một mẫu chuẩn và vẽ điểm của nó |
 
 Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc lớp kiểm tra thêm bên cạnh người kiểm hàng. Chưa đủ để thay người kiểm hàng.
@@ -272,7 +288,7 @@ Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm ki
 - Dữ liệu phòng thí nghiệm. Ảnh quét hỏng, lỗi theo cỡ và khung nhiều con là giả lập hoặc ghép.
 - Mạng mới biết bốn kiểu lỗi thật, do người tạo ra cho bộ dữ liệu. Kiểu hư hại khác chưa được thử.
 - Mạng chịu được các kiểu ảnh kém ở bảng trên, nhưng chúng do phần mềm tạo ra; máy ảnh thật có thể kém theo cách khác. Chương trình nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, nhưng không nhận ra điểm ảnh chết, thứ làm mạng giữ lại phần lớn hàng tốt.
-- Kết luận của mạng chưa thật ổn định ở sát ngưỡng. Dời ảnh một pixel làm 4/91 con tốt và 1/85 lỗi (chính là vết cắt nói ở trên) đổi kết luận.
+- Kết luận của mạng chưa thật ổn định ở sát ngưỡng. Dời ảnh một pixel làm 3/91 con tốt và 1/85 lỗi (chính là vết cắt nói ở trên) đổi kết luận.
 - `dowel` chỉ dùng hình dạng, nên vết xước và lỗi màu sẽ bị sót.
 - Mỗi sản phẩm mới cần bộ mẫu tốt và giới hạn đầu vào riêng.
 - Mặt khay phải chiếm hơn nửa số điểm đo được.
