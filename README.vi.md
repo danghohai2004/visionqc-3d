@@ -134,11 +134,7 @@ Chỗ dùng thực tế đầu tiên là trạm kiểm tra lấy mẫu, hoặc l
 | `scripts/` | Đánh giá, huấn luyện, đo tốc độ, trang xem lại |
 | `configs/` | Tham số của từng sản phẩm |
 | `tests/` | Test Python, có chạy cả chương trình C++ |
-| `docs/` | Kết quả chi tiết và cách dùng (Anh, Việt); thiết kế, ghi chép và giải thích (Việt) |
-
-- Giải thích bằng lời thường: [giai đoạn 1](docs/giai-thich/giai-doan-1.md) · [2](docs/giai-thich/giai-doan-2.md) · [3](docs/giai-thich/giai-doan-3.md) · [4](docs/giai-thich/giai-doan-4.md) · [5: ảnh màu và người xem lại](docs/giai-thich/giai-doan-5.md)
-- Bản ghi thử nghiệm: [`cable_gland`, phép đo hình dạng](docs/thu-nghiem/cable-gland.md) · [ảnh màu, người xem, tốc độ](docs/thu-nghiem/anh-mau-va-nguoi-xem.md) · [cần mấy góc chụp](docs/thu-nghiem/goc-chup.md) · [rà soát việc còn lại](docs/thu-nghiem/ra-soat.md)
-- Thiết kế: [bộ kiểm tra](docs/specs/2026-12-24-visionqc-inspection-design.md) · [ảnh màu và người xem](docs/specs/2026-12-25-human-review-colour-design.md) · [tốc độ và lỗi thật](docs/specs/2026-12-25-speed-and-real-defects-design.md) · [trang xem lại](docs/specs/2026-12-26-review-screen-design.md)
+| `docs/` | Kết quả chi tiết và cách dùng (Anh, Việt); [nhật ký mọi lần thử](docs/thu-nghiem.md) (Việt) |
 
 ## Giấy phép và bộ dữ liệu
 

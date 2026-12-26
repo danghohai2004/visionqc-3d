@@ -56,7 +56,7 @@ class SurfaceNet(nn.Module):
 
     def __init__(self, base: int = 12) -> None:
         super().__init__()
-        # 16 kênh chậm hơn mức 0,3 giây trên một nhân (docs/thu-nghiem/anh-mau-va-nguoi-xem.md)
+        # 16 kênh chậm hơn mức 0,3 giây trên một nhân (xem docs/thu-nghiem.md)
         widths = [base * 2**level for level in range(5)]
         self.down = nn.ModuleList(map(_block, [4, *widths[:-1]], widths))
         self.pool = nn.MaxPool2d(2)

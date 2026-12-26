@@ -2,7 +2,7 @@
 
 [Về README](../README.vi.md) · [English](results.md)
 
-Mọi thứ đã đo, kể cả những gì không đạt. Ghi chép lúc làm nằm trong [thu-nghiem](thu-nghiem/).
+Mọi thứ đã đo, kể cả những gì không đạt. Từng lần thử nằm trong [nhật ký thử nghiệm](thu-nghiem.md).
 
 ## Kết quả chính và cách đọc
 
@@ -64,7 +64,7 @@ Hai cột dùng ngưỡng hơi khác nhau (0,351 mm, và 0,373 hoặc 0,384 mm c
 
 Học thêm không chống được điểm ảnh chết, nên chương trình vá chúng trước khi cho mạng nhìn: pixel khác hẳn mọi pixel kề, trừ nhiều nhất một, được thay bằng trung vị của chúng. Với điểm chết màu đen, không vá thì cả 91 con tốt bị giữ, vá thì còn 4. Trên ảnh gốc không có gì đổi: vẫn 3 con đó bị giữ và không sót thêm lỗi thật nào. Từ ba điểm chết dính nhau trở lên, hoặc chết cả hàng, thì không vá được. Một vết cắt chỉ vừa đủ điểm để bị giữ lại trên ảnh gốc thì bị sót ở 13 trong 17 kiểu ảnh kém, và một con mòn ren bị sót ở 3 kiểu.
 
-**Những cách đã thử và bỏ,** vì không đạt mức đặt trước: PatchCore (anomalib) trên ảnh màu; một mạng chỉ học từ lỗi giả, trượt cả hai lượt vì kết quả thay đổi quá nhiều giữa các lần huấn luyện; và phép chiếu chính xác từ điểm 3D sang pixel thay cho phép affine đơn giản. Phép chiếu này giảm số lỗi sót khi chỉ đo hình dạng `cable_gland` từ 34 xuống 28, nhưng sót thêm một lỗi `dowel`, làm `cable_gland` trượt phép thử nhiều con một khung, và không thay đổi gì khi đã có ảnh màu. Chi tiết trong [bản ghi ảnh màu](thu-nghiem/anh-mau-va-nguoi-xem.md) và [bản ghi rà soát](thu-nghiem/ra-soat.md).
+**Những cách đã thử và bỏ,** vì không đạt mức đặt trước: PatchCore (anomalib) trên ảnh màu; một mạng chỉ học từ lỗi giả, trượt cả hai lượt vì kết quả thay đổi quá nhiều giữa các lần huấn luyện; và phép chiếu chính xác từ điểm 3D sang pixel thay cho phép affine đơn giản. Phép chiếu này giảm số lỗi sót khi chỉ đo hình dạng `cable_gland` từ 34 xuống 28, nhưng sót thêm một lỗi `dowel`, làm `cable_gland` trượt phép thử nhiều con một khung, và không thay đổi gì khi đã có ảnh màu. Chi tiết trong [nhật ký thử nghiệm](thu-nghiem.md).
 
 ## `dowel`
 
@@ -132,7 +132,7 @@ Nếu vết khuyết nằm ở chỗ bất kỳ quanh thân và sản phẩm đ�
 - **Chưa tính hai đầu.** Không ảnh nào trong 128 ảnh quét thấy cả hai đầu ở góc dưới 75°. Xoay quanh trục dài không thay đổi được điều đó, nên hai đầu cần camera riêng.
 - **Thêm góc chụp là thêm việc xem lại.** Nếu mỗi góc giữ lại số hàng tốt như bây giờ, ba góc sẽ giữ khoảng 140 tới 200 trên 1.000 thay vì 50 tới 70.
 
-Các vết khuyết này là giả lập. Mạng cũng đã học lỗi giả, nên số của `cable_gland` có thể hơi đẹp hơn thực tế. Bộ dữ liệu không cho biết ảnh nào chụp cùng một con, nên chưa kiểm tra được con thật nào từ nhiều phía. Bản ghi đầy đủ: [docs/thu-nghiem/goc-chup.md](thu-nghiem/goc-chup.md).
+Các vết khuyết này là giả lập. Mạng cũng đã học lỗi giả, nên số của `cable_gland` có thể hơi đẹp hơn thực tế. Bộ dữ liệu không cho biết ảnh nào chụp cùng một con, nên chưa kiểm tra được con thật nào từ nhiều phía. Cách đo nằm trong [nhật ký thử nghiệm](thu-nghiem.md#8-cần-mấy-góc-chụp).
 
 ## Ảnh quét hỏng và đo lại (giả lập)
 
