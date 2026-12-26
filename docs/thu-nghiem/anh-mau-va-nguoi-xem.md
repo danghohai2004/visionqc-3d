@@ -965,3 +965,50 @@ Chỉ hai kiểu chưa dạy được tính vào mức đạt. Nếu chấm bằ
 | 4 | Trong khung: vết 0,05 mm bị giữ; mẫu tốt bị giữ | ≤ 3 trên khoảng 84; ≤ 14/91, từng mạng, từng kiểu sáng |
 
 Đạt cả bốn thì đề nghị làm đủ sáu mạng và chạy cổng. Trượt mức nào thì công bố và dừng. Đây là lần thứ tư các ảnh lỗi thật được chấm.
+
+### Kết quả mạng thử (2026-12-26): trượt điều kiện 3, không dùng
+
+Nhờ tô sáng tối, số lỗi `dent` và `hollow` giả dạy được tăng từ 168 lên 373 trên 412. Hai mạng học 44 phút.
+
+| # | Điều kiện | Mức | Mạng cũ | Mạng thử | |
+|---|---|---|---|---|---|
+| 1 | Lỗi thật, ảnh gốc: lỗi ra `OK` | ≤ mạng cũ + 1 | 2/87 | 1/87 | đạt |
+| 1 | Mẫu tốt `test` bị giữ, mỗi nửa | ≤ 5/21 | 1 và 0 | 2 và 0 | đạt |
+| 2 | 12 kiểu nhẹ, kiểu tệ nhất: lỗi ra `OK` | ≤ mạng cũ + 2 | 2/87 | 2/87 | đạt |
+| 2 | 12 kiểu nhẹ, kiểu tệ nhất: mẫu tốt bị giữ | ≤ 18/91 | 15 | 13 | đạt |
+| 3 | Vết sâu 0,5 mm, hai kiểu sáng chưa dạy | ≥ mạng cũ + 15 điểm % | 247/972 (25%) | 290/984 (29%) | **trượt, chỉ thêm 4 điểm** |
+| 3 | Vết sâu 1 mm, như trên | không kém đi | 587/972 (60%) | 623/984 (63%) | đạt |
+| 4 | Vết 0,05 mm bị giữ, từng mạng, từng kiểu sáng | ≤ 3 | 0 | 0 và 1 | đạt |
+| 4 | Mẫu tốt trong khung bị giữ | ≤ 14/91 | 11 và 9 | 10 và 8 | đạt |
+
+Theo quy tắc đã chốt thì dừng ở đây. Code huấn luyện trở lại như cũ, mô hình giao đi không đổi. Phần tô ba kiểu sáng được giữ, vì phép đo dùng tới.
+Cách chấm bằng Python được kiểm tra trước: trên mô hình giao đi, nó cho đúng cả 1.001 kết luận mà chương trình C++ đã cho.
+
+### Vì sao dạy thêm không giúp nhiều
+
+Xem sau khi đã có kết quả, chỉ để giải thích. Với mỗi vết, đếm xem 25 pixel đổi nhiều nhất sáng lên hay tối đi ít nhất bao nhiêu mức trên 255:
+
+| Vết lõm hoặc lồi làm ảnh đổi | Mạng cũ bắt | Mạng thử bắt |
+|---|---|---|
+| dưới 8 mức | 1% | 2% |
+| 8–15 | 5% | 8% |
+| 15–25 | 28% | 34% |
+| 25–40 | 52% | 54% |
+| 40–60 | 82% | 87% |
+| trên 60 | 84% | 87% |
+
+Vết sâu 0,5 mm chỉ làm ảnh đổi 10–25 mức (trung vị, tùy kiểu sáng), trên nền sáng trung bình khoảng 115. Vậy **phỏng đoán ở mục 14 chỉ đúng một
+phần nhỏ**: thiếu bài học không phải nguyên nhân chính, mà là vết lõm gần như không hiện trên ảnh. Ở nhà máy, cách sửa nên thử trước là đổi đèn, ví dụ
+chiếu xiên thấp để vết lõm đổ bóng, chứ không phải dạy mạng thêm. Dự án này chưa thử được, vì bộ ảnh chỉ có một kiểu đèn.
+
+### Mô hình giao đi dưới ba kiểu sáng
+
+| Chỏm cầu trơn, sâu hoặc cao | Khớp theo ảnh | Đèn mờ | Bề mặt bóng |
+|---|---|---|---|
+| 1 mm | 178/252 (71%) | 125/252 (50%) | 192/252 (76%) |
+| 0,5 mm | 74/252 (29%) | 29/252 (12%) | 110/252 (44%) |
+| 0,3 mm | 16/252 (6%) | 1/252 (0%) | 31/252 (12%) |
+| 0,05 mm | 0/84 | 0/84 | 0/84 |
+
+Bảng này lấy từ chương trình C++ (`characterize_colour.py --frames`). Gộp ba kiểu sáng: vết làm ảnh đổi từ 40 mức trở lên bị bắt 292/348 (84%), dưới 15
+mức chỉ 45/880 (5%). Riêng cách đếm theo mức đổi sáng, và việc chấm hai mạng thử, làm bằng script tạm không kèm trong repo.
