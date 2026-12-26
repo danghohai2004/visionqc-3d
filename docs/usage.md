@@ -172,6 +172,7 @@ For `dowel`, which uses shape only and needs no training:
 
 - Decisions go to `results/station/<start time>/decisions.csv`: `pass`, `reject`, `hold` (nobody has answered yet) or `rescan`. The last line for a part is the one that counts.
 - What is really wrong with each simulated part is in `results/line/truth.csv`. The screen does not read it.
+- Add `--kiosk` to the station command to fill the whole screen, without an address bar or tabs. It needs Chrome, Chromium or Edge; Alt+F4 closes it. This does not lock the computer: that is a setting of the operating system.
 - The page opens only on the computer that runs it. Stop with Ctrl+C; parts without an answer stay on `hold`.
 
 ## New products and the review page

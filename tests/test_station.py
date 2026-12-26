@@ -102,6 +102,26 @@ def test_unknown_words_are_refused(line) -> None:
         line.add([row("FINE", "1")], PICTURE)
 
 
+def test_kiosk_opens_full_screen_apart_from_the_users_browser(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(station.shutil, "which", lambda name: "/bin/edge" if name == "microsoft-edge" else None)
+
+    command = station.kiosk_command("http://127.0.0.1:1", tmp_path)
+
+    # Không có hồ sơ riêng thì trình duyệt đang mở sẽ nhận trang này như một tab thường.
+    assert command[0] == "/bin/edge"
+    assert {"--kiosk", f"--user-data-dir={tmp_path}"} <= set(command)
+    # Máy tự đăng nhập chưa mở kho mật khẩu của hệ điều hành; chờ nó thì trang đứng mãi ở màn hình trắng.
+    assert "--password-store=basic" in command
+    assert command[-1] == "http://127.0.0.1:1"
+
+
+def test_kiosk_without_a_suitable_browser_is_refused(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(station.shutil, "which", lambda name: None)
+
+    with pytest.raises(FileNotFoundError):
+        station.kiosk_command("http://127.0.0.1:1", tmp_path)
+
+
 @pytest.mark.skipif(
     not cpp_engine.BINARY.exists(), reason="chưa build chương trình C++ (xem README)"
 )
