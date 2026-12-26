@@ -52,6 +52,11 @@ trùng với mẫu thì chỉ dùng một phần tư số điểm; lúc đo vẫ
 Có ảnh màu thì không: vẫn sót 1 trên 87. Chỉ đo hình dạng thì kém đi một chút: sót 32 thay vì 30, vì ngưỡng tính lại từ hàng tốt
 cao hơn trước một chút. Bản dùng cho ốc siết cáp luôn có ảnh màu.
 
+**Vết lõm nhỏ thì sao?**
+Đây là điểm yếu nhất. Bộ ảnh thi không có vết lõm nào, nên tôi phải giả lập: sáu con một khung, ảnh hơi kém, vết trơn ở vị trí ngẫu
+nhiên. Vết sâu 1 mm thì bắt được khoảng 7 trên 10, chỉ đo hình dạng thì 2 trên 10. Vết sâu 0,5 mm chỉ còn 3 trên 10. Lần thử đầu, với ảnh
+sạch và vết rõ hơn, ra tới 9 trên 10; con số đó quá đẹp nên tôi làm lại cho giống sản xuất hơn.
+
 **Có chuyện gì bất ngờ không?**
 Khi ghép thử sáu con vào một khung, mạng giữ lại gần hết hàng tốt. Lỗi nằm ở công cụ ghép ảnh: nó làm mép vật
 bị răng cưa, và mạng tưởng đó là hư hại. Lúc đó tôi chỉ sửa công cụ, chưa thử các kiểu ảnh xấu khác. Đáng ra phải thử

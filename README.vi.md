@@ -102,7 +102,17 @@ Lỗi giả hình tròn đặt lên mẫu tốt `validation`, **chỉ đo hình 
 | Lồi 1 mm | 9% (≥ 2%) | 57% (≥ 38%) | 74% (≥ 55%) | 78% (≥ 60%) |
 | Khuyết | 83% (≥ 65%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
-Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` không ra `OK`, nên tới 9 điểm phần trăm trong các số trên không phải do thấy lỗi. Yếu nhất là chỗ phồng thoai thoải: chỏm cầu lồi cao 1 mm, Ø 4 mm chỉ bắt được 85% (`dowel`) và 17% (`cable_gland`). Với cách khớp nhanh hơn, ngưỡng xem lại của `cable_gland` tính ra cao hơn 0,016 mm; tính trên cả 17 kiểu lỗi giả đặt lên mẫu vốn đạt, phép đo hình dạng giờ bắt 61% thay vì 64%. Chưa đo xem ảnh màu giúp được bao nhiêu với các vết lõm, lồi nhỏ như vậy.
+Khi chưa thêm lỗi, đã có 3/34 mẫu `dowel` và 2/23 mẫu `cable_gland` không ra `OK`, nên tới 9 điểm phần trăm trong các số trên không phải do thấy lỗi. Yếu nhất là chỗ phồng thoai thoải: chỏm cầu lồi cao 1 mm, Ø 4 mm chỉ bắt được 85% (`dowel`) và 17% (`cable_gland`). Với cách khớp nhanh hơn, ngưỡng xem lại của `cable_gland` tính ra cao hơn 0,016 mm; tính trên cả 17 kiểu lỗi giả đặt lên mẫu vốn đạt, phép đo hình dạng giờ bắt 61% thay vì 64%.
+
+**Vết lõm và cục lồi trơn, khi có ảnh màu.** Bộ ảnh thi không có vết lõm nào, nên số 1/87 ở trên không nói gì về loại lỗi này. Lỗi được giả lập trong điều kiện gần với dây chuyền hơn: sáu `cable_gland` một khung, ảnh hơi kém, vị trí ngẫu nhiên, 91 con tốt mạng chưa học. Độ sáng trong vết lõm được đổi cho khớp với ánh sáng của chính ảnh đó. Tỉ lệ không ra `OK`, gộp Ø 2 tới 6 mm:
+
+| Sâu hoặc cao | Chỉ đo hình dạng | Hình dạng và ảnh màu |
+|---|---|---|
+| 1 mm | 20% | **71%** |
+| 0,5 mm | 2% | 29% |
+| 0,3 mm | 0% | 6% |
+
+Ảnh màu giúp nhiều, nhưng **phần lớn vết trơn nông hơn 1 mm vẫn lọt**. Để đối chứng, vết sâu 0,05 mm cũng được thử; không vết nào bị giữ. Độ sáng chỉ là ước tính, không có bóng đổ và ánh loá, và chưa có vết lõm thật để so.
 
 ### Ảnh quét hỏng và đo lại (giả lập)
 
@@ -194,7 +204,7 @@ Tải `dowel` và `cable_gland` từ [MVTec 3D-AD](https://www.mvtec.com/company
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-Hai lệnh trên dùng `dowel`. Sản phẩm thứ hai thêm `--config configs/cable_gland.yaml`, mỗi lệnh mất 2–4 phút trên 8 nhân. Kết quả nằm trong `results/<sản phẩm>/`.
+Hai lệnh trên dùng `dowel`. Số về vết lõm có ảnh màu lấy từ `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, cần mạng đã huấn luyện và mất khoảng 10 phút. Sản phẩm thứ hai thêm `--config configs/cable_gland.yaml`, mỗi lệnh mất 2–4 phút trên 8 nhân. Kết quả nằm trong `results/<sản phẩm>/`.
 
 Đối chiếu với bản Python (mất khoảng 9 phút với `cable_gland`):
 
@@ -286,7 +296,7 @@ Với các số hiện tại, chỗ dùng thực tế đầu tiên là trạm ki
 ## Giới hạn
 
 - Dữ liệu phòng thí nghiệm. Ảnh quét hỏng, lỗi theo cỡ và khung nhiều con là giả lập hoặc ghép.
-- Mạng mới biết bốn kiểu lỗi thật, do người tạo ra cho bộ dữ liệu. Kiểu hư hại khác chưa được thử.
+- Mạng mới biết bốn kiểu lỗi thật, do người tạo ra cho bộ dữ liệu. Trong các kiểu khác, mới thử vết lõm và cục lồi giả lập, và phần lớn vết nông vẫn lọt.
 - Mạng chịu được các kiểu ảnh kém ở bảng trên, nhưng chúng do phần mềm tạo ra; máy ảnh thật có thể kém theo cách khác. Chương trình nhận ra ảnh quá tối, quá sáng hoặc sai cỡ, nhưng không nhận ra điểm ảnh chết, thứ làm mạng giữ lại phần lớn hàng tốt.
 - Kết luận của mạng chưa thật ổn định ở sát ngưỡng. Dời ảnh một pixel làm 3/91 con tốt và 1/85 lỗi (chính là vết cắt nói ở trên) đổi kết luận.
 - `dowel` chỉ dùng hình dạng, nên vết xước và lỗi màu sẽ bị sót.

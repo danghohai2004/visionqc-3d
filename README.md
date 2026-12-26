@@ -102,7 +102,17 @@ Simulated round defects of known size on good validation parts, **shape check on
 | Bump, 1 mm high | 9% (≥ 2%) | 57% (≥ 38%) | 74% (≥ 55%) | 78% (≥ 60%) |
 | Missing material | 83% (≥ 65%) | 96% (≥ 81%) | 96% (≥ 81%) | 96% (≥ 81%) |
 
-Before any defect was added, 3 of the 34 `dowel` parts and 2 of the 23 `cable_gland` parts already did not get OK, so up to 9 points of these figures are not real detections. Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was caught in 85% of the `dowel` and 17% of the `cable_gland` trials. With the faster alignment the review limit of `cable_gland` came out 0.016 mm higher, and over all 17 simulated defects, on parts that passed before, the shape check now catches 61% instead of 64%. How much the colour image helps with such small dents and bumps has not been measured.
+Before any defect was added, 3 of the 34 `dowel` parts and 2 of the 23 `cable_gland` parts already did not get OK, so up to 9 points of these figures are not real detections. Smooth, shallow bumps are the weak spot: a rounded 1 mm bump of Ø 4 mm was caught in 85% of the `dowel` and 17% of the `cable_gland` trials. With the faster alignment the review limit of `cable_gland` came out 0.016 mm higher, and over all 17 simulated defects, on parts that passed before, the shape check now catches 61% instead of 64%.
+
+**Smooth dents and bumps with colour.** The test images contain no dents, so the 1 / 87 above says nothing about them. They were simulated under conditions closer to a production line: six `cable_gland` per frame, slightly poorer images, random positions, 91 good parts the network was not trained on. The brightness inside each dent was changed to fit the light in that image. Share that does not get OK, Ø 2 to 6 mm together:
+
+| Depth or height | Shape only | Shape and colour |
+|---|---|---|
+| 1 mm | 20% | **71%** |
+| 0.5 mm | 2% | 29% |
+| 0.3 mm | 0% | 6% |
+
+Colour helps a lot, but **most smooth dents shallower than 1 mm still pass**. As a control, dents of 0.05 mm were added too; none of them was held. The brightness is an estimate without shadows or reflections, and there was no real dent to compare it with.
 
 ### Bad scans and repeatability
 
@@ -184,7 +194,7 @@ Download `dowel` and `cable_gland` from [MVTec 3D-AD](https://www.mvtec.com/comp
 .venv/bin/python scripts/characterize_3d.py
 ```
 
-These use `dowel`. For the second product add `--config configs/cable_gland.yaml`; each script then takes two to four minutes on 8 cores. Results go to `results/<product>/`.
+These use `dowel`. The dents with colour come from `scripts/characterize_colour.py --config configs/cable_gland.yaml --frames`, which needs the trained network and takes about 10 minutes. For the second product add `--config configs/cable_gland.yaml`; each script then takes two to four minutes on 8 cores. Results go to `results/<product>/`.
 
 To compare with the Python reference, which takes about 9 minutes for `cable_gland`:
 
@@ -276,7 +286,7 @@ With these numbers, the realistic first use is a sampling station or an extra ch
 ## Limitations
 
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
-- The network knows four kinds of real defects, made by hand for the dataset. Other kinds of damage have not been tested on it.
+- The network knows four kinds of real defects, made by hand for the dataset. Of other kinds, only simulated dents and bumps have been tested, and most of the shallow ones pass.
 - The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
 - The answer of the network is not fully stable near its limit. Moving the image by one pixel changed the answer for 3 of 91 good parts and for 1 of 85 defects, the cut mentioned above.
 - `dowel` uses shape only, so scratches and colour defects are missed.

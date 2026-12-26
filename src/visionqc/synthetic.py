@@ -3,7 +3,8 @@
 ``dent``, ``bump`` và ``cut`` dời điểm dọc trục camera (z). ``hollow`` và ``bulge``
 dời theo pháp tuyến bề mặt, để lỗi giả không trùng hướng với phép đo. ``lost`` xoá
 điểm, như khi cảm biến không trả về gì. Đầu vào và đầu ra là ảnh XYZ tính bằng mét.
-``paint_defect`` tạo vết trên ảnh màu, không đổi hình dạng.
+``paint_defect`` tạo vết trên ảnh màu, không đổi hình dạng. ``shade`` tô lại sáng tối của ảnh
+màu cho khớp với hình dạng đã đổi.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from visionqc.mvtec3d import valid_mask
 KINDS = ("dent", "bump", "cut", "hollow", "bulge", "lost")
 SURFACE_KINDS = ("stain", "patch", "rough", "scratch")
 SCRATCH_WIDTH_MM = 0.5
+MAX_SHADE = 3.0  # một chỗ sáng lên hoặc tối đi nhiều nhất chừng này lần
 
 
 def height_map(
@@ -103,10 +105,47 @@ def _depth_inside(
 
 def _grain(shape: tuple[int, int], rng: np.random.Generator) -> np.ndarray:
     """Nhiễu hạt to cỡ hai pixel, độ lệch chuẩn 1."""
-    noise = rng.normal(size=shape)
-    for axis in (0, 1):
-        noise = (np.roll(noise, 1, axis) + 2 * noise + np.roll(noise, -1, axis)) / 4
+    noise = _smooth(rng.normal(size=shape))
     return noise / noise.std()
+
+
+def _smooth(image: np.ndarray) -> np.ndarray:
+    """Trung bình có trọng số với tám pixel kề."""
+    for axis in (0, 1):
+        image = (np.roll(image, 1, axis) + 2 * image + np.roll(image, -1, axis)) / 4
+    return image
+
+
+def _normals(xyz: np.ndarray, part: np.ndarray) -> np.ndarray:
+    """Hướng bề mặt của từng pixel trên vật, hướng về camera."""
+    points = np.where(part[..., None], xyz.astype(np.float64), 0.0)
+    share = part.astype(np.float64)
+    for _ in range(2):  # làm mượt chỉ bằng các điểm trên vật, để khay không kéo lệch mép
+        points, share = _smooth(points), _smooth(share)
+    points /= np.maximum(share, 1e-9)[..., None]
+    normal = np.cross(np.gradient(points, axis=1), np.gradient(points, axis=0))[part]
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-15)
+    return normal * np.where(normal[:, 2:] > 0, -1.0, 1.0)
+
+
+def shade(
+    rgb: np.ndarray, before: np.ndarray, after: np.ndarray, limits: Limits = Limits()
+) -> np.ndarray:
+    """Ảnh màu khi bề mặt đổi từ ``before`` sang ``after``: chỗ đổi hướng thì sáng tối khác đi.
+
+    Độ sáng theo hướng bề mặt được khớp trên chính ảnh này, nên không cần biết vị trí đèn. Chỉ là
+    ước tính: không có bóng đổ và ánh loá. ``after`` phải còn đủ điểm, nên không dùng cho ``lost``.
+    """
+    part, _, _ = height_map(before, limits)
+    old, new = (np.column_stack([np.ones(part.sum()), _normals(xyz, part)]) for xyz in (before, after))
+    light = rgb[part].mean(axis=1)
+    fit = np.linalg.lstsq(old, light, rcond=None)[0]
+    darkest = light.mean() / 10  # hàm bậc nhất có thể cho số âm ở chỗ khuất sáng
+    ratio = np.maximum(new @ fit, darkest) / np.maximum(old @ fit, darkest)
+    out = rgb.copy()
+    colour = rgb[part] * np.clip(ratio, 1 / MAX_SHADE, MAX_SHADE)[:, None]
+    out[part] = np.clip(np.round(colour), 0, 255).astype(np.uint8)
+    return out
 
 
 def paint_defect(

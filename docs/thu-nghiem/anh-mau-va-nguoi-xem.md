@@ -840,3 +840,89 @@ README cũ ghi `dowel` 0,82 s, có lẽ vì lần đó đo lúc máy nóng: bả
 
 91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
 mạng nhìn hai lần hoặc bốn lần rồi lấy trung bình: vẫn 4. Không cách nào giảm được số con đổi kết luận.
+
+## 14. Ảnh màu giúp bắt vết lõm và cục lồi nhỏ được bao nhiêu
+
+### Vì sao
+
+Bộ ảnh `test` không có vết lõm hay cục lồi nào, chỉ có cong, khuyết, thủng và hỏng ren. Trên lỗi giả, riêng phép đo hình dạng hay sót
+loại này. Bản giao đi còn có mạng nhìn ảnh màu, nhưng chưa ai đo nó với loại lỗi này.
+
+Lỗi giả từ trước tới nay chỉ dời điểm 3D, ảnh màu giữ nguyên. Vết lõm thật thì chỗ đó đổi hướng nên sáng tối khác đi.
+
+### Cách đo (chốt trước khi đo)
+
+- **Mẫu:** các mẫu `validation` đo được của `cable_gland`. Mạng chưa học mẫu nào trong đó, nhưng ngưỡng có lấy từ chúng.
+- **Lỗi:** `dent`, `bump` (thành đứng), `hollow`, `bulge` (chỏm cầu trơn), sâu hoặc cao 1 mm, Ø 2, 3, 4, 6 mm. Mỗi cỡ một lỗi trên mỗi mẫu, vị
+  trí ngẫu nhiên, cùng hạt giống với `characterize_3d.py`.
+- **Ba cách kiểm tra trên cùng các lỗi đó:**
+  1. chỉ đo hình dạng (mô hình `inspector_cpp`);
+  2. mô hình giao đi, ảnh màu giữ nguyên: trường hợp xấu nhất, camera không thấy gì;
+  3. mô hình giao đi, ảnh màu được tô lại sáng tối.
+- **Tô sáng tối:** trên mỗi ảnh, khớp độ sáng theo hướng bề mặt bằng một hàm bậc nhất, rồi nhân màu với tỉ lệ độ sáng mới trên cũ. Thử trên 13
+  mẫu `train`: hàm này giải thích 51–68% độ sáng của những pixel không dùng để khớp. Không có bóng đổ và ánh loá.
+- **Số chính:** tỉ lệ lỗi không ra `OK`, chỉ tính trên mẫu vốn ra `OK` với chính cách kiểm tra đó.
+- **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả.
+
+Biết trước khi đo:
+
+- Lúc huấn luyện, mạng đã gặp `dent` và `hollow` giả (trên mẫu khác, ảnh màu giữ nguyên), nên hai loại này có lợi thế. `bump` và `bulge` thì chưa.
+- Thành đứng của `dent` và `bump` tạo một viền sáng tối gắt hơn vết lõm thật. `hollow` và `bulge` gần thật hơn.
+- Ít mẫu, nên số của từng cỡ dao động nhiều; số gộp đáng tin hơn.
+
+### Kết quả lần 1 (2026-12-26): ảnh sạch, một con mỗi ảnh
+
+Lỗi không ra `OK`, trên mẫu vốn ra `OK`. Phần chỉ đo hình dạng ra đúng số đã công bố ở các cỡ trùng nhau.
+
+| Lỗi sâu hoặc cao 1 mm | Chỉ đo hình dạng | Ảnh màu giữ nguyên | Ảnh màu tô sáng tối |
+|---|---|---|---|
+| `dent`, Ø 2, 3, 4, 6 mm | 7, 13, 14, 17/21 | 10, 12, 13, 15/19 | 18, 19, 19, 19/19 |
+| `bump`, Ø 2, 3, 4, 6 mm | 0, 11, 15, 16/21 | 7, 11, 13, 14/19 | 17, 18, 18, 19/19 |
+| `hollow`, Ø 2, 3, 4, 6 mm | 0, 5, 7, 13/21 | 3, 7, 9, 13/19 | 16, 17, 17, 17/19 |
+| `bulge`, Ø 2, 3, 4, 6 mm | 0, 0, 2, 11/21 | 0, 3, 9, 11/19 | 14, 17, 17, 18/19 |
+| Riêng chỏm cầu trơn | 38/168 (23%) | 55/152 (36%) | **133/152 (88%)** |
+
+Khi chưa có lỗi, mô hình có mạng giữ lại 4/23 mẫu, phép đo hình dạng 2/23.
+
+**Chưa nên tin con số 88%.** Xem ảnh các ca bị bắt và bị sót thì thấy ba chỗ khác xa điều kiện sản xuất:
+
+1. Lỗi sâu 1 mm là quá rõ, nhất là khi chỉ rộng 2 mm.
+2. Vị trí lỗi trên một mẫu giống nhau ở mọi cỡ, vì dùng chung hạt giống. Vậy thật ra chỉ có 19 vị trí, không phải 152 lần thử độc lập.
+3. Ảnh chụp sạch, mỗi ảnh một con.
+
+### Cách đo lần 2: giống sản xuất hơn (chốt trước khi đo)
+
+- **Mẫu:** cả 91 mẫu tốt nhóm chỉnh. Mạng chưa học mẫu nào, nhưng ngưỡng lấy từ chúng.
+- **Khung:** sáu con một khung như trên băng chuyền, mỗi con xoay một góc vuông khác nhau, chung một camera. Mỗi khung chịu một trong 12 kiểu
+  ảnh kém nhẹ ở mục 11, lần lượt từng kiểu.
+- **Lỗi:** chỉ chỏm cầu trơn (`hollow`, `bulge`), sâu 0,3, 0,5 và 1 mm, Ø 2, 4 và 6 mm. Mỗi loại trên 45 hoặc 46 con, vị trí bốc lại mỗi lần.
+- **Vết không đáng kể:** một lượt thêm vết sâu 0,05 mm, Ø 4 hoặc 6 mm. Nếu lượt này cũng bị giữ nhiều thì máy đang bắt dấu vết của cách tô chứ
+  không phải bắt lỗi, và kết quả của các cỡ khác không có giá trị.
+- Cách tô sáng tối giữ y như lần 1. Tính trên con vốn ra `OK` trong đúng khung đó khi chưa có lỗi. So với phép đo chỉ hình dạng trên cùng các khung.
+- **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả. Dự đoán: thấp hơn lần 1.
+
+### Kết quả lần 2 (2026-12-26): sáu con một khung, ảnh kém nhẹ, lỗi nông
+
+Lỗi không ra `OK`, trên con vốn ra `OK` trong cùng khung:
+
+| Chỏm cầu trơn, gộp Ø 2, 4, 6 mm | Chỉ đo hình dạng | Hình dạng và ảnh màu |
+|---|---|---|
+| Sâu hoặc cao 1 mm | 52/255 (20%) | **178/252 (71%)** |
+| 0,5 mm | 5/255 (2%) | 74/252 (29%) |
+| 0,3 mm | 0/255 | 16/252 (6%) |
+| Vết không đáng kể 0,05 mm | 0/85 | 0/84 |
+| Con bị giữ khi chưa có lỗi | 6/91 | 7/91 |
+
+- **Phép thử hợp lệ:** không vết 0,05 mm nào bị giữ, nên máy không bắt nhầm dấu vết của cách tô.
+- **Ảnh màu giúp nhiều,** nhất là với vết hẹp: Ø 2 mm, sâu 1 mm, đo hình dạng gần như không thấy (2/85), có ảnh màu bắt được 60/84.
+- **Vết nông hơn 1 mm thì phần lớn vẫn lọt.** Đây là điểm yếu thật của bản giao đi. Số sót 1/87 không nói lên điều này, vì bộ ảnh thi
+  không có vết lõm nào.
+- Kiểu ảnh kém ảnh hưởng không rõ: 24% (ngả vàng) tới 50% (mờ), nhưng mỗi kiểu chỉ có một hoặc hai khung.
+- Xem ngẫu nhiên các ca bị sót: nhiều vết nằm sát cạnh hoặc trên vành tối. Nhưng có vết nằm giữa mặt phẳng, mắt người nhìn thấy, mà máy vẫn
+  cho qua.
+
+**Nguyên nhân có thể, chưa kiểm chứng:** lúc huấn luyện, lỗi lõm giả được đặt lên bản đồ lệch nhưng ảnh màu giữ nguyên. Mạng vì vậy chưa bao
+giờ được dạy rằng vết lõm làm bề mặt đổi sáng tối.
+
+**Giới hạn:** sáng tối là ước tính, không có bóng đổ và ánh loá. Khung là khung ghép, ảnh kém là do phần mềm. Chưa có vết lõm thật nào để
+đối chiếu.

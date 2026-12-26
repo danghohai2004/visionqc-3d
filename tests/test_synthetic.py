@@ -15,6 +15,7 @@ from visionqc.synthetic import (
     height_map,
     paint_defect,
     remeasure,
+    shade,
 )
 
 
@@ -193,3 +194,58 @@ def test_mark_that_never_fits_is_an_error(surface) -> None:
     sliver[tuple(np.argwhere(part)[:3].T)] = True
     with pytest.raises(ValueError, match="không đặt được"):
         paint_defect(rgb, sliver, ground_xy, "stain", 8.0, np.random.default_rng(0))
+
+
+def _hill() -> np.ndarray:
+    """Vật là một chỏm tròn thoải, đủ mọi hướng bề mặt để khớp độ sáng."""
+    xyz = make_scene()
+    part, _, ground_xy = height_map(xyz, Limits())
+    middle = ground_xy[part].mean(axis=0)
+    away = np.linalg.norm(ground_xy - middle, axis=-1)
+    xyz[part, 2] += (0.02 * away[part] ** 2).astype(xyz.dtype) / 1000.0
+    return xyz
+
+
+def _lit(xyz: np.ndarray) -> np.ndarray:
+    """Ảnh màu của bề mặt mờ, đèn chiếu xiên từ bên trái."""
+    across = np.stack([np.gradient(xyz, axis=axis).astype(np.float64) for axis in (1, 0)])
+    normal = np.cross(across[0], across[1])
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    normal *= np.where(normal[..., 2:] > 0, -1.0, 1.0)
+    light = 120 + 100 * normal @ np.array([0.6, 0.0, -0.3])
+    return np.repeat(np.clip(light, 0, 255)[..., None], 3, axis=2).astype(np.uint8)
+
+
+def test_shading_leaves_an_unchanged_surface_alone() -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+
+    np.testing.assert_array_equal(shade(rgb, xyz, xyz), rgb)
+
+
+@pytest.mark.parametrize("kind", ["hollow", "bulge"])
+def test_shading_follows_the_light(kind) -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, kind, 6.0, 1.0, np.random.default_rng(1))
+    true = _lit(edited).astype(float)
+
+    shaded = shade(rgb, xyz, edited)
+
+    inside = mask & (np.abs(true - rgb).max(axis=2) > 5)  # chỗ ánh sáng thật sự đổi
+    assert inside.sum() > 50
+    error = np.abs(shaded.astype(float) - true)[inside].mean()
+    assert error < 0.5 * np.abs(rgb.astype(float) - true)[inside].mean()
+
+
+def test_shading_stays_near_the_defect() -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, "hollow", 4.0, 1.0, np.random.default_rng(1))
+
+    changed = (shade(rgb, xyz, edited) != rgb).any(axis=2)
+
+    rows, cols = np.nonzero(mask)
+    near = np.zeros_like(mask)
+    near[rows.min() - 4 : rows.max() + 5, cols.min() - 4 : cols.max() + 5] = True
+    assert changed.any() and not (changed & ~near).any()
