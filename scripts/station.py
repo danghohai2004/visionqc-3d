@@ -16,6 +16,7 @@ import gzip
 import io
 import json
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -349,6 +350,7 @@ def main() -> None:
     threading.Thread(target=run_line, args=work, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     print(f"Mở {url} để xem. Quyết định ghi vào {station.path}. Ctrl+C để dừng.", file=sys.stderr)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # bị tắt kiểu nào cũng đóng trình duyệt
     with TemporaryDirectory(prefix="visionqc_", ignore_cleanup_errors=True) as profile:
         kiosk = None
         if args.kiosk:
