@@ -900,3 +900,29 @@ Khi chưa có lỗi, mô hình có mạng giữ lại 4/23 mẫu, phép đo hìn
   không phải bắt lỗi, và kết quả của các cỡ khác không có giá trị.
 - Cách tô sáng tối giữ y như lần 1. Tính trên con vốn ra `OK` trong đúng khung đó khi chưa có lỗi. So với phép đo chỉ hình dạng trên cùng các khung.
 - **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả. Dự đoán: thấp hơn lần 1.
+
+### Kết quả lần 2 (2026-12-26): sáu con một khung, ảnh kém nhẹ, lỗi nông
+
+Lỗi không ra `OK`, trên con vốn ra `OK` trong cùng khung:
+
+| Chỏm cầu trơn, gộp Ø 2, 4, 6 mm | Chỉ đo hình dạng | Hình dạng và ảnh màu |
+|---|---|---|
+| Sâu hoặc cao 1 mm | 52/255 (20%) | **178/252 (71%)** |
+| 0,5 mm | 5/255 (2%) | 74/252 (29%) |
+| 0,3 mm | 0/255 | 16/252 (6%) |
+| Vết không đáng kể 0,05 mm | 0/85 | 0/84 |
+| Con bị giữ khi chưa có lỗi | 6/91 | 7/91 |
+
+- **Phép thử hợp lệ:** không vết 0,05 mm nào bị giữ, nên máy không bắt nhầm dấu vết của cách tô.
+- **Ảnh màu giúp nhiều,** nhất là với vết hẹp: Ø 2 mm, sâu 1 mm, đo hình dạng gần như không thấy (2/85), có ảnh màu bắt được 60/84.
+- **Vết nông hơn 1 mm thì phần lớn vẫn lọt.** Đây là điểm yếu thật của bản giao đi. Số sót 1/87 không nói lên điều này, vì bộ ảnh thi
+  không có vết lõm nào.
+- Kiểu ảnh kém ảnh hưởng không rõ: 24% (ngả vàng) tới 50% (mờ), nhưng mỗi kiểu chỉ có một hoặc hai khung.
+- Xem ngẫu nhiên các ca bị sót: nhiều vết nằm sát cạnh hoặc trên vành tối. Nhưng có vết nằm giữa mặt phẳng, mắt người nhìn thấy, mà máy vẫn
+  cho qua.
+
+**Nguyên nhân có thể, chưa kiểm chứng:** lúc huấn luyện, lỗi lõm giả được đặt lên bản đồ lệch nhưng ảnh màu giữ nguyên. Mạng vì vậy chưa bao
+giờ được dạy rằng vết lõm làm bề mặt đổi sáng tối.
+
+**Giới hạn:** sáng tối là ước tính, không có bóng đổ và ánh loá. Khung là khung ghép, ảnh kém là do phần mềm. Chưa có vết lõm thật nào để
+đối chiếu.
