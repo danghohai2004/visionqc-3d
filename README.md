@@ -113,7 +113,7 @@ The program judges scans that are already saved as files. Roughly in this order:
 | Repeatability on real parts; so far it is only simulated | Scan 10 parts 10 times each, taking them off the tray in between |
 | An agreed list of defects that must be caught | Agree on the smallest one with quality control, then test exactly that |
 | People for the review. About 50 to 70 of every 1,000 good parts would be held, estimated from fewer than 100 parts | Agree on who checks them, then count again on the first 1,000 real parts |
-| Scanner trigger and a signal to a reject gate | Keep the program running as a service, so the model is loaded only once |
+| Scanner trigger and a signal to a reject gate | The program can already [run all the time](docs/usage.md#running-all-the-time-at-a-station) and answer each scan at once; connect both signals to it |
 | Speed for the station. Computing alone allows about 270 `cable_gland` per minute, six per frame | Get the required time per part, then measure on the target computer |
 | Watching for drift from tool wear or a moved scanner | Check one reference part every shift and plot its score |
 
@@ -123,7 +123,7 @@ The program judges scans that are already saved as files. Roughly in this order:
 
 The realistic first use is a sampling station or an extra check next to a human inspector. It is not ready to replace an inspector.
 
-The [other limitations](docs/results.md#limitations), such as dead pixels in the colour image and scratches on `dowel`, are in the detailed results.
+The [other limitations](docs/results.md#limitations), such as foreign objects lower than 4 mm and scratches on `dowel`, are in the detailed results.
 
 ## Repository
 

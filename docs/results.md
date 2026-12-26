@@ -60,11 +60,11 @@ The two columns use slightly different limits (0.351 mm, and 0.373 or 0.384 mm p
 | Noise, JPEG 90, sharpened, jagged edges | 91, 44, 33, 90 | 9, 9, 12, 9 | 3, 6, 4, 4 |
 | Eight other small changes, such as light, blur and resolution | 6–12 | 7–10 | 3–6 |
 | Strong noise, JPEG 70 | 91, 74 | 7, 8 | 3, 4 |
-| 0.2% dead pixels | 91 | 54 | **38** |
+| 0.2% dead pixels, white | 91 | 54 | 38 without the repair below, **3** with it |
 
-Dead pixels still break it, so they must be repaired before the image reaches the program. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions, and one worn thread on 3 of them.
+More training did not help against dead pixels, so the program now repairs them before the network looks: a pixel that differs clearly from all its neighbours but one is replaced by their median. With black dead pixels, all 91 good parts were held without the repair and 4 with it. On the original images nothing changes: the same 3 parts are held and no further real defect is missed. Three or more dead pixels that touch, or a dead row, are not repaired. One cut that is caught on the original image by a small margin is missed on 13 of the 17 changed versions, and one worn thread on 3 of them.
 
-**What did not work.** Two approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images, and a network trained only on simulated damage. The network failed both rounds, because its result changed too much from one training run to the next. The full record, in Vietnamese, is in [docs/thu-nghiem](thu-nghiem/).
+**What did not work.** Three approaches were dropped because they failed limits that had been fixed beforehand: PatchCore (anomalib) on the colour images; a network trained only on simulated damage, which failed both rounds because its result changed too much from one training run to the next; and an exact projection from 3D points to pixels in place of the simpler affine one. The exact projection cut the misses of the shape check on `cable_gland` from 34 to 28, but it missed one more `dowel` defect, made `cable_gland` fail the test with several parts in one frame, and changed nothing once colour is used. The full record, in Vietnamese, is in [docs/thu-nghiem](thu-nghiem/).
 
 ## `dowel`
 
@@ -150,7 +150,7 @@ Laptop with a Ryzen 7 5800H, no graphics card, including reading the files but n
 | `cable_gland`, shape | 0.15 s | 0.93 s | 4.3 s |
 | `cable_gland`, shape and colour | 0.21 s | **1.3–1.4 s** | 5.9 s |
 
-Loading the model takes another 0.5 s (`dowel`) to 2.4 s (`cable_gland` with colour), so a station should load it once and inspect many images. It uses up to 0.48 GB of memory, with six parts in the frame.
+Loading the model takes another 0.5 s (`dowel`) to 2.4 s (`cable_gland` with colour), so at a station the program [keeps running](usage.md#running-all-the-time-at-a-station) and loads it only once. It uses up to 0.48 GB of memory, with six parts in the frame.
 
 A Python reference of the shape check gives the same score as the C++ program, within 0.0001 mm, on all 711 scans compared, and refuses the same scans. The review limit exists only in the C++ program.
 
@@ -188,7 +188,7 @@ Four of the six good parts marked as defective do have a tiny speck, a frayed th
 - One view sees less than half of the outer surface; see [what one view misses](#what-one-view-misses).
 - Laboratory data, not factory data. The bad scans, the defects of known size and the frames with several parts are simulated or composed.
 - The network knows four kinds of real defects, made by hand for the dataset. Of other kinds, only simulated dents and bumps have been tested, and most of the shallow ones pass.
-- The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size. It does not detect dead pixels, which make the network hold most good parts.
+- The network copes with the poorer images listed above, but those were made by software; a real camera can differ in other ways. The program detects images that are too dark, too bright or the wrong size, and repairs single dead pixels, but not larger dead spots or a dead row.
 - The answer of the network is not fully stable near its limit. Moving the image by one pixel changed the answer for 3 of 91 good parts and for 1 of 85 defects, the cut mentioned above.
 - `dowel` uses shape only, so scratches and colour defects are missed.
 - Each new product needs its own good parts and its own input limits.
