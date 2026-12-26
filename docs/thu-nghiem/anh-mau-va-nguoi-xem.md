@@ -722,3 +722,43 @@ Dời ô ảnh một pixel theo bốn hướng, giữ nguyên ngưỡng:
 Có con điểm nhảy từ 0,004 tới 0,66 chỉ vì một pixel. Chuyện này có từ trước, không phải do ô nhỏ. 84 lỗi còn lại không đổi ở hướng nào.
 Hệ quả: `cut/017` không được coi là chắc chắn bắt được, nên số để dẫn là sót 1–2/87. Hướng sửa có thể thử sau: cho mạng nhìn hai ba lần, mỗi
 lần lệch một chút, rồi lấy trung bình; đổi lại thì chậm hơn.
+
+## 13. Khớp hình bằng một phần tư số điểm
+
+### Vì sao
+
+Sáu `cable_gland`, chỉ đo hình dạng, mất 1,5 s. Trong phần khớp tinh, 74% thời gian CPU là khớp hình (ICP) với 20 mẫu. Bản nháp chỉ
+dùng một phần số điểm **lúc khớp**, phép đo sau đó vẫn dùng đủ điểm. Thử trên mẫu tốt của `validation`:
+
+| Điểm dùng để khớp | 6 `cable_gland` | 6 `dowel` | Điểm số lệch, mốc 95% (`cable_gland`, `dowel`) |
+|---|---|---|---|
+| Tất cả (nay) | 1,52 s | 0,64 s | |
+| 1/2 | 1,10 s | | 0,011 và 0,010 mm |
+| **1/4 (chọn)** | **0,97 s** | **0,54 s** | 0,017 và 0,009 mm |
+| 1/8 | 0,89 s | | 0,014 và 0,010 mm |
+| Gộp điểm theo ô 1 mm | 1,06 s | | 0,017 và 0,034 mm |
+
+Chọn 1/4: từ 1/8 trở đi chỉ nhanh thêm 0,08 s. Mức lệch cỡ sai số khi đo lại cùng một con (0,012–0,022 mm).
+
+### Mức đạt (chốt trước khi sửa code)
+
+| # | Điều kiện | Mức | Nay | Lấy từ đâu |
+|---|---|---|---|---|
+| 1 | 6 `cable_gland` có ảnh màu, đo xen kẽ bản cũ và mới | ≤ 1,6 s | 2,0 s | ước tính 1,45 s, thêm 10% |
+| 2 | `speed_gate` cho từng sản phẩm, trên lỗi giả và mẫu tốt của `train` | nhận | | quy tắc cũ: bắt lỗi giảm ≤ 2 điểm %, giữ nhầm tăng ≤ 3 điểm % |
+| 3 | `dowel`, bộ `test`: lỗi ra `OK`; hàng tốt không ra `OK` | ≤ 3/104; ≤ 4/26 | 3; 1 | không được kém đi. Hiện không con nào nằm trong ±0,02 mm quanh ngưỡng |
+| 4 | Sáu mạng của cổng, ảnh gốc: lỗi ra `OK`; mẫu tốt bị giữ mỗi nửa | ≤ 2/87; ≤ 5/21 | 1; 2 và 1 | `cut/017` vốn đã lúc bắt lúc sót |
+| 5 | Như trên, từng kiểu trong 12 kiểu ảnh kém nhẹ | ≤ 3/87; ≤ 18/91 | 2; 13 | như mục 12 của bản ghi |
+| 6 | C++ và Python: lệch điểm; kết luận | ≤ 0,001 mm; giống hệt | 0,0001 | 0,001 mm bằng khoảng 1% khoảng cách giữa hai ngưỡng |
+| 7 | Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | 2 | như mục 12 của bản ghi |
+
+`cable_gland` chỉ đo hình dạng (nay sót 30/87) chỉ công bố, không có mức: 12 lỗi nằm trong ±0,02 mm quanh ngưỡng, nên số này
+chắc chắn sẽ nhảy.
+
+Trượt mức nào thì dừng và giữ bản cũ. Bộ ảnh `test` được dùng thêm một lần, chỉ để kiểm tra rằng kết quả không kém đi; không tham số
+nào được chọn từ đó.
+
+### Đã thử và bỏ: cho mạng nhìn vài lần để ổn định hơn
+
+91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
+mạng nhìn hai lần hoặc bốn lần rồi lấy trung bình: vẫn 4. Không cách nào giảm được số con đổi kết luận.
