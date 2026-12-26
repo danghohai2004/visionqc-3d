@@ -39,10 +39,21 @@ có thể tình cờ giống một mẫu, nên lấy càng nhiều mẫu không 
 
 **Vì sao là 20?**
 Bản đầu dùng 7. Tôi đo lại trên các mẫu `train` không dùng làm tham chiếu, mỗi mức dùng
-ngưỡng 95% của chính nó (bảng đầy đủ trong README). Mức 7 bắt được 79/120 lỗi giả, mức
+ngưỡng 95% của chính nó. Mức 7 bắt được 79/120 lỗi giả, mức
 20 bắt được 111/120, mức 48 giảm còn 104/120. Từ 12 đến 30 gần như nhau về số lỗi bắt
 được; tôi chọn 20 vì khi xoay sản phẩm 180° điểm chỉ đổi tối đa 0,06 mm, trong khi mức
 12 đổi tới 0,31 mm. Cái giá là thời gian tăng gấp đôi trên một nhân.
+
+| Số mẫu | Ngưỡng (mm) | Bắt được | Điểm đổi nhiều nhất khi xoay 180° |
+|---|---|---|---|
+| 7 (bản đầu) | 0,503 | 79/120 | 0,168 mm |
+| 12 | 0,377 | 110/120 | 0,306 mm |
+| 16 | 0,341 | 109/120 | 0,072 mm |
+| **20** | 0,307 | 111/120 | 0,060 mm |
+| 30 | 0,297 | 109/120 | 0,068 mm |
+| 48 | 0,274 | 104/120 | 0,030 mm |
+
+80 mẫu tốt để đặt ngưỡng, và 40 mẫu khác cho mỗi loại lỗi giả: lõm 1 mm Ø 3 và Ø 4 mm, khuyết Ø 2,5 mm.
 
 **Vì sao không dùng RANSAC để tìm mặt nền?**
 Tôi đã dùng. RANSAC của Open3D chạy đa luồng nên cho kết quả hơi khác nhau mỗi lần

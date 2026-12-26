@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 
 namespace visionqc {
@@ -15,6 +16,8 @@ namespace {
 constexpr std::size_t kClusterMinPoints = 8;
 constexpr int kIcpIterations = 30;
 constexpr double kIcpTolerance = 1e-6;
+constexpr int kBeside = 8;  // số điểm kề bên được xét ở mỗi bước đi trong bảng tra
+constexpr double kMaxTableCells = 5e7;  // 200 MB; sản phẩm thật cần dưới 2 triệu ô
 
 // Fit z = ax + by + c, loại dần điểm xa: nền chiếm đa số điểm nên là đủ.
 Eigen::Vector3d fit_ground(const Points& points) {
@@ -53,42 +56,122 @@ Eigen::Vector3d fit_ground(const Points& points) {
 }
 
 // DBSCAN trên hình chiếu xuống nền, để thành đứng không tách vật làm đôi.
+//
+// Mặt nền chia thành ô có đường chéo bằng bán kính gom cụm: các điểm chung ô chắc chắn là
+// hàng xóm của nhau, nên chỉ phải so từng điểm ở những ô thưa và giữa các ô cạnh nhau. Kết
+// quả đúng bằng DBSCAN tìm hàng xóm của từng điểm, kể cả thứ tự cụm.
+class Clustering {
+public:
+    Clustering(const Points& points, const std::vector<int>& raised, double radius)
+        : points_(points), raised_(raised), squared_(radius * radius) {
+        const double side = radius / std::sqrt(2.0);
+        std::map<std::pair<double, double>, int> known;
+        cell_of_.reserve(raised.size());
+        for (std::size_t i = 0; i < raised.size(); ++i) {
+            const std::pair key{std::floor(points(0, raised[i]) / side),
+                                std::floor(points(1, raised[i]) / side)};
+            const auto [place, added] = known.try_emplace(key, int(members_.size()));
+            if (added) members_.emplace_back();
+            members_[place->second].push_back(int(i));
+            cell_of_.push_back(place->second);
+        }
+        around_.resize(members_.size());
+        for (const auto& [key, cell] : known) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                for (int dy = -2; dy <= 2; ++dy) {
+                    const auto place = known.find({key.first + dx, key.second + dy});
+                    if (place != known.end()) around_[cell].push_back(place->second);
+                }
+            }
+        }
+    }
+
+    // Số thứ tự cụm của từng điểm, −1 là điểm nhiễu.
+    std::vector<int> labels() const {
+        const std::vector<char> core = core_points();
+        std::vector<int> parent(members_.size());
+        std::iota(parent.begin(), parent.end(), 0);
+        const auto root = [&](int cell) {
+            while (parent[cell] != cell) cell = parent[cell] = parent[parent[cell]];
+            return cell;
+        };
+        for (std::size_t cell = 0; cell < members_.size(); ++cell) {
+            for (const int other : around_[cell]) {
+                const int here = root(int(cell)), there = root(other);
+                if (here != there && touching(int(cell), other, core)) parent[there] = here;
+            }
+        }
+        std::vector<int> label(raised_.size(), -1), cluster(members_.size(), -1);
+        int count = 0;
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            if (!core[i]) continue;
+            int& number = cluster[root(cell_of_[i])];
+            if (number < 0) number = count++;
+            label[i] = number;
+        }
+        // Điểm rìa: có hàng xóm trong cụm nhưng tự nó không đủ hàng xóm để cụm lan tiếp.
+        for (std::size_t i = 0; i < label.size(); ++i) {
+            if (core[i]) continue;
+            for (const int other : around_[cell_of_[i]]) {
+                for (const int k : members_[other]) {
+                    if (core[k] && near(int(i), k) && (label[i] < 0 || label[k] < label[i])) {
+                        label[i] = label[k];
+                    }
+                }
+            }
+        }
+        return label;
+    }
+
+private:
+    bool near(int a, int b) const {
+        return (points_.col(raised_[a]) - points_.col(raised_[b])).head<2>().squaredNorm() <
+               squared_;
+    }
+
+    std::vector<char> core_points() const {
+        std::vector<char> core(raised_.size(), 0);
+        for (std::size_t i = 0; i < core.size(); ++i) {
+            std::size_t found = members_[cell_of_[i]].size();
+            for (const int other : around_[cell_of_[i]]) {
+                if (found >= kClusterMinPoints) break;
+                if (other == cell_of_[i]) continue;
+                for (const int k : members_[other]) found += near(int(i), k);
+            }
+            core[i] = found >= kClusterMinPoints;
+        }
+        return core;
+    }
+
+    bool touching(int cell, int other, const std::vector<char>& core) const {
+        for (const int a : members_[cell]) {
+            if (!core[a]) continue;
+            for (const int b : members_[other]) {
+                if (core[b] && near(a, b)) return true;
+            }
+        }
+        return false;
+    }
+
+    const Points& points_;
+    const std::vector<int>& raised_;
+    double squared_;
+    std::vector<int> cell_of_;               // ô của từng điểm
+    std::vector<std::vector<int>> members_;  // các điểm của từng ô
+    std::vector<std::vector<int>> around_;   // các ô đủ gần, gồm cả chính nó
+};
+
 std::vector<std::vector<int>> cluster_raised(const Points& points, const Limits& limits) {
     std::vector<int> raised;
     for (Eigen::Index i = 0; i < points.cols(); ++i) {
         if (points(2, i) > limits.min_height_mm) raised.push_back(static_cast<int>(i));
     }
-    if (raised.empty()) return {};
-    Points footprint = select(points, raised);
-    footprint.row(2).setZero();
-    const NearestNeighbor tree(footprint);
-
-    constexpr int kUnseen = -2, kNoise = -1;
-    std::vector<int> label(raised.size(), kUnseen);
+    const std::vector<int> label = Clustering(points, raised, limits.cluster_radius_mm).labels();
     std::vector<std::vector<int>> clusters;
-    for (std::size_t seed = 0; seed < raised.size(); ++seed) {
-        if (label[seed] != kUnseen) continue;
-        std::vector<int> queue = tree.within(footprint.col(seed), limits.cluster_radius_mm);
-        if (queue.size() < kClusterMinPoints) {
-            label[seed] = kNoise;
-            continue;
-        }
-        const int current = static_cast<int>(clusters.size());
-        label[seed] = current;
-        for (std::size_t next = 0; next < queue.size(); ++next) {
-            const int i = queue[next];
-            if (label[i] == kNoise) label[i] = current;
-            if (label[i] != kUnseen) continue;
-            label[i] = current;
-            const std::vector<int> around = tree.within(footprint.col(i), limits.cluster_radius_mm);
-            if (around.size() >= kClusterMinPoints) {
-                queue.insert(queue.end(), around.begin(), around.end());
-            }
-        }
-        clusters.emplace_back();
-    }
     for (std::size_t i = 0; i < raised.size(); ++i) {
-        if (label[i] >= 0) clusters[label[i]].push_back(raised[i]);
+        if (label[i] < 0) continue;
+        if (std::size_t(label[i]) >= clusters.size()) clusters.resize(label[i] + 1);
+        clusters[label[i]].push_back(raised[i]);
     }
     std::stable_sort(clusters.begin(), clusters.end(),
                      [](const auto& a, const auto& b) { return a.size() > b.size(); });
@@ -107,6 +190,25 @@ flann::SearchParams exact_search() {
 flann::Matrix<double> view(const Points& points) {
     return {const_cast<double*>(points.data()), std::size_t(points.cols()), 3};
 }
+
+// Giữ điểm gần nhất trong số các điểm gần hơn một giới hạn cho trước.
+class Closest final : public flann::ResultSet<double> {
+public:
+    explicit Closest(double squared_limit) : squared_(squared_limit) {}
+
+    bool full() const override { return true; }
+    void addPoint(double squared, std::size_t index) override {
+        if (squared >= squared_) return;
+        squared_ = squared;
+        index_ = int(index);
+    }
+    double worstDist() const override { return squared_; }
+    int index() const { return index_; }
+
+private:
+    double squared_;
+    int index_ = -1;
+};
 
 }  // namespace
 
@@ -132,21 +234,95 @@ NearestNeighbor::NearestNeighbor(Points points) {
 
 const Points& NearestNeighbor::points() const { return tree_->points; }
 
-NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries) const {
+NearestNeighbor::Matches NearestNeighbor::nearest(const Points& queries, double limit) const {
     const std::size_t count = queries.cols();
     Matches out{std::vector<int>(count), std::vector<double>(count)};
-    if (count == 0) return out;
-    flann::Matrix<int> index(out.index.data(), count, 1);
-    flann::Matrix<double> squared(out.squared.data(), count, 1);
-    tree_->index.knnSearch(view(queries), index, squared, 1, exact_search());
+    const flann::SearchParams search = exact_search();
+    for (std::size_t i = 0; i < count; ++i) {
+        Closest closest(limit * limit);
+        tree_->index.findNeighbors(closest, queries.col(Eigen::Index(i)).data(), search);
+        out.index[i] = closest.index();
+        out.squared[i] = closest.index() < 0 ? std::numeric_limits<double>::infinity()
+                                             : closest.worstDist();
+    }
     return out;
 }
 
-std::vector<int> NearestNeighbor::within(const Eigen::Vector3d& query, double radius) const {
-    std::vector<std::vector<int>> index;
+std::vector<int> NearestNeighbor::beside(int count) const {
+    const std::size_t total = points().cols();
+    std::vector<std::vector<int>> found;
     std::vector<std::vector<double>> squared;
-    tree_->index.radiusSearch(view(query), index, squared, float(radius * radius), exact_search());
-    return std::move(index[0]);
+    // Lấy dư một điểm, vì điểm gần nhất của mỗi điểm là chính nó.
+    tree_->index.knnSearch(view(points()), found, squared,
+                           std::min(std::size_t(count) + 1, total), exact_search());
+    std::vector<int> out;
+    out.reserve(total * count);
+    for (std::size_t i = 0; i < total; ++i) {
+        found[i].erase(std::remove(found[i].begin(), found[i].end(), int(i)), found[i].end());
+        found[i].resize(count, int(i));
+        out.insert(out.end(), found[i].begin(), found[i].end());
+    }
+    return out;
+}
+
+NearestTable::NearestTable(const NearestNeighbor& cloud, double cell_mm, double reach_mm)
+    : cloud_(cloud), cell_(cell_mm) {
+    const Eigen::Vector3d low = points().rowwise().minCoeff().array() - reach_mm;
+    const Eigen::Vector3d high = points().rowwise().maxCoeff().array() + reach_mm;
+    const Eigen::Array3d count = ((high - low) / cell_).array().floor() + 1;
+    if (!(count.prod() <= kMaxTableCells)) {  // cả NaN và vô cùng
+        throw std::invalid_argument("Đám mây điểm quá rộng để lập bảng tra");
+    }
+    origin_ = low;
+    size_ = count.cast<int>();
+    std::vector<int> cells;
+    cells.reserve(std::size_t(size_.prod()));
+    // Điểm hỏi cách đám mây tới `reach` thì tâm ô của nó cách thêm tối đa nửa đường chéo.
+    const double limit = reach_mm + cell_ * std::sqrt(3.0) / 2 + 1e-9;
+    Points centers(3, size_.x());
+    for (int z = 0; z < size_.z(); ++z) {
+        for (int y = 0; y < size_.y(); ++y) {
+            for (int x = 0; x < size_.x(); ++x) {
+                centers.col(x) = origin_ + Eigen::Vector3d(x + 0.5, y + 0.5, z + 0.5) * cell_;
+            }
+            const std::vector<int> row = cloud_.nearest(centers, limit).index;
+            cells.insert(cells.end(), row.begin(), row.end());
+        }
+    }
+    cells_ = std::make_shared<const std::vector<int>>(std::move(cells));
+    beside_ = std::make_shared<const std::vector<int>>(cloud_.beside(kBeside));
+}
+
+NearestNeighbor::Matches NearestTable::nearest(const Points& queries, double limit) const {
+    const std::size_t count = queries.cols();
+    NearestNeighbor::Matches out{
+        std::vector<int>(count, -1),
+        std::vector<double>(count, std::numeric_limits<double>::infinity())};
+    for (std::size_t i = 0; i < count; ++i) {
+        const Eigen::Vector3d query = queries.col(Eigen::Index(i));
+        const Eigen::Array3d cell = ((query - origin_) / cell_).array().floor();
+        // So trước khi đổi sang số nguyên: tọa độ quá lớn hoặc NaN không đổi được.
+        if (!(cell >= 0.0 && cell < size_.cast<double>()).all()) continue;
+        const Eigen::Array3i at = cell.cast<int>();
+        int index =
+            (*cells_)[(std::size_t(at.z()) * size_.y() + at.y()) * size_.x() + at.x()];
+        if (index < 0) continue;
+        double squared = (query - points().col(index)).squaredNorm();
+        for (int from = -1; from != index;) {
+            from = index;
+            const int* beside = beside_->data() + std::size_t(from) * kBeside;
+            for (int k = 0; k < kBeside; ++k) {
+                const double other = (query - points().col(beside[k])).squaredNorm();
+                if (other >= squared) continue;
+                squared = other;
+                index = beside[k];
+            }
+        }
+        if (squared >= limit * limit) continue;
+        out.index[i] = index;
+        out.squared[i] = squared;
+    }
+    return out;
 }
 
 Scene read_scene(const cv::Mat3f& xyz_m, const Limits& limits) {
@@ -209,7 +385,7 @@ Points downsample(const Points& points, double voxel) {
     return out;
 }
 
-Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double radius,
+Eigen::Matrix4d icp(const Points& source, const NearestTable& target, double radius,
                     const Eigen::Matrix4d& initial) {
     Eigen::Matrix4d pose = initial;
     Points moved = transform(pose, source);
@@ -217,11 +393,11 @@ Eigen::Matrix4d icp(const Points& source, const NearestNeighbor& target, double 
     double fitness = 0, rmse = 0;
     // Ghép mỗi điểm nguồn với điểm đích gần nhất trong bán kính cho phép.
     const auto match = [&]() -> Eigen::Index {
-        const NearestNeighbor::Matches found = target.nearest(moved);
+        const NearestNeighbor::Matches found = target.nearest(moved, radius);
         Eigen::Index count = 0;
         double error = 0;
         for (Eigen::Index i = 0; i < moved.cols(); ++i) {
-            if (found.squared[i] >= radius * radius) continue;
+            if (found.index[i] < 0) continue;  // không có điểm nào trong bán kính
             from.col(count) = moved.col(i);
             to.col(count++) = target.points().col(found.index[i]);
             error += found.squared[i];

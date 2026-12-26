@@ -2,10 +2,12 @@
 
 import csv
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
 import tifffile
+from PIL import Image
 
 from scenes import make_scene
 from visionqc import cpp_engine
@@ -16,10 +18,18 @@ pytestmark = pytest.mark.skipif(
     not cpp_engine.BINARY.exists(), reason="chưa build chương trình C++ (xem README)"
 )
 THRESHOLD = 0.5
+DATA = Path(__file__).resolve().parents[1] / "cpp/tests/data"
+MARKER = cpp_engine.NetworkModel(DATA / "marker.onnx", 0.5, 40.0, 220.0, 144)  # chỉ nghi ngờ pixel đỏ
+RED, YELLOW, GREY = (255, 0, 0), (255, 255, 0), 120
+REJECT = 0.9  # vết lõm 0,8 mm nằm giữa hai ngưỡng, vết lõm 2 mm vượt cả hai
 
 
 def _dent(height, u, v):
     height[np.hypot(u + 8, v) < 2.5] -= 2.0
+
+
+def _shallow_dent(height, u, v):
+    height[np.hypot(u + 8, v) < 2.5] -= 0.8
 
 
 def _empty(height, u, v):
@@ -31,6 +41,7 @@ def parts(tmp_path_factory):
     folder = tmp_path_factory.mktemp("parts")
     scenes = {
         "good": make_scene(40),
+        "near": make_scene(0, _shallow_dent),
         "dent": make_scene(0, _dent),
         "empty": make_scene(0, _empty),
         "ref0": make_scene(0),
@@ -42,11 +53,59 @@ def parts(tmp_path_factory):
     cpp_engine.build_model(
         folder / "model.yml.gz", [folder / "ref0.tiff", folder / "ref5.tiff"], 7
     )
+    cpp_engine.build_model(
+        folder / "careful.yml.gz",
+        [folder / "ref0.tiff", folder / "ref5.tiff"],
+        7,
+        threshold=REJECT,
+        review=THRESHOLD,
+    )
     return folder
 
 
-def _exit_code(parts, *names, threshold="0.5", extra=()):
-    command = [cpp_engine.BINARY, "inspect", "--model", parts / "model.yml.gz"]
+@pytest.fixture(scope="module")
+def coloured(parts, tmp_path_factory):
+    """Mô hình có mạng, và hai thư mục đều có 000.tiff: chỉ ảnh màu của "marked" có đốm đỏ."""
+    folder = tmp_path_factory.mktemp("coloured")
+    for name, scene, spot in (
+        ("clean", make_scene(), None),
+        ("marked", make_scene(), (slice(94, 106), slice(130, 142))),
+        ("dented", make_scene(0, _dent), (slice(94, 106), slice(130, 142))),
+    ):
+        image = np.full((200, 200, 3), GREY, np.uint8)
+        if spot:
+            image[spot] = RED
+        for kind in ("xyz", "rgb"):
+            (folder / name / kind).mkdir(parents=True)
+        tifffile.imwrite(folder / name / "xyz/000.tiff", scene, photometric="rgb")
+        Image.fromarray(image).save(folder / name / "rgb/000.png")
+    cpp_engine.build_model(
+        folder / "model.yml.gz",
+        [parts / "ref0.tiff", parts / "ref5.tiff"],
+        7,
+        threshold=THRESHOLD,
+        network=MARKER,
+    )
+    return folder
+
+
+def _look(coloured, name, *extra, model="model.yml.gz", rgb=True) -> int:
+    command = [cpp_engine.BINARY, "inspect", "--model", coloured / model, *extra]
+    if rgb:
+        command += ["--rgb-dir", coloured / name / "rgb"]
+    return subprocess.run(
+        [*command, coloured / name / "xyz/000.tiff"], capture_output=True
+    ).returncode
+
+
+def _ring(picture: np.ndarray, colour: tuple[int, int, int]) -> np.ndarray:
+    """Tâm (hàng, cột) trên ảnh gốc của các pixel đúng màu ``colour``; rỗng nếu không có."""
+    where = np.argwhere((picture == colour).all(axis=-1))
+    return where.mean(axis=0) / 2 if len(where) else where
+
+
+def _exit_code(parts, *names, threshold="0.5", extra=(), model="model.yml.gz"):
+    command = [cpp_engine.BINARY, "inspect", "--model", parts / model]
     if threshold:
         command += ["--threshold", threshold]
     files = [parts / f"{name}.tiff" for name in names]
@@ -54,15 +113,44 @@ def _exit_code(parts, *names, threshold="0.5", extra=()):
 
 
 def test_exit_code_tells_the_worst_verdict(parts) -> None:
-    assert _exit_code(parts, "good") == 0
-    assert _exit_code(parts, "good", "dent") == 1
-    assert _exit_code(parts, "dent", "empty", "good") == 2
-    assert _exit_code(parts, "empty", "broken", "good") == 3
+    careful = {"threshold": "", "model": "careful.yml.gz"}
+    assert _exit_code(parts, "good", **careful) == 0
+    assert _exit_code(parts, "good", "near", **careful) == 1
+    assert _exit_code(parts, "near", "dent", "good", **careful) == 2
+    assert _exit_code(parts, "dent", "empty", "near", **careful) == 3
+    assert _exit_code(parts, "empty", "broken", "good", **careful) == 4
+
+
+def test_threshold_below_the_review_limit_is_an_error(parts) -> None:
+    careful = {"model": "careful.yml.gz"}
+    assert _exit_code(parts, "good", threshold="0.6", **careful) == 0
+    assert _exit_code(parts, "good", threshold="0.4", **careful) == 4
+
+
+@pytest.mark.parametrize("review", ["0.6", "0", "nan", "0,1"])
+def test_model_with_a_bad_review_limit_is_not_written(parts, tmp_path, review) -> None:
+    out = tmp_path / "m.yml"
+    command = [cpp_engine.BINARY, "build-model", "--out", out, "--threshold", "0.5"]
+    done = subprocess.run(
+        [*command, "--review-mm", review, parts / "ref0.tiff"], capture_output=True
+    )
+
+    assert done.returncode == 4 and not out.exists()
+
+
+def test_review_reaches_python_with_its_location(parts) -> None:
+    [near, dent] = cpp_engine.inspect_files(
+        [parts / "near.tiff", parts / "dent.tiff"], parts / "careful.yml.gz", REJECT, 1
+    )
+
+    assert (near["verdict"], near["reason"]) == ("REVIEW", "near_limit")
+    assert THRESHOLD < near["score"] <= REJECT and near["defects"]
+    assert (dent["verdict"], dent["reason"]) == ("NG", "deviation")
 
 
 @pytest.mark.parametrize("threshold", ["", "0", "-1", "nan", "inf", "0,5", "0.5mm"])
 def test_refuses_to_judge_without_a_valid_threshold(parts, threshold) -> None:
-    assert _exit_code(parts, "good", threshold=threshold) == 3
+    assert _exit_code(parts, "good", threshold=threshold) == 4
 
 
 def test_default_template_count_is_the_same_as_python(parts, tmp_path) -> None:
@@ -102,8 +190,20 @@ def test_log_is_appended_and_records_failures(parts, tmp_path) -> None:
     assert [row["verdict"] for row in rows] == ["OK", "ERROR"]
 
 
+def test_log_of_an_older_version_is_not_mixed(parts, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    for old in (
+        "file,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap\n",
+        "file,part,row,col,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap\n",
+    ):
+        log.write_text(old)
+
+        assert _exit_code(parts, "good", extra=["--log", log]) == 4
+        assert log.read_text() == old
+
+
 def test_unwritable_log_is_an_error(parts, tmp_path) -> None:
-    assert _exit_code(parts, "good", extra=["--log", tmp_path / "no" / "log.csv"]) == 3
+    assert _exit_code(parts, "good", extra=["--log", tmp_path / "no" / "log.csv"]) == 4
 
 
 def test_same_file_name_does_not_overwrite_heatmap(parts, tmp_path) -> None:
@@ -147,6 +247,135 @@ def test_matches_python_for_every_axis_direction(parts, tmp_path, angle) -> None
 
     expected = inspect(xyz, templates, THRESHOLD).score_mm
     assert result["score"] == pytest.approx(expected, abs=1e-4)
+
+
+def test_mark_on_the_part_is_sent_to_a_person(coloured, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    assert _look(coloured, "clean", "--log", log, "--heatmap-dir", tmp_path) == 0
+    assert _look(coloured, "marked", "--log", log, "--heatmap-dir", tmp_path) == 1
+
+    clean, marked = csv.DictReader(log.open(encoding="utf-8"))
+    assert float(clean["appearance"]) < 0.01 and clean["defects"] == ""
+    assert (marked["verdict"], marked["reason"]) == ("REVIEW", "appearance")
+    row, col, peak, size, kind = marked["defects"].split(":")
+    assert kind == "appearance" and float(peak) == pytest.approx(0.993, abs=0.001)
+    assert 94 <= int(row) < 106 and 130 <= int(col) < 142
+    assert float(size) == pytest.approx(3.4, abs=0.3)  # hình vuông cạnh 3 mm
+
+    # Cả hai file đều tên 000: ảnh của lần sau không được đè ảnh của lần trước.
+    before, after = (
+        np.asarray(Image.open(tmp_path / f"{name}_colour.png")) for name in ("000", "000_2")
+    )
+    assert after.shape == (400, 400, 3)
+    assert not len(_ring(before, YELLOW))
+    assert _ring(after, YELLOW) == pytest.approx([int(row), int(col)], abs=1)
+
+
+def test_shape_defect_is_circled_in_red(coloured, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    assert _look(coloured, "dented", "--log", log, "--heatmap-dir", tmp_path) == 2
+
+    [row] = csv.DictReader(log.open(encoding="utf-8"))
+    kinds = [defect.split(":")[-1] for defect in row["defects"].split(";")]
+    assert kinds == ["shape", "appearance"]
+    picture = np.asarray(Image.open(tmp_path / "000_colour.png"))
+    dent, mark = ([int(v) for v in item.split(":")[:2]] for item in row["defects"].split(";"))
+    ring = np.argwhere((picture == RED).all(axis=-1))
+    ring = ring[~((ring >= [188, 260]) & (ring < [212, 284])).all(axis=-1)]  # trừ đốm đỏ trên vật
+    assert np.hypot(*(ring - 2 * np.array(dent)).T).min() == pytest.approx(24, abs=2)
+    assert _ring(picture, YELLOW) == pytest.approx(mark, abs=1)
+
+
+def test_network_model_and_colour_images_go_together(coloured, parts, tmp_path) -> None:
+    log = tmp_path / "log.csv"
+    assert _look(coloured, "clean", "--log", log, rgb=False) == 4
+    plain = [cpp_engine.BINARY, "inspect", "--model", parts / "careful.yml.gz"]
+    done = subprocess.run(
+        [*plain, "--rgb-dir", coloured / "clean/rgb", coloured / "clean/xyz/000.tiff"],
+        capture_output=True,
+    )
+    assert done.returncode == 4
+    assert not log.exists()  # dùng sai thì dừng ngay, không ghi dòng nào
+
+
+def test_missing_colour_image_does_not_stop_the_batch(coloured, tmp_path) -> None:
+    lonely, log = tmp_path / "001.tiff", tmp_path / "log.csv"
+    lonely.write_bytes((coloured / "marked/xyz/000.tiff").read_bytes())
+
+    assert _look(coloured, "marked", "--log", log, lonely) == 4
+
+    rows = list(csv.DictReader(log.open(encoding="utf-8")))
+    assert [row["verdict"] for row in rows] == ["ERROR", "REVIEW"]
+
+
+def _network_options(**changes) -> list:
+    options = {
+        "--network": MARKER.onnx,
+        "--review-network": MARKER.review,
+        "--brightness-min": MARKER.brightness_min,
+        "--brightness-max": MARKER.brightness_max,
+        "--network-tile": MARKER.tile,
+    } | {f"--{name.replace('_', '-')}": value for name, value in changes.items()}
+    return [str(word) for pair in options.items() if pair[1] is not None for word in pair]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        *({name: None} for name in ("network", "review_network", "brightness_min", "brightness_max", "network_tile")),
+        {"review_network": 1},
+        {"brightness_min": 230},
+        {"network_tile": 144.5},
+        {"network_tile": 208},  # lớn hơn ảnh
+        {"network": DATA / "nan.onnx"},
+        {"network": DATA / "make_data.py"},
+        {"network": DATA / "none.onnx"},
+    ],
+)
+def test_unusable_network_is_refused_when_building(parts, tmp_path, changes) -> None:
+    out = tmp_path / "m.yml"
+    command = [cpp_engine.BINARY, "build-model", "--out", out, "--threshold", "0.5"]
+    done = subprocess.run(
+        [*command, *_network_options(**changes), parts / "ref0.tiff"], capture_output=True
+    )
+
+    assert done.returncode == 4 and not out.exists()
+
+
+def test_references_of_different_sizes_cannot_teach_the_image_size(parts, tmp_path) -> None:
+    tifffile.imwrite(tmp_path / "wide.tiff", make_scene()[:-8], photometric="rgb")
+    out = tmp_path / "m.yml"
+    command = [cpp_engine.BINARY, "build-model", "--out", out, *_network_options()]
+    done = subprocess.run(
+        [*command, parts / "ref0.tiff", tmp_path / "wide.tiff"], capture_output=True
+    )
+
+    assert done.returncode == 4 and not out.exists()
+
+
+def test_same_name_in_two_folders_uses_the_right_colour(coloured) -> None:
+    names = ["marked", "clean", "marked", "dented", "clean"]
+
+    results = cpp_engine.inspect_files(
+        [coloured / name / "xyz/000.tiff" for name in names],
+        coloured / "model.yml.gz",
+        THRESHOLD,
+        workers=2,
+        rgb_paths=[coloured / name / "rgb/000.png" for name in names],
+    )
+
+    assert [r["verdict"] for r in results] == ["REVIEW", "OK", "REVIEW", "NG", "OK"]
+    assert [r["appearance"] > 0.9 for r in results] == [True, False, True, True, False]
+    assert [d["kind"] for d in results[3]["defects"]] == ["shape", "appearance"]
+
+
+def test_colour_image_must_belong_to_its_scan(coloured) -> None:
+    scan = coloured / "clean/xyz/000.tiff"
+    for wrong in ([], [coloured / "clean/rgb/001.png"], [coloured / "clean/rgb/000.jpg"]):
+        with pytest.raises(ValueError):
+            cpp_engine.inspect_files(
+                [scan], coloured / "model.yml.gz", THRESHOLD, 1, rgb_paths=wrong
+            )
 
 
 def test_unreadable_file_raises_instead_of_being_skipped(parts) -> None:

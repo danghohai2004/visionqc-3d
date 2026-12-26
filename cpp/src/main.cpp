@@ -1,9 +1,11 @@
-// Chương trình kiểm tra. Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi;
+// Chương trình kiểm tra. Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi;
 // nhiều file thì lấy mã cao nhất, nên 0 luôn có nghĩa là mọi file đều OK.
 #include "visionqc/model.hpp"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+
+#include <omp.h>
 
 #include <algorithm>
 #include <chrono>
@@ -21,15 +23,23 @@ using namespace visionqc;
 
 namespace {
 
-constexpr int kError = 3;
+constexpr int kError = 4;
+constexpr const char* kLogHeader =
+    "file,part,row,col,verdict,reason,score_mm,appearance,threshold_mm,defects,seconds,heatmap";
 constexpr const char* kUsage =
     "Cách dùng:\n"
     "  visionqc build-model --out <mô hình.yml.gz> [--threshold <mm>] [--nearest <n>]\n"
     "                       [--cluster-radius <mm>] [--max-missing <tỉ lệ>]\n"
-    "                       [--min-height <mm>] <xyz.tiff...>\n"
+    "                       [--min-height <mm>] [--review-mm <mm>]\n"
+    "                       [--network <mạng.onnx> --review-network <0–1>\n"
+    "                        --brightness-min <x> --brightness-max <x>\n"
+    "                        --network-tile <pixel>] <xyz.tiff...>\n"
     "  visionqc inspect --model <mô hình.yml.gz> [--threshold <mm>] [--log <file.csv>]\n"
-    "                   [--heatmap-dir <thư mục>] <xyz.tiff...>\n"
-    "Mã thoát: 0 OK, 1 NG, 2 không đo được, 3 lỗi (nhiều file: lấy mã cao nhất)\n";
+    "                   [--rgb-dir <thư mục>] [--heatmap-dir <thư mục>] [--multi] <xyz.tiff...>\n"
+    "  --rgb-dir: nơi có ảnh màu <tên file XYZ>.png; phải có khi mô hình có mạng\n"
+    "  --multi: ảnh có nhiều sản phẩm nằm rời nhau, mỗi sản phẩm một kết luận\n"
+    "Mã thoát: 0 OK, 1 cần người xem, 2 NG, 3 không đo được, 4 lỗi\n"
+    "          (nhiều file: lấy mã cao nhất)\n";
 
 struct Arguments {
     std::map<std::string, std::string> options;
@@ -53,6 +63,8 @@ Arguments parse(int argc, char** argv, const std::vector<std::string>& allowed) 
             arguments.files.push_back(word);
         } else if (std::find(allowed.begin(), allowed.end(), word) == allowed.end()) {
             throw std::invalid_argument("Tham số lạ: " + word);
+        } else if (word == "--multi") {
+            arguments.options[word] = "1";
         } else if (++i == argc) {
             throw std::invalid_argument("Thiếu giá trị cho " + word);
         } else {
@@ -78,6 +90,14 @@ double to_number(const std::string& name, const std::string& text) {
     return value;
 }
 
+int to_whole_number(const std::string& name, const std::string& text) {
+    const double value = to_number(name, text);
+    if (value != std::floor(value) || value > 1e6) {
+        throw std::invalid_argument(name + " phải là số nguyên");
+    }
+    return int(value);
+}
+
 std::string quote(const std::string& text) {
     std::string out = "\"";
     for (const char c : text) out += c == '"' ? "\"\"" : std::string(1, c);
@@ -90,40 +110,123 @@ std::string format(const char* pattern, double value) {
     return buffer;
 }
 
-// Lưu bản đồ sai lệch (.tiff, mm) và ảnh khoanh lỗi (.png); không ghi đè ảnh cũ,
-// vì các thư mục khác nhau thường có file trùng tên (000.tiff).
-std::string save_heatmap(const fs::path& dir, const std::string& source,
-                         const Inspection& result, double threshold) {
-    const std::string stem = fs::path(source).stem().string();
-    fs::path target = dir / (stem + ".tiff");
-    for (int copy = 2; fs::exists(target); ++copy) {
-        target = dir / (stem + "_" + std::to_string(copy) + ".tiff");
-    }
-    cv::Mat1f heat;
-    result.heat.convertTo(heat, CV_32F);
+constexpr int kScale = 2;  // ảnh cho người xem được phóng gấp đôi
 
-    constexpr int kScale = 2;
+// Khoanh các vùng lỗi và ghi kết luận. Trên bản đồ sai lệch chỉ có lỗi hình dạng; trên ảnh
+// màu thì vòng đỏ là lỗi hình dạng, vòng vàng là chỗ mạng nghi ngờ.
+void annotate(cv::Mat3b& picture, const std::vector<PartResult>& parts, double threshold,
+              bool multi, bool is_colour) {
+    const cv::Scalar white(255, 255, 255), red(0, 0, 255), yellow(0, 255, 255);
+    const auto write = [&](const std::string& text, cv::Point at, double size) {
+        for (const auto& [colour, width] : {std::pair(cv::Scalar(0, 0, 0), 3), {white, 1}}) {
+            cv::putText(picture, text, at, cv::FONT_HERSHEY_SIMPLEX, size, colour, width, cv::LINE_AA);
+        }
+    };
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const Inspection& result = parts[i].inspection;
+        for (const Defect& defect : result.defects) {
+            const bool is_shape = defect.kind == DefectKind::Shape;
+            if (!is_shape && !is_colour) continue;
+            const cv::Point center(defect.col * kScale, defect.row * kScale);
+            // Hai loại hay trùng chỗ nhau, nên vòng vàng to hơn để không che vòng đỏ.
+            cv::circle(picture, center, is_shape ? 24 : 30, !is_colour ? white : is_shape ? red : yellow, 2);
+            if (is_shape) write(format("%.2f mm", defect.peak), center + cv::Point(28, 5), 0.5);
+        }
+        std::string text = to_string(result.verdict);
+        text += result.score_mm ? format("  %.2f", *result.score_mm) + format(" / %.2f mm", threshold)
+                                : "  " + result.reason;
+        if (result.appearance) text += format("  surface %.2f", *result.appearance);
+        if (multi) {
+            const cv::Point center(parts[i].col * kScale, parts[i].row * kScale);
+            write(std::to_string(i + 1) + "  " + text, center + cv::Point(-90, 0), 0.5);
+        } else {
+            write(text, {10, 24}, 0.7);
+        }
+    }
+}
+
+// Lưu bản đồ sai lệch (<tên>.tiff, mm), ảnh vẽ lại nó (<tên>.png) và, nếu có ảnh màu,
+// <tên>_colour.png. Không ghi đè ảnh cũ, vì các thư mục khác nhau thường có file trùng tên
+// (000.tiff). `parts` có ít nhất một vật đo được; `multi` thì đánh số từng vật.
+std::string save_pictures(const fs::path& dir, const std::string& source, const cv::Mat3b& bgr,
+                          const std::vector<PartResult>& parts, double threshold, bool multi) {
+    const std::string stem = fs::path(source).stem().string();
+    std::string name = stem;
+    const auto taken = [&](const char* ending) { return fs::exists(dir / (name + ending)); };
+    for (int copy = 2; taken(".tiff") || taken(".png") || taken("_colour.png"); ++copy) {
+        name = stem + "_" + std::to_string(copy);
+    }
+    const auto save = [&](const char* ending, const cv::Mat& image) {
+        const std::string path = (dir / (name + ending)).string();
+        // Mặc định OpenCV nén TIFF; 1 là không nén.
+        if (!cv::imwrite(path, image, {cv::IMWRITE_TIFF_COMPRESSION, 1})) {
+            throw std::runtime_error("Không ghi được ảnh " + path);
+        }
+        return path;
+    };
+    cv::Mat1d whole;
+    for (const PartResult& part : parts) {
+        const cv::Mat1d& heat = part.inspection.heat;
+        if (!heat.empty()) whole = whole.empty() ? heat.clone() : cv::Mat1d(cv::max(whole, heat));
+    }
     cv::Mat1b level;
-    result.heat.convertTo(level, CV_8U, 255.0 / (2.0 * threshold));
+    whole.convertTo(level, CV_8U, 255.0 / (2.0 * threshold));
     cv::Mat3b picture;
     cv::applyColorMap(level, picture, cv::COLORMAP_INFERNO);
     cv::resize(picture, picture, {}, kScale, kScale, cv::INTER_NEAREST);
-    const cv::Scalar white(255, 255, 255);
-    for (const Defect& defect : result.defects) {
-        const cv::Point center(defect.col * kScale, defect.row * kScale);
-        cv::circle(picture, center, 24, white, 1, cv::LINE_AA);
-        cv::putText(picture, format("%.2f mm", defect.peak_mm), center + cv::Point(28, 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.5, white, 1, cv::LINE_AA);
+    annotate(picture, parts, threshold, multi, false);
+    save(".png", picture);
+    if (!bgr.empty()) {
+        cv::resize(bgr, picture, {}, kScale, kScale);
+        annotate(picture, parts, threshold, multi, true);
+        save("_colour.png", picture);
     }
-    cv::putText(picture,
-                std::string(to_string(result.verdict)) + format("  %.2f", *result.score_mm) +
-                    format(" / %.2f mm", threshold),
-                {10, 24}, cv::FONT_HERSHEY_SIMPLEX, 0.7, white, 1, cv::LINE_AA);
-    if (!cv::imwrite(target.string(), heat, {cv::IMWRITE_TIFF_COMPRESSION, 1}) ||
-        !cv::imwrite(fs::path(target).replace_extension(".png").string(), picture)) {
-        throw std::runtime_error("Không ghi được ảnh " + target.string());
+    cv::Mat1f heat;
+    whole.convertTo(heat, CV_32F);
+    return save(".tiff", heat);
+}
+
+// Mở log để ghi tiếp. File của bản cũ có cột khác thì báo lỗi, không trộn hai kiểu cột.
+std::ofstream open_log(const std::string& path) {
+    const bool is_new = !fs::exists(path) || fs::file_size(path) == 0;
+    if (!is_new) {
+        std::string header;
+        std::getline(std::ifstream(path), header);
+        if (header != kLogHeader) {
+            throw std::runtime_error("Log " + path + " có các cột khác; hãy dùng file mới");
+        }
     }
-    return target.string();
+    std::ofstream log(path, std::ios::app);
+    if (is_new) log << kLogHeader << "\n";
+    if (!log.flush()) throw std::runtime_error("Không ghi được log " + path);
+    return log;
+}
+
+// Mạng và các giới hạn của nó phải đi cùng nhau. Cỡ ảnh lúc học lấy từ các mẫu tham chiếu.
+std::optional<Appearance> read_network(const Arguments& arguments) {
+    const char* names[] = {"--network", "--review-network", "--brightness-min", "--brightness-max",
+                           "--network-tile"};
+    if (std::none_of(std::begin(names), std::end(names),
+                     [&](const char* name) { return arguments.options.count(name); })) {
+        return {};
+    }
+    const std::string path = arguments.require("--network");
+    const auto number = [&](const char* name) { return to_number(name, arguments.require(name)); };
+    const double review = number("--review-network");
+    const double darkest = number("--brightness-min"), brightest = number("--brightness-max");
+    const int tile = to_whole_number("--network-tile", arguments.require("--network-tile"));
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("Không mở được " + path);
+    const cv::Size size = load_xyz(arguments.files.front()).size();
+    Appearance appearance{
+        SurfaceNetwork({std::istreambuf_iterator<char>(file), {}}), review, darkest, brightest, size,
+        tile};
+    check_appearance(appearance);
+    // Chạy thử: mạng không hợp với hai cỡ ảnh này thì phải biết ngay, không đợi tới trạm.
+    for (const cv::Size& seen : {size, cv::Size(tile, tile)}) {
+        appearance.network.probability(cv::Mat3b::zeros(seen), cv::Mat1d::zeros(seen));
+    }
+    return appearance;
 }
 
 int build_model(const Arguments& arguments) {
@@ -132,12 +235,14 @@ int build_model(const Arguments& arguments) {
     if (const std::string text = arguments.get("--threshold"); !text.empty()) {
         model.threshold_mm = to_number("--threshold", text);
     }
-    if (const std::string text = arguments.get("--nearest"); !text.empty()) {
-        const double value = to_number("--nearest", text);
-        if (value != std::floor(value) || value > 1e6) {
-            throw std::invalid_argument("--nearest phải là số nguyên");
+    if (const std::string text = arguments.get("--review-mm"); !text.empty()) {
+        model.review_mm = to_number("--review-mm", text);
+        if (model.threshold_mm && *model.review_mm > *model.threshold_mm) {
+            throw std::invalid_argument("--review-mm không được lớn hơn --threshold");
         }
-        model.nearest = int(value);
+    }
+    if (const std::string text = arguments.get("--nearest"); !text.empty()) {
+        model.nearest = to_whole_number("--nearest", text);
     }
     if (const std::string text = arguments.get("--cluster-radius"); !text.empty()) {
         model.limits.cluster_radius_mm = to_number("--cluster-radius", text);
@@ -148,9 +253,14 @@ int build_model(const Arguments& arguments) {
     if (const std::string text = arguments.get("--min-height"); !text.empty()) {
         model.limits.min_height_mm = to_number("--min-height", text);
     }
+    model.appearance = read_network(arguments);
     for (const std::string& file : arguments.files) {
         try {
-            model.templates.push_back(make_template(load_xyz(file), model.limits));
+            const cv::Mat3f xyz = load_xyz(file);
+            if (model.appearance && xyz.size() != model.appearance->image_size) {
+                throw std::invalid_argument("khác cỡ ảnh tham chiếu đầu tiên");
+            }
+            model.templates.push_back(make_template(xyz, model.limits));
         } catch (const std::invalid_argument& error) {
             throw std::runtime_error(file + ": " + error.what());
         }
@@ -168,52 +278,82 @@ int inspect_files(const Arguments& arguments) {
     if (!model.threshold_mm) {
         throw std::invalid_argument("Mô hình chưa có ngưỡng; hãy truyền --threshold <mm>");
     }
+    check_model(model);
+    const std::string rgb_dir = arguments.get("--rgb-dir");
+    if (model.appearance && rgb_dir.empty()) {
+        throw std::invalid_argument("Mô hình có mạng nhìn bề mặt; hãy truyền --rgb-dir <thư mục>");
+    }
+    if (!model.appearance && !rgb_dir.empty()) {
+        throw std::invalid_argument("Mô hình không có mạng nên không dùng được --rgb-dir");
+    }
     const std::string heatmap_dir = arguments.get("--heatmap-dir");
     if (!heatmap_dir.empty()) fs::create_directories(heatmap_dir);
-
+    const bool multi = !arguments.get("--multi").empty();
     std::ofstream log;
-    if (const std::string path = arguments.get("--log"); !path.empty()) {
-        const bool is_new = !fs::exists(path) || fs::file_size(path) == 0;
-        log.open(path, std::ios::app);
-        if (is_new) {
-            log << "file,verdict,reason,score_mm,threshold_mm,defects,seconds,heatmap\n";
-        }
-        if (!log.flush()) throw std::runtime_error("Không ghi được log " + path);
-    }
+    if (const std::string path = arguments.get("--log"); !path.empty()) log = open_log(path);
 
     int worst = 0;
     for (const std::string& file : arguments.files) {
         const auto start = std::chrono::steady_clock::now();
-        std::string verdict = "ERROR", reason, score, heatmap;
-        std::ostringstream defects;
+        std::vector<PartResult> parts;
+        std::string error, heatmap;
         try {
-            const Inspection result = inspect(load_xyz(file), model);
-            verdict = to_string(result.verdict);
-            reason = result.reason;
-            if (result.score_mm) score = format("%.6f", *result.score_mm);
-            for (const Defect& d : result.defects) {
-                defects << (defects.tellp() ? ";" : "") << d.row << ":" << d.col << ":"
-                        << format("%.3f", d.peak_mm) << ":" << format("%.2f", d.size_mm);
+            const cv::Mat3f xyz = load_xyz(file);
+            cv::Mat3b bgr;
+            if (!rgb_dir.empty()) {
+                bgr = load_rgb((fs::path(rgb_dir) / (fs::path(file).stem().string() + ".png")).string());
             }
-            worst = std::max(worst, int(result.verdict));
-            if (!heatmap_dir.empty() && result.score_mm) {
-                heatmap = save_heatmap(heatmap_dir, file, result, *model.threshold_mm);
+            if (multi) {
+                parts = inspect_frame(xyz, model, bgr);
+            } else {
+                parts.push_back({0, 0, inspect(xyz, model, bgr)});
             }
-        } catch (const std::exception& error) {
-            verdict = "ERROR";
-            reason = error.what();
+            const bool measured = std::any_of(parts.begin(), parts.end(), [](const auto& part) {
+                return part.inspection.score_mm.has_value();
+            });
+            if (!heatmap_dir.empty() && measured) {
+                heatmap = save_pictures(heatmap_dir, file, bgr, parts, *model.threshold_mm, multi);
+            }
+        } catch (const std::exception& problem) {
+            error = problem.what();
+            parts.clear();
             worst = kError;
         }
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        std::cout << verdict << "  " << file << (reason.empty() ? "" : "  " + reason)
-                  << (score.empty() ? "" : "  " + score + " mm") << "\n";
-        if (log.is_open()) {
-            log << quote(file) << "," << verdict << "," << quote(reason) << "," << score << ","
-                << format("%.6f", *model.threshold_mm) << "," << defects.str() << ","
-                << format("%.4f", seconds) << "," << quote(heatmap) << "\n";
-            if (!log.flush()) throw std::runtime_error("Không ghi được log");
+        // Mỗi vật một dòng; khung trống hoặc file hỏng vẫn có một dòng để không ai bỏ sót.
+        const bool numbered = multi && !parts.empty();
+        if (parts.empty()) {
+            const std::string reason = error.empty() ? "no_part" : error;
+            parts.push_back({0, 0, {Verdict::UNMEASURABLE, reason, {}, {}, {}}});
         }
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            const Inspection& result = parts[i].inspection;
+            worst = std::max(worst, int(result.verdict));
+            const std::string verdict = error.empty() ? to_string(result.verdict) : "ERROR";
+            const std::string score = result.score_mm ? format("%.6f", *result.score_mm) : "";
+            // Điểm bề mặt của hàng tốt có thể rất nhỏ, nên không ghi theo số chữ số cố định.
+            const std::string surface = result.appearance ? format("%.6g", *result.appearance) : "";
+            std::ostringstream place, defects;
+            if (numbered) place << i + 1 << "," << parts[i].row << "," << parts[i].col;
+            else place << ",,";
+            for (const Defect& d : result.defects) {
+                defects << (defects.tellp() ? ";" : "") << d.row << ":" << d.col << ":"
+                        << format("%.3f", d.peak) << ":" << format("%.2f", d.size_mm)
+                        << (d.kind == DefectKind::Shape ? ":shape" : ":appearance");
+            }
+            std::cout << verdict << "  " << file << (numbered ? " #" + std::to_string(i + 1) : "")
+                      << (result.reason.empty() ? "" : "  " + result.reason)
+                      << (score.empty() ? "" : "  " + score + " mm")
+                      << (surface.empty() ? "" : "  surface " + surface) << "\n";
+            if (log.is_open()) {
+                log << quote(file) << "," << place.str() << "," << verdict << ","
+                    << quote(result.reason) << "," << score << "," << surface << ","
+                    << format("%.6f", *model.threshold_mm) << "," << defects.str() << ","
+                    << format("%.4f", seconds) << "," << quote(heatmap) << "\n";
+            }
+        }
+        if (log.is_open() && !log.flush()) throw std::runtime_error("Không ghi được log");
     }
     return worst;
 }
@@ -222,14 +362,19 @@ int inspect_files(const Arguments& arguments) {
 
 int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
+    cv::setNumThreads(omp_get_max_threads());  // để OMP_NUM_THREADS giới hạn cả phần của OpenCV
     try {
         if (command == "build-model") {
             return build_model(parse(argc, argv, {"--out", "--threshold", "--nearest",
-                                                  "--cluster-radius", "--max-missing", "--min-height"}));
+                                                  "--cluster-radius", "--max-missing", "--min-height",
+                                                  "--review-mm", "--network", "--review-network",
+                                                  "--brightness-min", "--brightness-max",
+                                                  "--network-tile"}));
         }
         if (command == "inspect") {
             return inspect_files(
-                parse(argc, argv, {"--model", "--threshold", "--log", "--heatmap-dir"}));
+                parse(argc, argv, {"--model", "--threshold", "--log", "--rgb-dir", "--heatmap-dir",
+                                   "--multi"}));
         }
         if (command == "--help" || command == "-h") {
             std::cout << kUsage;

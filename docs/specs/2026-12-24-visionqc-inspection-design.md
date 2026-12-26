@@ -3,6 +3,10 @@
 Ngày: 2026-12-24 · Trạng thái: đã làm xong ba giai đoạn, sau đó sửa cách đo phần bị che khuất
 ([bản ghi thử nghiệm](../thu-nghiem/cable-gland.md))
 
+Hai bản sau đã thay đổi vài chỗ ở đây, chỗ nào khác nhau thì theo bản mới:
+[ảnh màu và người xem](2026-12-25-human-review-colour-design.md) thêm kết luận `REVIEW`, đổi mã thoát và cách đặt
+ngưỡng; [tốc độ và lỗi thật](2026-12-25-speed-and-real-defects-design.md) đổi cách tìm điểm gần nhất.
+
 ## 1. Mục tiêu
 
 Xây một bộ kiểm tra ngoại quan 3D gần với cách nhà máy dùng thật: đưa vào point
@@ -24,7 +28,7 @@ hoặc một giới hạn đã đo được. Không thêm công nghệ mà bài 
 |---|---|
 | Kết luận OK / NG / không đo được, kèm lý do | ROS 2: không có robot trong bài toán |
 | Vị trí, kích thước lỗi (mm), log CSV | Giao diện, SQLite: CSV là đủ |
-| Đo khả năng phát hiện theo cỡ lỗi, độ lặp lại | Deep learning 2D, ONNX: chưa có số đo nào đòi hỏi |
+| Đo khả năng phát hiện theo cỡ lỗi, độ lặp lại | Deep learning 2D, ONNX: chưa có số đo nào đòi hỏi (sau này có, xem [thiết kế mới](2026-12-25-human-review-colour-design.md)) |
 | Bộ kiểm tra bằng C++ | FPFH: chỉ xét lại nếu ICP không đủ ở sản phẩm thứ hai |
 | Thử một sản phẩm thứ hai (`cable_gland`) | Chỉ số PRO: thay bằng "điểm nóng nhất có trúng lỗi không" và đường cong theo cỡ lỗi |
 
@@ -130,7 +134,7 @@ script đo khả năng.
 - Thư viện `visionqc_core` và chương trình `visionqc`:
   - `visionqc build-model --out <model> <xyz...>` tạo mô hình từ các mẫu tốt.
   - `visionqc inspect --model <model> [--log <csv>] [--heatmap-dir <dir>] <xyz...>`.
-  - Mã thoát khi kiểm tra một file: 0 OK, 1 NG, 2 không đo được, 3 lỗi chương trình.
+  - Mã thoát khi kiểm tra một file: 0 OK, 1 NG, 2 không đo được, 3 lỗi chương trình (đã đổi ở bản sau).
 - OpenCV đọc TIFF (lưu ý: trả về thứ tự Z, Y, X), FLANN cho kd-tree, Eigen cho phép
   biến đổi, GTest cho test. Vòng lặp ICP tự viết để cùng quy tắc với bản Python.
   (Bản đầu dùng PCL, nhưng lớp bọc của nó hỏi từng điểm một: chậm hơn 3–7 lần so với

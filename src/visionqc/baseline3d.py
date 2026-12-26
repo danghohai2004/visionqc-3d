@@ -19,6 +19,10 @@ MAX_DISTANCE = 3.0  # chặn trên để vài điểm nhiễu xa không chi ph�
 SMOOTH_PIXELS = 15
 CUT_PIXELS = 9  # phần thiếu nhìn thấy được ít nhiễu hơn nên dùng cửa sổ nhỏ
 SPLAT_RADIUS = 2  # lấp khe giữa các điểm mẫu (0,5 mm ~ 3 pixel)
+FINE_RADIUS, COARSE_RADIUS = 1.0, 3.0  # bán kính ghép cặp ICP
+FINE_CELL, COARSE_CELL = 0.5, 1.0  # ô của bảng tra điểm gần nhất
+BESIDE = 8  # số điểm kề bên được xét ở mỗi bước đi trong bảng tra
+ICP_ITERATIONS, ICP_TOLERANCE = 30, 1e-6
 
 
 @dataclass(frozen=True)
@@ -34,11 +38,76 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class NearestTable:
+    """Bảng tra điểm gần nhất, cùng quy tắc với ``NearestTable`` của bản C++.
+
+    Mỗi ô nhớ điểm gần tâm ô nhất; từ đó đi sang điểm kề bên tới khi không còn điểm nào
+    gần hơn. Chỉ dùng để khớp hình, không để đo.
+    """
+
+    points: np.ndarray  # (N, 3)
+    origin: np.ndarray  # góc nhỏ nhất của lưới
+    cell: float
+    cells: np.ndarray  # chỉ số điểm, theo thứ tự (x, y, z)
+    beside: np.ndarray  # (N, BESIDE), điểm kề bên của từng điểm
+
+    @classmethod
+    def build(cls, points: np.ndarray, cell: float, reach: float) -> NearestTable:
+        """Phủ hết vùng cách đám mây tới ``reach`` mm."""
+        search = o3d.core.nns.NearestNeighborSearch(o3d.core.Tensor(points))
+        search.knn_index()
+        origin = points.min(axis=0) - reach
+        shape = (np.floor((points.max(axis=0) + reach - origin) / cell) + 1).astype(int)
+        centers = origin + (np.stack(np.indices(shape), axis=-1).reshape(-1, 3) + 0.5) * cell
+        cells = search.knn_search(o3d.core.Tensor(centers), 1)[0].numpy()
+        # Lấy dư một điểm, vì điểm gần nhất của mỗi điểm là chính nó.
+        count = min(BESIDE + 1, len(points))
+        found = search.knn_search(o3d.core.Tensor(points), count)[0].numpy()
+        itself = np.arange(len(points))[:, None]
+        found = np.take_along_axis(found, np.argsort(found == itself, axis=1, kind="stable"), axis=1)
+        beside = np.repeat(itself, BESIDE, axis=1)
+        beside[:, : count - 1] = found[:, : count - 1]
+        return cls(points, origin, cell, cells.reshape(shape).astype(np.int32), beside)
+
+    def nearest(self, queries: np.ndarray, limit: float) -> tuple[np.ndarray, np.ndarray]:
+        """Chỉ số và bình phương khoảng cách; không có điểm nào gần hơn ``limit`` thì −1, inf."""
+        at = np.floor((queries - self.origin) / self.cell)
+        inside = np.flatnonzero(((at >= 0) & (at < self.cells.shape)).all(axis=1))
+        index = self.cells[tuple(at[inside].astype(int).T)]
+        squared = np.square(queries[inside] - self.points[index]).sum(axis=1)
+        moving = np.arange(len(inside))
+        while len(moving):
+            around = self.beside[index[moving]]
+            gaps = np.square(queries[inside[moving], None] - self.points[around]).sum(axis=2)
+            best = gaps.argmin(axis=1)[:, None]
+            closest = np.take_along_axis(gaps, best, axis=1)[:, 0]
+            closer = closest < squared[moving]
+            moving = moving[closer]
+            index[moving] = np.take_along_axis(around, best, axis=1)[closer, 0]
+            squared[moving] = closest[closer]
+        all_index, all_squared = np.full(len(queries), -1), np.full(len(queries), np.inf)
+        near = squared < limit**2
+        all_index[inside[near]], all_squared[inside[near]] = index[near], squared[near]
+        return all_index, all_squared
+
+
+@dataclass(frozen=True)
 class Template:
     """Point cloud của một mẫu tốt, đã đưa về hệ tọa độ chuẩn."""
 
     fine: np.ndarray
     coarse: np.ndarray
+    fine_table: NearestTable
+    coarse_table: NearestTable
+
+    @classmethod
+    def build(cls, fine: np.ndarray, coarse: np.ndarray) -> Template:
+        return cls(
+            fine,
+            coarse,
+            NearestTable.build(fine, FINE_CELL, FINE_RADIUS),
+            NearestTable.build(coarse, COARSE_CELL, COARSE_RADIUS),
+        )
 
 
 @dataclass(frozen=True)
@@ -144,21 +213,45 @@ def make_template(xyz: np.ndarray, limits: Limits = Limits()) -> Template:
     scene = read_scene(xyz, limits)
     part = scene.points[_part_index(scene)]
     part = _transform(_canonical_pose(part), part)
-    return Template(_downsample(part, FINE_VOXEL), _downsample(part, COARSE_VOXEL))
+    return Template.build(_downsample(part, FINE_VOXEL), _downsample(part, COARSE_VOXEL))
+
+
+def _rigid_fit(source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """Phép quay và dịch đưa ``source`` về sát ``target`` nhất (Umeyama, không đổi cỡ)."""
+    source_mean, target_mean = source.mean(axis=0), target.mean(axis=0)
+    u, _, vt = np.linalg.svd((target - target_mean).T @ (source - source_mean))
+    u[:, 2] *= np.sign(np.linalg.det(u) * np.linalg.det(vt))  # không cho phép lật gương
+    pose = np.eye(4)
+    pose[:3, :3] = u @ vt
+    pose[:3, 3] = target_mean - pose[:3, :3] @ source_mean
+    return pose
 
 
 def _icp(
-    source: np.ndarray, target: np.ndarray, radius: float, initial: np.ndarray
+    source: np.ndarray, target: NearestTable, radius: float, initial: np.ndarray
 ) -> np.ndarray:
-    registration = o3d.pipelines.registration
-    return registration.registration_icp(
-        _cloud(source),
-        _cloud(target),
-        radius,
-        initial,
-        registration.TransformationEstimationPointToPoint(),
-        registration.ICPConvergenceCriteria(max_iteration=30),
-    ).transformation
+    """ICP điểm–điểm, chỉ ghép các cặp gần hơn ``radius``."""
+
+    def match(moved: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, float]:
+        index, squared = target.nearest(moved, radius)
+        near = index >= 0
+        rmse = float(np.sqrt(squared[near].mean())) if near.any() else 0.0
+        return moved[near], target.points[index[near]], near.mean(), rmse
+
+    pose, moved = initial, _transform(initial, source)
+    pairs = match(moved)
+    for _ in range(ICP_ITERATIONS):
+        if not len(pairs[0]):
+            break
+        before, update = pairs, _rigid_fit(*pairs[:2])
+        pose, moved = update @ pose, _transform(update, moved)
+        pairs = match(moved)
+        if (
+            abs(before[2] - pairs[2]) < ICP_TOLERANCE
+            and abs(before[3] - pairs[3]) < ICP_TOLERANCE
+        ):
+            break
+    return pose
 
 
 def _nearest_templates(
@@ -172,7 +265,9 @@ def _nearest_templates(
         # khớp hơn: tư thế ngược có thể che mất phần bị thiếu.
         fits = []
         for sign in (1.0, -1.0):
-            pose = _icp(coarse, template.coarse, 3.0, np.diag([sign, sign, 1.0, 1.0]))
+            pose = _icp(
+                coarse, template.coarse_table, COARSE_RADIUS, np.diag([sign, sign, 1.0, 1.0])
+            )
             moved = _transform(pose, coarse)
             error = (
                 _distance(moved, template.coarse).mean()
@@ -197,7 +292,7 @@ def _splat(pixels: np.ndarray, values: np.ndarray, shape: tuple[int, int]) -> np
     return image
 
 
-def _box_mean(image: np.ndarray, size: int) -> np.ndarray:
+def box_mean(image: np.ndarray, size: int) -> np.ndarray:
     half = size // 2
     total = np.pad(image, ((half + 1, half), (half + 1, half))).cumsum(0).cumsum(1)
     window = total[size:, size:] - total[:-size, size:] - total[size:, :-size]
@@ -243,7 +338,7 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
 
     extra, cuts, losses = [], [], []
     for template, initial in _nearest_templates(part, templates):
-        aligned = _icp(fine, template.fine, 1.0, initial)
+        aligned = _icp(fine, template.fine_table, FINE_RADIUS, initial)
         moved = _transform(aligned, part)
         extra.append(_distance(moved, template.fine))
         back = _transform(np.linalg.inv(aligned), template.fine)
@@ -258,8 +353,8 @@ def deviation_map(scene: Scene, templates: list[Template]) -> np.ndarray:
     extra_map[tuple(pixels[index].T)] = np.min(extra, axis=0)
     return np.maximum.reduce(
         [
-            _box_mean(extra_map, SMOOTH_PIXELS),
-            _box_mean(np.min(cuts, axis=0), CUT_PIXELS),
-            _box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
+            box_mean(extra_map, SMOOTH_PIXELS),
+            box_mean(np.min(cuts, axis=0), CUT_PIXELS),
+            box_mean(np.min(losses, axis=0), SMOOTH_PIXELS),
         ]
     )

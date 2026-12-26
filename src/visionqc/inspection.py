@@ -12,8 +12,15 @@ from enum import Enum
 import numpy as np
 import open3d as o3d
 from numpy.lib.stride_tricks import sliding_window_view
+from PIL import Image
 
-from visionqc.baseline3d import Limits, Scene, Template, deviation_map, read_scene
+from visionqc.baseline3d import (
+    Limits,
+    Scene,
+    Template,
+    deviation_map,
+    read_scene,
+)
 from visionqc.mvtec3d import valid_mask
 
 # Giới hạn đầu vào, chọn trên 322 mẫu tốt của train + validation.
@@ -21,9 +28,13 @@ MIN_VALID_SHARE = 0.5  # mẫu tốt: ≥ 0,98
 MIN_OBJECT_HEIGHT = 4.0  # mặt khay gợn tới 2,9 mm, nên vật phải cao hơn mức này
 MIN_OBJECT_PIXELS = 50  # cụm nhỏ hơn là điểm bay (mẫu tốt có tới 12 pixel)
 
+SURFACE_PIXELS = 25  # khoảng 1 mm²: vài pixel lẻ không đủ để nghi ngờ
+TILE_MARGIN = 8  # pixel; mạng cần thấy một chút khay quanh vật
+
 
 class Verdict(str, Enum):
     OK = "OK"
+    REVIEW = "REVIEW"  # chỉ chương trình C++ có ngưỡng xem
     NG = "NG"
     UNMEASURABLE = "UNMEASURABLE"
 
@@ -72,6 +83,43 @@ def _without_specks(mask: np.ndarray) -> np.ndarray:
     return sliding_window_view(np.pad(core, 1), (3, 3)).any((-1, -2))
 
 
+def part_region(part: np.ndarray) -> np.ndarray:
+    """Từ pixel đầu tới pixel cuối của vật trên mỗi hàng, kể cả chỗ mất điểm ở giữa."""
+    from_left = np.maximum.accumulate(part, axis=1)
+    from_right = np.maximum.accumulate(part[:, ::-1], axis=1)[:, ::-1]
+    return from_left & from_right
+
+
+def network_tile(part: np.ndarray, side: int) -> tuple[slice, slice]:
+    """Phần ảnh đưa cho mạng: ô vuông cạnh ``side`` có vật ở giữa, không ra ngoài ảnh.
+
+    Vật không vừa ô thì lấy cả ảnh. Phải giống network_tile trong cpp/src/inspector.cpp.
+    """
+    spans = [np.flatnonzero(part.any(axis=other)) for other in (1, 0)]
+    lengths = [int(span[-1] - span[0] + 1) for span in spans]
+    if max(lengths) + 2 * TILE_MARGIN > side or side > min(part.shape):
+        return slice(0, part.shape[0]), slice(0, part.shape[1])
+    starts = [
+        min(max(int(span[0]) + length // 2 - side // 2, 0), total - side)
+        for span, length, total in zip(spans, lengths, part.shape)
+    ]
+    return slice(starts[0], starts[0] + side), slice(starts[1], starts[1] + side)
+
+
+def surface_score(probability: np.ndarray, region: np.ndarray) -> float:
+    """Điểm bề mặt: trung bình của SURFACE_PIXELS pixel đáng ngờ nhất trong vùng vật.
+
+    Không lấy trung bình trong ô vuông, vì vết xước chỉ rộng hai pixel không lấp đầy ô.
+    """
+    worst = np.sort(probability[region].astype(np.float64))[-SURFACE_PIXELS:]
+    return float(worst.sum() / SURFACE_PIXELS)
+
+
+def brightness(rgb: np.ndarray, part: np.ndarray) -> float:
+    """Độ xám trung vị trên vật, để nhận ra đèn tắt hoặc ảnh cháy sáng."""
+    return float(np.median(np.asarray(Image.fromarray(rgb).convert("L"))[part]))
+
+
 def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     """Phần điểm bị mất so với vật, lấy giá trị lớn hơn của hai cách đo.
 
@@ -79,9 +127,7 @@ def _missing_share(mask: np.ndarray, valid: np.ndarray) -> float:
     Mất cả mảng: mảng trống lớn nhất trong ảnh, vì nó có thể che một đầu vật
     hoặc một vật lạ mà cách đầu không thấy.
     """
-    from_left = np.maximum.accumulate(mask, axis=1)
-    from_right = np.maximum.accumulate(mask[:, ::-1], axis=1)[:, ::-1]
-    span = from_left & from_right
+    span = part_region(mask)
     scattered = (span & ~valid).sum() / span.sum()
     # Không bỏ đốm lẻ thì một khay lấm tấm sẽ nối thành một mảng lớn.
     lost = np.argwhere(_without_specks(~valid))

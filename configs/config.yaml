@@ -11,4 +11,8 @@ inspection:                 # đo trên mẫu tốt của sản phẩm này
   min_height_mm: 2.0        # thấp hơn mức này là gợn của khay
 
 threshold:
-  good_keep: 0.95           # ngưỡng OK/NG = mức giữ lại 95% mẫu tốt không dùng làm tham chiếu
+  reject_keep: 0.99         # NG: lệch hơn 99% mẫu tốt của train không làm tham chiếu
+  review_share: 0.10        # cần người xem: ngưỡng để 10% mẫu tốt ở nhóm chỉnh không ra OK
+
+network:
+  gate_max_held: 7          # số mẫu tốt validation tối đa được giữ lại ở cổng kiểm tra

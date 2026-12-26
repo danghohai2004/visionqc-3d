@@ -10,11 +10,6 @@ Với ốc siết cáp, máy tìm được mọi sản phẩm bị cong và ph�
 sót hầu hết lỗ thủng nhỏ và ren mòn: 43 trên 85 lỗi. Nó không loại nhầm sản phẩm tốt nào
 trong 21 cái.
 
-![Hai lỗi bên phải bị sót](../images/cable_gland.jpg)
-
-*Ảnh phỏng theo MVTec 3D-AD, CC BY-NC-SA 4.0. Hàng dưới: càng sáng là càng lệch so với
-hàng tốt.*
-
 ## Chuyện gì đã xảy ra
 
 **Lần chạy đầu, không sửa gì: máy không đo được sản phẩm tốt nào.** Tắc kê nằm thấp trên

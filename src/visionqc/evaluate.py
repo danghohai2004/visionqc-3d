@@ -23,6 +23,22 @@ def threshold_from_good(scores: ArrayLike, keep: float) -> float:
     return float(np.quantile(np.ravel(scores), keep))
 
 
+def review_limits(scores: ArrayLike, share: float) -> list[float]:
+    """Ngưỡng của từng loại điểm, sao cho không quá ``share`` mẫu tốt vượt ngưỡng nào.
+
+    ``scores`` có dạng (số loại điểm, số mẫu tốt). Mọi loại dùng cùng một thứ hạng,
+    nên chỉ có một con số phải chọn, và không cần nhìn mẫu lỗi.
+    """
+    scores = np.asarray(scores, dtype=float)
+    if scores.ndim != 2 or not scores.shape[1] or np.isnan(scores).any():
+        raise ValueError("Cần bảng điểm (số loại điểm, số mẫu tốt), không có ô trống")
+    allowed = share * scores.shape[1] + 1e-9
+    for limits in np.sort(scores, axis=1).T:
+        if (scores > limits[:, None]).any(axis=0).sum() <= allowed:
+            break
+    return limits.tolist()
+
+
 def confusion(scores: ArrayLike, is_defect: ArrayLike, threshold: float) -> dict[str, int]:
     """Đếm TP/FN/FP/TN; điểm lớn hơn ngưỡng là NG."""
     rejected = np.ravel(scores) > threshold
