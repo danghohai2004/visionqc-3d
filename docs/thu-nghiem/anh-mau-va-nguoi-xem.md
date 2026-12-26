@@ -840,3 +840,32 @@ README cũ ghi `dowel` 0,82 s, có lẽ vì lần đó đo lúc máy nóng: bả
 
 91 mẫu tốt nhóm chỉnh, dời ảnh một pixel theo bốn hướng, mạng giao đi: hiện 4 con đổi kết luận. Ba mạng nhìn lệch nhau: 5 và 7. Mỗi
 mạng nhìn hai lần hoặc bốn lần rồi lấy trung bình: vẫn 4. Không cách nào giảm được số con đổi kết luận.
+
+## 14. Ảnh màu giúp bắt vết lõm và cục lồi nhỏ được bao nhiêu
+
+### Vì sao
+
+Bộ ảnh `test` không có vết lõm hay cục lồi nào, chỉ có cong, khuyết, thủng và hỏng ren. Trên lỗi giả, riêng phép đo hình dạng hay sót
+loại này. Bản giao đi còn có mạng nhìn ảnh màu, nhưng chưa ai đo nó với loại lỗi này.
+
+Lỗi giả từ trước tới nay chỉ dời điểm 3D, ảnh màu giữ nguyên. Vết lõm thật thì chỗ đó đổi hướng nên sáng tối khác đi.
+
+### Cách đo (chốt trước khi đo)
+
+- **Mẫu:** các mẫu `validation` đo được của `cable_gland`. Mạng chưa học mẫu nào trong đó, nhưng ngưỡng có lấy từ chúng.
+- **Lỗi:** `dent`, `bump` (thành đứng), `hollow`, `bulge` (chỏm cầu trơn), sâu hoặc cao 1 mm, Ø 2, 3, 4, 6 mm. Mỗi cỡ một lỗi trên mỗi mẫu, vị
+  trí ngẫu nhiên, cùng hạt giống với `characterize_3d.py`.
+- **Ba cách kiểm tra trên cùng các lỗi đó:**
+  1. chỉ đo hình dạng (mô hình `inspector_cpp`);
+  2. mô hình giao đi, ảnh màu giữ nguyên: trường hợp xấu nhất, camera không thấy gì;
+  3. mô hình giao đi, ảnh màu được tô lại sáng tối.
+- **Tô sáng tối:** trên mỗi ảnh, khớp độ sáng theo hướng bề mặt bằng một hàm bậc nhất, rồi nhân màu với tỉ lệ độ sáng mới trên cũ. Thử trên 13
+  mẫu `train`: hàm này giải thích 51–67% độ sáng của những pixel không dùng để khớp. Không có bóng đổ và ánh loá.
+- **Số chính:** tỉ lệ lỗi không ra `OK`, chỉ tính trên mẫu vốn ra `OK` với chính cách kiểm tra đó.
+- **Không có mức đạt.** Đo một lần, công bố dù ra sao; không chỉnh ngưỡng, mạng hay cách tô theo kết quả.
+
+Biết trước khi đo:
+
+- Lúc huấn luyện, mạng đã gặp `dent` và `hollow` giả (trên mẫu khác, ảnh màu giữ nguyên), nên hai loại này có lợi thế. `bump` và `bulge` thì chưa.
+- Thành đứng của `dent` và `bump` tạo một viền sáng tối gắt hơn vết lõm thật. `hollow` và `bulge` gần thật hơn.
+- Ít mẫu, nên số của từng cỡ dao động nhiều; số gộp đáng tin hơn.
