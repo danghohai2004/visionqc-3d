@@ -16,6 +16,7 @@ from train_network import Part, RealDefect, ShapeFault  # noqa: E402
 from visionqc.appearance import (  # noqa: E402
     CROP,
     LEARNED,
+    VISIBLE_LIGHT,
     VISIBLE_MM,
     SurfaceNet,
     _Examples,
@@ -26,6 +27,7 @@ from visionqc.appearance import (  # noqa: E402
     probability,
     train,
 )
+from visionqc.inspection import SURFACE_PIXELS  # noqa: E402
 
 
 def test_input_is_scaled_and_deviation_is_capped() -> None:
@@ -85,7 +87,7 @@ def _part(stem: str, seed: int) -> Part:
         row, col = rng.integers(12, 40, 2)
         where = np.zeros_like(mask)
         where[row : row + 12, col : col + 12] = True
-        shapes.append(ShapeFault(kind, np.where(where, 2, heat), where, mask, 2.0))
+        shapes.append(ShapeFault(kind, rgb, np.where(where, 2, heat), where, mask, 2.0))
     return Part(stem, rgb, heat, float(heat.max()), mask, mask, ground_xy, shapes)
 
 
@@ -204,7 +206,9 @@ def test_probability_needs_a_network(parts) -> None:
 
 
 def test_refused_faults_are_never_drawn(parts) -> None:
-    refused = ShapeFault("lost", np.zeros((64, 64)), parts[0].mask, parts[0].mask, np.inf)
+    refused = ShapeFault(
+        "lost", parts[0].rgb, np.zeros((64, 64)), parts[0].mask, parts[0].mask, np.inf
+    )
     part = Part(**{**vars(parts[0]), "shapes": [refused]})
     rng = np.random.default_rng(1)
 
@@ -216,7 +220,7 @@ def test_faults_the_network_cannot_see_are_never_drawn(parts) -> None:
     part = parts[0]
     where = part.shapes[0].mask
     faint, clear = (
-        ShapeFault("dent", part.heat + rise * where, where, part.mask, 1.0)
+        ShapeFault("dent", part.rgb, part.heat + rise * where, where, part.mask, 1.0)
         for rise in (VISIBLE_MM - 0.05, VISIBLE_MM + 0.05)
     )
     rng = np.random.default_rng(0)
@@ -226,6 +230,45 @@ def test_faults_the_network_cannot_see_are_never_drawn(parts) -> None:
         return any(draw_example(only, parts, ("dent",), rng)[0] for _ in range(50))
 
     assert drawn(clear) and not drawn(faint)
+
+
+def _shaded(part: Part, levels: int, pixels: int) -> Part:
+    """``part`` chỉ còn một vết lõm quá nông cho bản đồ lệch, làm ``pixels`` pixel sáng lên."""
+    fault = part.shapes[0]
+    rgb = part.rgb.copy()
+    rows, cols = (axis[:pixels] for axis in np.nonzero(fault.mask))
+    rgb[rows, cols] += np.uint8(levels)
+    only = ShapeFault("dent", rgb, part.heat, fault.mask, part.mask, 1.0)
+    return Part(**{**vars(part), "shapes": [only]})
+
+
+@pytest.mark.parametrize(
+    ("levels", "pixels", "taught"),
+    [(VISIBLE_LIGHT, SURFACE_PIXELS, True), (VISIBLE_LIGHT - 1, 60, False), (40, SURFACE_PIXELS - 1, False)],
+)
+def test_shallow_dent_is_taught_when_the_light_shows_it(parts, levels, pixels, taught) -> None:
+    part = _shaded(parts[0], levels, pixels)
+    rng = np.random.default_rng(0)
+
+    drawn = [draw_example(part, parts, ("dent",), rng) for _ in range(50)]
+
+    assert any(kinds for kinds, *_ in drawn) == taught
+
+
+def test_drawn_dent_carries_its_light_at_different_strengths(parts) -> None:
+    part = _shaded(parts[0], 40, 60)
+    fault, rng = part.shapes[0], np.random.default_rng(0)
+    before = network_input(part.rgb, part.heat)[:3]
+
+    rises = []
+    for _ in range(80):
+        kinds, x, mask, _ = draw_example(part, parts, ("dent",), rng)
+        if kinds:
+            np.testing.assert_array_equal(mask, fault.mask)
+            change = (x[:3] - before) * 255
+            assert np.abs(change[:, ~fault.mask]).max() == 0
+            rises.append(change.max())
+    assert min(rises) >= 0.7 * 40 - 1 and max(rises) <= 1.3 * 40 + 1 and np.ptp(rises) > 10
 
 
 def test_same_seed_gives_the_same_network(parts) -> None:

@@ -18,6 +18,8 @@ KINDS = ("dent", "bump", "cut", "hollow", "bulge", "lost")
 SURFACE_KINDS = ("stain", "patch", "rough", "scratch")
 SCRATCH_WIDTH_MM = 0.5
 MAX_SHADE = 3.0  # một chỗ sáng lên hoặc tối đi nhiều nhất chừng này lần
+LIGHTS = ("fitted", "soft", "glossy")  # kiểu sáng của shade
+GLOSS, SHININESS = 0.6, 40  # vệt loá: độ mạnh so với độ sáng trung bình, độ gọn
 
 
 def height_map(
@@ -128,20 +130,38 @@ def _normals(xyz: np.ndarray, part: np.ndarray) -> np.ndarray:
     return normal * np.where(normal[:, 2:] > 0, -1.0, 1.0)
 
 
+def _brightness(normal: np.ndarray, fit: np.ndarray, mean: float, light: str) -> np.ndarray:
+    # Hàm bậc nhất có thể cho số âm ở chỗ khuất sáng.
+    plain = np.maximum(fit[0] + normal @ fit[1:], mean / 10)
+    if light == "soft":
+        return np.sqrt(plain)
+    if light == "glossy":
+        between = fit[1:] / np.linalg.norm(fit[1:]) + [0.0, 0.0, -1.0]  # giữa đèn và camera
+        between /= np.linalg.norm(between)
+        return plain + GLOSS * mean * np.maximum(normal @ between, 0) ** SHININESS
+    return plain
+
+
 def shade(
-    rgb: np.ndarray, before: np.ndarray, after: np.ndarray, limits: Limits = Limits()
+    rgb: np.ndarray,
+    before: np.ndarray,
+    after: np.ndarray,
+    limits: Limits = Limits(),
+    light: str = "fitted",
 ) -> np.ndarray:
     """Ảnh màu khi bề mặt đổi từ ``before`` sang ``after``: chỗ đổi hướng thì sáng tối khác đi.
 
     Độ sáng theo hướng bề mặt được khớp trên chính ảnh này, nên không cần biết vị trí đèn. Chỉ là
-    ước tính: không có bóng đổ và ánh loá. ``after`` phải còn đủ điểm, nên không dùng cho ``lost``.
+    ước tính, không có bóng đổ. ``soft`` là đèn mờ, sáng tối đổi ít hơn; ``glossy`` là bề mặt bóng, có
+    thêm vệt loá. ``after`` phải còn đủ điểm, nên không dùng cho ``lost``.
     """
+    if light not in LIGHTS:
+        raise ValueError(f"light phải là một trong {LIGHTS}, nhận {light!r}")
     part, _, _ = height_map(before, limits)
-    old, new = (np.column_stack([np.ones(part.sum()), _normals(xyz, part)]) for xyz in (before, after))
-    light = rgb[part].mean(axis=1)
-    fit = np.linalg.lstsq(old, light, rcond=None)[0]
-    darkest = light.mean() / 10  # hàm bậc nhất có thể cho số âm ở chỗ khuất sáng
-    ratio = np.maximum(new @ fit, darkest) / np.maximum(old @ fit, darkest)
+    old, new = _normals(before, part), _normals(after, part)
+    seen = rgb[part].mean(axis=1)
+    fit = np.linalg.lstsq(np.column_stack([np.ones(len(old)), old]), seen, rcond=None)[0]
+    ratio = _brightness(new, fit, seen.mean(), light) / _brightness(old, fit, seen.mean(), light)
     out = rgb.copy()
     colour = rgb[part] * np.clip(ratio, 1 / MAX_SHADE, MAX_SHADE)[:, None]
     out[part] = np.clip(np.round(colour), 0, 255).astype(np.uint8)

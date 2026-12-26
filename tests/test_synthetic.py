@@ -9,6 +9,7 @@ from visionqc.inspection import input_problem
 from visionqc.mvtec3d import valid_mask
 from visionqc.synthetic import (
     INPUT_PROBLEMS,
+    LIGHTS,
     SURFACE_KINDS,
     add_defect,
     empty_tray,
@@ -216,11 +217,12 @@ def _lit(xyz: np.ndarray) -> np.ndarray:
     return np.repeat(np.clip(light, 0, 255)[..., None], 3, axis=2).astype(np.uint8)
 
 
-def test_shading_leaves_an_unchanged_surface_alone() -> None:
+@pytest.mark.parametrize("light", LIGHTS)
+def test_shading_leaves_an_unchanged_surface_alone(light) -> None:
     xyz = _hill()
     rgb = _lit(xyz)
 
-    np.testing.assert_array_equal(shade(rgb, xyz, xyz), rgb)
+    np.testing.assert_array_equal(shade(rgb, xyz, xyz, light=light), rgb)
 
 
 @pytest.mark.parametrize("kind", ["hollow", "bulge"])
@@ -249,3 +251,16 @@ def test_shading_stays_near_the_defect() -> None:
     near = np.zeros_like(mask)
     near[rows.min() - 4 : rows.max() + 5, cols.min() - 4 : cols.max() + 5] = True
     assert changed.any() and not (changed & ~near).any()
+
+
+def test_soft_light_shows_less_and_a_glossy_surface_shows_more() -> None:
+    xyz = _hill()
+    rgb = _lit(xyz)
+    edited, mask = add_defect(xyz, "hollow", 6.0, 1.0, np.random.default_rng(1))
+
+    change = {
+        light: shade(rgb, xyz, edited, light=light).astype(float)[mask] - rgb[mask] for light in LIGHTS
+    }
+
+    assert 0 < np.abs(change["soft"]).mean() < 0.7 * np.abs(change["fitted"]).mean()
+    assert change["glossy"].max() > change["fitted"].max() + 20  # có vệt loá
