@@ -926,3 +926,42 @@ giờ được dạy rằng vết lõm làm bề mặt đổi sáng tối.
 
 **Giới hạn:** sáng tối là ước tính, không có bóng đổ và ánh loá. Khung là khung ghép, ảnh kém là do phần mềm. Chưa có vết lõm thật nào để
 đối chiếu.
+
+## 15. Dạy mạng rằng vết lõm làm đổi sáng tối
+
+### Vì sao
+
+Mục 14 cho thấy phần lớn vết lõm nông hơn 1 mm vẫn lọt. Trong lúc dạy có hai chỗ khiến mạng không học được loại này:
+
+1. Lỗi lõm giả chỉ đổi bản đồ lệch, ảnh màu giữ nguyên.
+2. Lỗi nào làm bản đồ lệch tăng dưới 0,2 mm thì bị bỏ, vì khi đó không hiện trên đầu vào nào (mục 2: 47% `dent`, 70% `hollow`).
+
+### Cách sửa
+
+- Ảnh màu của `dent` và `hollow` giả lúc dạy được tô sáng tối như mục 14, độ gắt nhân ngẫu nhiên 0,7–1,3.
+- Lỗi được dạy khi hiện rõ trên ít nhất một đầu vào: bản đồ lệch tăng hơn 0,2 mm như cũ, hoặc ít nhất 25 pixel sáng lên hay tối đi 15 mức
+  trên 255.
+- Mọi thứ khác giữ nguyên: cỡ mạng, 16.000 bước, cách làm xấu ảnh, cách chia hai nửa, cách lấy ngưỡng. `bulge` (cục lồi) cố ý không được dạy, để
+  xem mạng có hiểu rộng hơn bài học không.
+
+### Mạng thử: cách chấm và mức đạt (chốt trước khi huấn luyện)
+
+Hai mạng hạt giống 0, mỗi mạng học một nửa số lỗi thật. So với hai mạng cũ cùng hạt giống, chấm lại cùng lúc bằng cùng một cách. **Không thay mô
+hình giao đi.**
+
+Vết lõm được chấm trong khung sáu con như lần 2 của mục 14, dưới ba kiểu sáng:
+
+- **như lúc dạy:** hàm bậc nhất theo hướng bề mặt;
+- **đèn mờ** (chưa dạy): độ sáng đổi ít hơn hẳn, tỉ lệ lấy căn bậc hai;
+- **bề mặt bóng** (chưa dạy): cộng thêm vệt loá theo góc phản xạ.
+
+Chỉ hai kiểu chưa dạy được tính vào mức đạt. Nếu chấm bằng đúng kiểu đã dạy thì chỉ chứng minh được mạng thuộc bài.
+
+| # | Điều kiện | Mức |
+|---|---|---|
+| 1 | Lỗi thật, ảnh gốc: lỗi ra `OK`; mẫu tốt `test` bị giữ | nhiều hơn mạng cũ không quá 1/87; ≤ 5/21 mỗi nửa |
+| 2 | Lỗi thật, từng kiểu trong 12 kiểu ảnh nhẹ: lỗi ra `OK`; mẫu tốt nhóm chỉnh bị giữ | nhiều hơn mạng cũ không quá 2/87; ≤ 18/91 |
+| 3 | Vết lõm và cục lồi, hai kiểu sáng chưa dạy, gộp hai mạng | sâu 0,5 mm bắt thêm ít nhất 15 điểm %; sâu 1 mm không kém đi |
+| 4 | Trong khung: vết 0,05 mm bị giữ; mẫu tốt bị giữ | ≤ 3 trên khoảng 84; ≤ 14/91, từng mạng, từng kiểu sáng |
+
+Đạt cả bốn thì đề nghị làm đủ sáu mạng và chạy cổng. Trượt mức nào thì công bố và dừng. Đây là lần thứ tư các ảnh lỗi thật được chấm.
