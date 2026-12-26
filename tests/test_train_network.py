@@ -29,7 +29,10 @@ from train_network import (  # noqa: E402
     load_group,
     make_data,
     make_final,
+    make_halves,
     real_gate_passed,
+    recheck,
+    recheck_passed,
     rehearsal_data,
     run_real_gate,
     split_halves,
@@ -480,7 +483,7 @@ def red_net(monkeypatch):
     pytest.importorskip("onnx", reason="cần requirements-train.txt")
     learned = []
 
-    def trained(folder, label, data, names, steps):
+    def trained(folder, label, data, names, steps, may_train=True):
         net = torch.nn.Conv2d(4, 1, 1).eval()
         with torch.no_grad():
             net.weight[:] = torch.tensor([10.0, 0, 0, 0])[None, :, None, None]
@@ -545,8 +548,73 @@ def test_final_model_that_disagrees_with_python_is_an_error(
 @pytest.mark.parametrize(
     "gate", [None, {"status": "started"}, {"status": "done", "passed": {"missed": True, "good": False}}]
 )
-def test_final_network_needs_a_passed_gate(tmp_path, gate) -> None:
+def test_final_network_and_recheck_need_a_passed_gate(tiny_data, tmp_path, gate) -> None:
     if gate is not None:
         (tmp_path / "real_gate.json").write_text(json.dumps(gate))
     with pytest.raises(SystemExit, match="cổng"):
         make_final(tmp_path, tmp_path, tmp_path / "final", 0.99, Limits(), workers=1)
+    with pytest.raises(SystemExit, match="cổng"):
+        recheck(tmp_path, tiny_data, [])
+
+
+@pytest.fixture
+def judged_gate(tiny_data, blind, tmp_path) -> Path:
+    """Cổng đã chấm bằng mạng giả không thấy gì, rồi sửa thành đã đạt."""
+    run_real_gate(tmp_path, tiny_data, [], steps=1)
+    path = tmp_path / "real_gate.json"
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"passed": {"missed": True}}))
+    return tmp_path
+
+
+def test_recheck_repeats_the_judgement_without_touching_the_gate(tiny_data, judged_gate) -> None:
+    before = (judged_gate / "real_gate.json").read_bytes()
+
+    result = recheck(judged_gate, tiny_data, [], steps=1)
+
+    assert (judged_gate / "real_gate.json").read_bytes() == before
+    assert json.loads((judged_gate / "recheck.json").read_text()) == result
+    gate = json.loads(before)
+    for name in ("halves", "missed", "missed_total", "defects", "conditions", "good_held"):
+        assert result[name] == gate[name], name
+    assert result["passed"] == recheck_passed(result)
+
+
+def test_recheck_never_trains(tiny_data, judged_gate, monkeypatch) -> None:
+    """Thiếu trọng số mà lặng lẽ học lại thì mất ba tiếng, và chấm một mạng khác với mạng đã qua cổng."""
+    monkeypatch.setattr("visionqc.appearance.train", lambda *_, **__: pytest.fail("đã huấn luyện"))
+    (judged_gate / "real_for_B_seed1.pt").unlink()
+
+    with pytest.raises(SystemExit, match="real_for_B_seed1.pt"):
+        recheck(judged_gate, tiny_data, [], steps=1)
+    assert not (judged_gate / "recheck.json").exists()
+
+
+def test_recheck_conditions_at_their_edges() -> None:
+    def result(missed=0, held=(0, 0), mild=(0, 0), severe=(0, 0)) -> dict:
+        return _result(hole=missed, mild=mild, severe=severe) | {
+            "halves": {half: {"good_held": n} for half, n in zip("AB", held)}
+        }
+
+    everything = {"missed": True, "good": True, "mild_images": True}
+    assert recheck_passed(result(2, (5, 5), (18, 3), (91, 87))) == everything
+    assert recheck_passed(result(missed=3)) == {**everything, "missed": False}
+    assert recheck_passed(result(held=(0, 6))) == {**everything, "good": False}
+    assert recheck_passed(result(mild=(19, 0))) == {**everything, "mild_images": False}
+    assert recheck_passed(result(mild=(0, 4))) == {**everything, "mild_images": False}
+
+
+@needs_program
+def test_half_models_judge_like_python_and_never_learned_their_half(
+    product, passed_gate, red_net, tmp_path
+) -> None:
+    results = make_halves(product, passed_gate, [], 0.99, Limits(), workers=2)
+
+    halves = split_halves(["bent/000", "bent/001", "bent/002", "cut/000", "cut/001"], [])
+    learned = {label: set(names) for label, names, _ in red_net}
+    assert set(learned) == {"for_A", "for_B"}
+    for label, own in zip(("for_A", "for_B"), halves):
+        assert learned[label] and not learned[label] & set(own)
+    for half in "AB":
+        assert results[half]["held"] == results[half]["held_by_program"]
+        assert results[half]["largest_gap"] < 1e-3
+        assert (passed_gate / f"half_{half}/model.yml.gz").exists()
