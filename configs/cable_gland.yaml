@@ -12,7 +12,7 @@ inspection:                 # đo trên mẫu tốt của sản phẩm này
 
 threshold:
   reject_keep: 0.99         # NG: lệch hơn 99% mẫu tốt của train không làm tham chiếu
-  review_share: 0.10        # cần người xem: ngưỡng để 10% mẫu tốt ở nhóm chỉnh không ra OK
+  review_share: 0.05        # cần người xem: ngưỡng để 5% mẫu tốt ở nhóm chỉnh không ra OK
 
 network:
   gate_max_held: 5          # số mẫu tốt validation tối đa được giữ lại ở cổng kiểm tra

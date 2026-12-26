@@ -1012,3 +1012,90 @@ chiếu xiên thấp để vết lõm đổ bóng, chứ không phải dạy m�
 
 Bảng này lấy từ chương trình C++ (`characterize_colour.py --frames`). Gộp ba kiểu sáng: vết làm ảnh đổi từ 40 mức trở lên bị bắt 292/348 (84%), dưới 15
 mức chỉ 45/880 (5%). Riêng cách đếm theo mức đổi sáng, và việc chấm hai mạng thử, làm bằng script tạm không kèm trong repo.
+
+## 16. Bớt hàng tốt phải xem lại: từ 10% xuống 5%
+
+### Vì sao và chọn thế nào
+
+Chủ dự án muốn người phải xem lại càng ít càng tốt. Mức này là một con số duy nhất (`review_share`): phần mẫu tốt ở nhóm chỉnh được phép
+không ra `OK`. Mạng và phép đo giữ nguyên, chỉ ngưỡng đổi. Bảng dưới chấm sáu mạng của cổng trên lỗi thật, mỗi mạng chỉ chấm nửa nó
+chưa học, và `dowel` bằng điểm số đã có:
+
+| Mức | `cable_gland` có ảnh màu: lỗi ra `OK` | Như trên, 12 kiểu ảnh kém nhẹ, kiểu tệ nhất | `dowel`: lỗi ra `OK` |
+|---|---|---|---|
+| 10% (cũ) | 1/87 | 2/87 | 3/104 |
+| **5% (chọn)** | **1/87** | **2/87** | **3/104** |
+| 3% | 1/87 | 2/87 | 4/104 |
+| 2% | 4/87 | 5/87 | 6/104 |
+| 1% | 4/87 | 5/87 | 9/104 |
+
+Ngưỡng dựa trên ít mẫu tốt (91 và 96), nên một nhóm chỉnh khác sẽ cho ngưỡng khác. Bốc lại nhóm chỉnh 1.000 lần, số lỗi ra `OK` trung bình
+và mốc 95%:
+
+| Mức | `cable_gland` có ảnh màu | `dowel` |
+|---|---|---|
+| 10% | 1,0; ≤ 1 | 3,0; ≤ 3 |
+| **5%** | 1,5; ≤ 4 | 3,3; ≤ 4 |
+| 3% | 2,6; ≤ 8 | 4,4; ≤ 9 |
+
+Mức 3% trông cũng tốt trên bộ ảnh này, nhưng nằm sát chỗ số lỗi lọt tăng vọt. Chủ dự án chọn 5%.
+
+**Điểm yếu của cách chọn này:** các mức được so trên chính ảnh lỗi `test`, lần thứ năm chúng được dùng. Vì vậy số 1/87 và 3/104 không còn là
+phép thử độc lập cho mức 5%, và có thể hơi đẹp hơn thực tế.
+
+### Quy tắc (chốt trước khi đóng gói lại)
+
+| # | Điều kiện | Mức | Đã biết trước chưa |
+|---|---|---|---|
+| 1 | `train_network.py recheck`: lỗi ra `OK`; mẫu tốt mỗi nửa; 12 kiểu ảnh kém | ≤ 2/87; ≤ 5/21; ≤ 3/87 và ≤ 18/91 | rồi, từ bảng trên |
+| 2 | `dowel`, chương trình C++: lỗi ra `OK`; hàng tốt không ra `OK` | ≤ 3/104; ≤ 4/26 | rồi |
+| 3 | Mạng giao đi: C++ và Python cùng kết luận trên nhóm chỉnh | 91/91 | chưa |
+| 4 | Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | chưa |
+
+Trượt mức nào thì giữ mức 10%. Lỗi giả lập, vết lõm và bản chỉ đo hình dạng của `cable_gland` sẽ kém đi, vì ngưỡng cao hơn; các số đó đo lại
+và công bố, không đặt mức.
+
+### Kết quả (2026-12-26): đạt cả bốn điều kiện, dùng mức 5%
+
+Ngưỡng cần người xem, cũ → mới: `dowel` 0,236 → 0,253 mm; `cable_gland` chỉ đo hình dạng 0,343 → 0,351 mm; mô hình giao đi 0,351 → 0,384 mm và
+điểm bề mặt 0,527 → 0,665. Ngưỡng `NG` không đổi.
+
+| # | Điều kiện | Mức | 10% | 5% |
+|---|---|---|---|---|
+| 1 | Sáu mạng của cổng, ảnh gốc: lỗi ra `OK` | ≤ 2/87 | 1 | 1 (`cut/013`) |
+| 1 | Mẫu tốt không ra `OK`, mỗi nửa | ≤ 5/21 | 2 và 1 | 2 và 0 |
+| 1 | 12 kiểu ảnh kém nhẹ, kiểu tệ nhất: lỗi ra `OK`; mẫu tốt nhóm chỉnh bị giữ | ≤ 3/87; ≤ 18/91 | 2; 12 | 2; 9 |
+| 2 | `dowel`: lỗi ra `OK`; hàng tốt không ra `OK` | ≤ 3/104; ≤ 4/26 | 3; 1 | 3; 1 |
+| 3 | Mạng giao đi: C++ và Python cùng kết luận | 91/91 | 91 | 91, giữ lại 3 |
+| 4 | Con đổi kết luận khi nằm trong khung sáu con | ≤ 9/176 | 2 | 3 |
+
+- **Mô hình giao đi giữ 3/91 (3%) chứ không phải 5%:** hai loại điểm dùng chung một thứ hạng, nới thêm một bậc thì số bị giữ nhảy từ 3 lên 5.
+- Điều kiện 4: một con tốt từ `REVIEW` sang `OK`, hai con từ `OK` sang `REVIEW` và `NG`. Cả 85 lỗi đều bị giữ, nhưng các mạng này đã học
+  chúng nên số ấy không phải khả năng bắt lỗi.
+
+**Phần kém đi, đúng như dự đoán:**
+
+| | 10% | 5% |
+|---|---|---|
+| `cable_gland` chỉ đo hình dạng: lỗi ra `OK` | 32/87 | 34/87 (thêm `hole/001`, `hole/020`) |
+| Lỗi giả trên `validation`, mẫu vốn ra `OK`: `dowel` | 475/527 (90%) | 460/527 (87%) |
+| Như trên, `cable_gland` chỉ đo hình dạng | 217/357 (61%) | 215/357 (60%) |
+| `cut/017` lọt, trên 17 kiểu ảnh đã đổi | 11 | 13 |
+| `thread/012` lọt, như trên | 0 | 3 (hai kiểu nặng, một kiểu nhẹ) |
+
+**Vết lõm và cục lồi trơn trong khung sáu con, mô hình giao đi** (cách đo như mục 14 và 15, chương trình C++):
+
+| Không ra `OK`, trên con vốn ra `OK` | 10% | 5% |
+|---|---|---|
+| 1 mm: khớp theo ảnh; đèn mờ; bề mặt bóng | 71%; 50%; 76% | 67%; 47%; 73% |
+| 0,5 mm, như trên | 29%; 12%; 44% | 26%; 10%; 39% |
+| 0,3 mm, như trên | 6%; 0%; 12% | 5%; 0%; 9% |
+| Chỉ đo hình dạng: 1 mm; 0,5 mm; 0,3 mm | 20%; 2%; 0% | 20%; 2%; 1% |
+| Vết 0,05 mm bị giữ: có ảnh màu; chỉ hình dạng | 0/84; 0/85 | 0/87; 1/86 |
+| Mẫu tốt trong khung bị giữ: có ảnh màu; chỉ hình dạng | 7/91; 6/91 | 4/91; 5/91 |
+
+Mỗi độ sâu 252–261 vết cho mỗi kiểu sáng. Vết làm ảnh đổi từ 40 mức trở lên bị bắt 290/358 (81%, trước 84%), dưới 15 mức 36/917 (4%, trước 5%).
+Kém đi 0 tới 5 điểm %, nhẹ hơn mức 12 điểm % ước tính trước đó từ hai mạng đơn lẻ của mục 15.
+
+**Tốc độ không đổi:** đo liền nhau, sáu `cable_gland` có ảnh màu mất 1,35 s với cả hai mức (một nhân 5,9 và 6,0 s). Buổi sáng cùng ngày đo được
+1,31 s, nên README ghi 1,3–1,4 s.
