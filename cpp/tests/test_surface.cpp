@@ -107,6 +107,27 @@ TEST(Inspect, MarkOnThePartNeedsReview) {
     EXPECT_GT(mark.peak, 0.9);
 }
 
+// Chỗ thứ hai chỉ hơi đỏ: mạng cho khoảng 0,67, vừa quá mức cần người xem.
+cv::Mat3b with_faint_mark(cv::Mat3b image) {
+    cv::circle(image, {110, 100}, 6, cv::Scalar(120, 120, 200), cv::FILLED);
+    return image;
+}
+
+TEST(Inspect, FaintMarkIsNotShownNextToASureOne) {
+    const Inspection result = inspect(make_scene(), model(), with_faint_mark(marked({68, 100})));
+    EXPECT_EQ(result.verdict, Verdict::REVIEW);
+    ASSERT_EQ(result.defects.size(), 1u);
+    EXPECT_NEAR(result.defects[0].col, 68, 6);
+}
+
+TEST(Inspect, FaintMarkAloneIsStillShown) {
+    const Inspection result = inspect(make_scene(), model(), with_faint_mark(picture()));
+    EXPECT_EQ(result.verdict, Verdict::REVIEW);
+    ASSERT_EQ(result.defects.size(), 1u);
+    EXPECT_NEAR(result.defects[0].col, 110, 6);
+    EXPECT_NEAR(result.defects[0].peak, 0.67, 0.02);
+}
+
 TEST(RepairDeadPixels, ReplacesLonePixelsAndNothingElse) {
     cv::Mat3b image = picture({40, 40});
     cv::rectangle(image, {20, 20, 10, 10}, cv::Scalar(200, 200, 200), cv::FILLED);  // cạnh sắc nét thật

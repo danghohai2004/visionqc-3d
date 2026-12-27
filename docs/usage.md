@@ -10,7 +10,16 @@
 docker build -t visionqc .
 ```
 
-The image runs the same `visionqc` program as below. Without arguments it runs `visionqc demo`. To use your own files, give it a folder; paths are then relative to that folder:
+The image runs the same `visionqc` program as below. Without arguments, `docker run --rm visionqc` runs `visionqc demo`, which inspects four made-up parts:
+
+```text
+OK  visionqc-demo/good.tiff  0.162672 mm
+REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
+NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
+UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
+```
+
+This shows that the program works, not how accurate it is. To use your own files, give it a folder; paths are then relative to that folder:
 
 ```bash
 docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/data" visionqc demo
@@ -170,6 +179,7 @@ For `dowel`, which uses shape only and needs no training:
 .venv/bin/python scripts/simulate_line.py --config config.yaml --half none | .venv/bin/python scripts/station.py --multi --model results/dowel/inspector_cpp/model.yml.gz --rgb-dir results/line
 ```
 
+- Add `--conveyor` to the station command to see a belt above the buttons: the parts pass the scanner and are sorted by its answer. The pictures, the answers and the decisions are real; the belt, the grippers and the bins are only drawn, and the drawing runs a few seconds behind the program. Open the page at the start of a run, because it counts only what it has seen.
 - Decisions go to `results/station/<start time>/decisions.csv`: `pass`, `reject`, `hold` (nobody has answered yet) or `rescan`. The last line for a part is the one that counts.
 - What is really wrong with each simulated part is in `results/line/truth.csv`. The screen does not read it.
 - Add `--kiosk` to the station command to fill the whole screen, without an address bar or tabs. It needs Chrome, Chromium or Edge; Alt+F4 closes it. This does not lock the computer: that is a setting of the operating system.

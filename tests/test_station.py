@@ -35,7 +35,7 @@ def decisions(line) -> list[tuple[str, str, str]]:
 
 
 PICTURE = np.full((200, 200, 3), 90, np.uint8)
-FRAME = [row("OK", "1"), row("NG", "2", "50:60:shape:2.0"), row("REVIEW", "3", "50:60:shape:0.8")]
+FRAME = [row("OK", "1"), row("NG", "2", "50:60:2.000:3.00:shape"), row("REVIEW", "3", "50:60:0.800:3.00:shape")]
 
 
 def test_only_the_doubtful_part_waits_for_a_person(line) -> None:
@@ -88,7 +88,7 @@ def test_a_part_that_could_not_be_measured_never_passes(line, verdict) -> None:
 
 
 def test_a_doubtful_part_without_a_picture_still_waits(line) -> None:
-    line.add([row("REVIEW", "1", "50:60:shape:0.8")], None)
+    line.add([row("REVIEW", "1", "50:60:0.800:3.00:shape")], None)
 
     assert line.state()["queue"][0]["images"] == 0
 
@@ -100,6 +100,40 @@ def test_unknown_words_are_refused(line) -> None:
         line.answer(line.state()["queue"][0]["id"], "maybe")
     with pytest.raises(ValueError):
         line.add([row("FINE", "1")], PICTURE)
+
+
+def test_conveyor_sees_a_frame_before_its_answers(line) -> None:
+    line.begin(PICTURE)
+    frame = line.conveyor()["frames"][0]
+    assert (frame["parts"], frame["picture"]) == (None, True)
+
+    line.add(FRAME, PICTURE)
+
+    frames = line.conveyor()["frames"]
+    assert [part["decision"] for part in frames[0]["parts"]] == ["pass", "reject", "hold"]
+    assert (frames[0]["parts"][0]["x"], frames[0]["parts"][0]["y"]) == (60 / 200, 50 / 200)
+    assert len(frames) == 1
+
+
+def test_conveyor_hears_every_answer_and_undo(line) -> None:
+    line.add(FRAME, PICTURE)
+    line.answer(line.state()["queue"][0]["id"], "defective")
+    line.undo()
+
+    changes = line.conveyor()["changes"]
+    assert [(item["frame"], item["part"], item["decision"]) for item in changes] == [
+        (1, "3", "reject"),
+        (1, "3", "hold"),
+    ]
+    assert changes[0]["n"] < changes[1]["n"]
+
+
+def test_conveyor_shows_a_part_that_was_never_located(line) -> None:
+    line.add([{**row("UNMEASURABLE"), "row": "", "col": ""}], None)
+
+    frame = line.conveyor()["frames"][0]
+    assert frame["parts"] == [{"part": "", "x": None, "y": None, "decision": "rescan"}]
+    assert not frame["picture"]
 
 
 def test_kiosk_opens_full_screen_apart_from_the_users_browser(monkeypatch, tmp_path) -> None:
@@ -159,6 +193,10 @@ def test_from_scan_to_answer_through_the_page(tmp_path) -> None:
         assert waiting["file"] == "shallow_dent.tiff"
         assert get(f"/image/{waiting['id']}/0").startswith(b"\xff\xd8")  # JPEG
         assert get("/frame").startswith(b"\xff\xd8")
+        assert b"Conveyor" in get("/conveyor")
+        frames = json.loads(get("/conveyor/state"))["frames"]
+        assert [frame["parts"][0]["decision"] for frame in frames[:4]] == ["pass", "hold", "reject", "rescan"]
+        assert get(f"/conveyor/{frames[0]['id']}").startswith(b"\xff\xd8")
         answer = {"id": waiting["id"], "answer": "defective"}
         # Trang web khác mở trên cùng máy không được trả lời thay người xem.
         assert post("/answer", answer, **{"Content-Type": "text/plain"}) == 400

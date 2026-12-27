@@ -35,30 +35,35 @@ Tìm lỗi trên sản phẩm từ ảnh quét 3D và ảnh màu. Ca rõ ràng t
 3. Một mạng U-Net nhỏ nhìn ảnh màu để tìm hư hại bề mặt.
 4. Trả lời `OK`, `REVIEW` (cần người xem), `NG` hoặc `UNMEASURABLE` (không đo được).
 
-## Cài đặt và chạy
+## Dây chuyền mô phỏng
 
-Dùng Docker, không cần bộ dữ liệu:
+![Video băng chuyền mô phỏng: sản phẩm đi qua máy quét, được dán nhãn và phân loại, con nghi ngờ chờ người đứng trạm trả lời](docs/images/conveyor.webp)
 
-```bash
-docker build -t visionqc .
-```
+Một chương trình nhỏ đóng vai băng chuyền. Cứ vài giây nó xoay ngẫu nhiên sáu ảnh quét thật rồi ghép thành một khung; khoảng một phần mười là hàng lỗi, và máy kiểm tra không được cho biết con nào. Con tốt đi tiếp, con hỏng bị loại, con nghi ngờ nằm chờ người bấm nút.
 
-```bash
-docker run --rm visionqc
-```
+**Thật:** ảnh quét, kết luận, nút bấm và sổ ghi quyết định. **Chỉ là hình vẽ:** băng chuyền và tốc độ của nó, máy quét, cần gắp, thùng hàng. Phần này cho thấy cả trạm hoạt động ra sao, không nói lên độ chính xác hay tốc độ trong nhà máy. Trong video, một chương trình bấm nút thay người.
 
-Lệnh thứ hai kiểm tra bốn sản phẩm do máy tính tạo ra và trả lời:
+## Dùng thử
 
-```text
-OK  visionqc-demo/good.tiff  0.162672 mm
-REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
-NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
-UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
-```
+**Chỉ muốn xem?** Hai ảnh động ở trên cho thấy nó hoạt động, không phải cài gì.
 
-Lệnh này cho biết chương trình chạy được, không nói lên độ chính xác; độ chính xác xem ở bảng kết quả phía trên.
+**Muốn tự kiểm tra**, trên Ubuntu 24.04, với tắc kê (các trang hướng dẫn bằng tiếng Anh):
 
-Máy ở trạm dùng Ubuntu 24.04 thì có gói `.deb` nhỏ gọn. Cách cài gói đó, tự biên dịch, kiểm tra sản phẩm của bạn và huấn luyện: [hướng dẫn dùng](docs/usage.md) (tiếng Anh).
+1. [Biên dịch chương trình](docs/usage.md#ubuntu-2404-package) và [cài các gói Python](docs/usage.md#building-from-source-and-python).
+2. [Tải bộ ảnh](docs/usage.md#dataset) (0,9 GB sau khi giải nén).
+3. Đo trên toàn bộ ảnh kiểm tra. Lệnh này in kết quả và tạo mô hình:
+
+   ```bash
+   .venv/bin/python scripts/evaluate_3d.py
+   ```
+
+4. Cho dây chuyền chạy và tự bấm nút:
+
+   ```bash
+   .venv/bin/python scripts/simulate_line.py --config config.yaml --half none | .venv/bin/python scripts/station.py --conveyor --multi --model results/dowel/inspector_cpp/model.yml.gz --rgb-dir results/line
+   ```
+
+Ốc siết cáp trong video thì phải [huấn luyện mạng](docs/usage.md#train-the-network) trước. Máy ở trạm có gói `.deb` và [Docker](docs/usage.md#install), tự kiểm tra được mà không cần ảnh nào.
 
 ## Giới hạn
 

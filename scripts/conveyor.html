@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionQC conveyor</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: #121216; color: #f4f4f5;
+         font: 16px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 8px 24px; }
+  h1 { font-size: 20px; margin: 0; }
+  p { margin: 0 auto 0 0; color: #b4b4be; }
+  #line.alarm { background: #c4261d; color: #fff; padding: 4px 12px; border-radius: 8px; font-weight: 700; }
+  dl { display: flex; gap: 24px; margin: 0; }
+  dl div { text-align: center; }
+  dt { font-size: 14px; color: #b4b4be; }
+  dd { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; max-height: 62dvh; object-fit: contain; display: block; }
+  #ask { flex: 1; min-height: 220px; position: relative; }
+  iframe { position: absolute; width: 100%; height: 100%; border: 0; }
+  #coming { position: absolute; inset: 0; display: grid; place-content: center; background: #1d1d23; color: #ffd60a;
+            font-size: 22px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Conveyor</h1>
+  <p><span id="line" role="status">Connecting</span> · Real pictures and answers. The belt, grippers and bins are drawn.</p>
+  <dl>
+    <div><dt>Passed</dt><dd id="pass">0</dd></div>
+    <div><dt>Rejected</dt><dd id="reject">0</dd></div>
+    <div><dt>Waiting</dt><dd id="hold">0</dd></div>
+    <div><dt>Scan again</dt><dd id="rescan">0</dd></div>
+  </dl>
+</header>
+<canvas id="view" width="1280" height="480" aria-label="Parts move through the scanner and are sorted by its answer"></canvas>
+<div id="ask">
+  <iframe id="panel" src="/?panel" title="Doubtful part with the buttons Good and Defective"></iframe>
+  <div id="coming" hidden>A doubtful part is on its way to the operator</div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const view = $("view"), pen = view.getContext("2d");
+view.width *= 2; view.height *= 2; pen.scale(2, 2);      // nét trên màn hình có mật độ điểm cao
+
+const TOP = 140, HIGH = 200, END = 1056;                 // băng: mép trên, bề rộng, chỗ kết thúc
+const SCANNER = { left: 290, right: 370 };
+const SPEED = 90, GAP = 24;                              // pixel mỗi giây; khoảng trống giữa hai khung
+const LABEL = { pass: ["OK", "#1d8a45"], reject: ["NG", "#c4261d"], hold: ["REVIEW", "#b87a08"],
+                rescan: ["NO SCAN", "#66666f"] };
+// Chỗ để hàng: góc trái trên, số cột, số ô nhìn thấy, bước giữa hai ô, cỡ ảnh.
+const PLACES = {
+  pass: { name: "Passed", x: 1088, y: 124, w: 176, h: 232, columns: 2, shown: 6, step: 64, size: 72 },
+  reject: { name: "Rejected", x: 560, y: 376, w: 496, h: 96, columns: 7, shown: 7, step: 68, size: 80 },
+  hold: { name: "Waiting for the operator", x: 760, y: 8, w: 504, h: 96, columns: 7, shown: 7, step: 68, size: 80 },
+  rescan: { name: "Scan again", x: 560, y: 8, w: 184, h: 96, columns: 2, shown: 2, step: 80, size: 80 },
+};
+const content = { pass: [], reject: [], hold: [], rescan: [] };
+const total = { pass: 0, reject: 0, hold: 0, rescan: 0 };
+const grippers = [{ x: 640, y: 240, takes: ["reject", "rescan"], part: null },
+                  { x: 880, y: 240, takes: ["hold"], part: null }];
+let frames = [], belt = 0, moving = false, known = 0, heard = 0;
+const parts = new Map();                                 // "khung:số" → sản phẩm đã rời băng để chờ người
+
+function arrive(news) {
+  let frame = frames.find((item) => item.id === news.id);
+  if (!frame && news.id > known) {
+    known = news.id;
+    const last = frames.at(-1), width = HIGH * news.aspect;
+    frame = { id: news.id, width, start: last ? Math.max(belt, last.start + last.width + GAP) : belt, parts: null };
+    if (news.picture) { frame.image = new Image(); frame.image.src = "/conveyor/" + news.id; }
+    frames.push(frame);
+  }
+  if (!frame || frame.parts || !news.parts) return;
+  const spots = news.parts.map((part) => [(part.x ?? .5) * frame.width, (part.y ?? .5) * HIGH]);
+  let half = frame.width / 2;                            // cắt mỗi con tới nửa đường sang con gần nhất
+  spots.forEach((a, i) => spots.slice(i + 1).forEach((b) => {
+    half = Math.min(half, Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) / 2);
+  }));
+  frame.parts = news.parts.map((part, i) => ({
+    key: news.id + ":" + part.part, frame, decision: part.decision, sx: spots[i][0], sy: spots[i][1], half,
+    x: 0, y: TOP + spots[i][1], size: 2 * half, where: "belt",
+  }));
+}
+
+function put(part, place) {                              // vào thùng, hoặc chuyển từ chỗ này sang chỗ khác
+  if (part.where in content) {
+    content[part.where] = content[part.where].filter((item) => item !== part);
+    total[part.where] -= 1;
+  }
+  part.where = place;
+  content[place].push(part);
+  total[place] += 1;
+  if (place === "hold") {
+    parts.set(part.key, part);
+    if (part.answer) { const answer = part.answer; part.answer = null; put(part, answer); }
+  }
+  for (const name in total) $(name).textContent = total[name];
+}
+
+function answered(change) {
+  if (change.n <= heard) return;
+  heard = change.n;
+  const key = change.frame + ":" + change.part, part = parts.get(key);
+  if (part) return put(part, change.decision);
+  // Người trả lời nhanh hơn băng chạy: con này vẫn đi vào làn chờ trước, rồi mới sang thùng.
+  for (const frame of frames) {
+    for (const item of frame.parts ?? []) {
+      if (item.key === key) item.answer = change.decision === "hold" ? null : change.decision;
+    }
+  }
+}
+
+function slot(place, index, count) {
+  const first = Math.max(0, count - place.shown), i = index - first;
+  if (i < 0) return null;                                // thùng đầy: chỉ vẽ những con vào sau cùng
+  return [place.x + place.step * (i % place.columns) + place.size / 2,
+          place.y + 26 + place.step * Math.floor(i / place.columns) + (place.h > 100 ? 26 : 32)];
+}
+
+function step(seconds) {
+  const ease = 1 - Math.exp(-7 * seconds);
+  let blocked = false;
+  for (const gripper of grippers) {
+    const due = [];
+    for (const frame of frames) {
+      for (const part of frame.parts ?? []) {
+        if (part.where === "belt" && gripper.takes.includes(part.decision) && part.x >= gripper.x) due.push(part);
+      }
+    }
+    if (!gripper.part && due.length) { gripper.part = due.shift(); gripper.lifted = false; }
+    const part = gripper.part;
+    if (!part) { gripper.y += (240 - gripper.y) * ease; continue; }
+    if (!gripper.lifted) {
+      blocked = true;                                    // băng dừng trong lúc cần gắp hạ xuống
+      gripper.y += (part.y - gripper.y) * ease;
+      if (Math.abs(part.y - gripper.y) < 3) { gripper.lifted = true; part.where = "gripper"; }
+    } else {
+      blocked ||= due.length > 0;
+      const place = PLACES[part.decision], target = place.y + place.h / 2 + 8;
+      gripper.y += (target - gripper.y) * ease;
+      part.y = gripper.y;
+      part.size += (place.size - part.size) * ease;
+      if (Math.abs(target - part.y) < 4) { put(part, part.decision); gripper.part = null; }
+    }
+  }
+  // Hình vẽ chậm hơn máy vài giây; chờ con này tới làn chờ rồi mới hỏi, để người xem theo kịp.
+  const coming = total.hold === 0 && frames.some((frame) =>
+    frame.parts?.some((part) => part.decision === "hold" && !part.answer && part.x > 0));
+  $("coming").hidden = !coming;
+  $("panel").inert = coming;
+  const right = (frame) => belt - frame.start;
+  blocked ||= frames.some((frame) => !frame.parts && right(frame) > grippers[0].x - 60);  // chưa có kết quả thì chờ
+  moving = !blocked && frames.length > 0;
+  if (moving) belt += SPEED * seconds * Math.min(3, 1 + Math.max(0, frames.at(-1).start - belt) / 250);
+  for (const frame of frames) {
+    for (const part of frame.parts ?? []) {
+      if (part.where !== "belt") continue;
+      part.x = right(frame) - frame.width + part.sx;
+      if (part.x >= END) put(part, "pass");
+    }
+  }
+  frames = frames.filter((frame) => !frame.parts || frame.parts.some((p) => p.where === "belt" || p.where === "gripper"));
+  for (const name in content) {
+    content[name].forEach((part, i) => {
+      const spot = slot(PLACES[name], i, content[name].length);
+      part.shown = spot !== null;
+      if (!spot) return;
+      part.x += (spot[0] - part.x) * ease;
+      part.y += (spot[1] - part.y) * ease;
+      part.size += (PLACES[name].size - part.size) * ease;
+    });
+  }
+  for (const name of ["pass", "reject", "rescan"]) {     // con không còn vẽ và không thể hoàn tác thì bỏ
+    if (content[name].length > 60) content[name] = content[name].slice(-30);
+  }
+}
+
+function write(text, x, y, colour, size = 15, align = "left") {
+  pen.font = `600 ${size}px system-ui, sans-serif`;
+  pen.textAlign = align;
+  pen.fillStyle = colour;
+  pen.fillText(text, x, y);
+}
+
+function box(x, y, w, h, radius, fill, edge) {
+  pen.beginPath();
+  pen.roundRect(x, y, w, h, radius);
+  pen.fillStyle = fill;
+  pen.fill();
+  if (edge) { pen.strokeStyle = edge; pen.lineWidth = 2; pen.stroke(); }
+}
+
+const ready = (frame) => frame.image?.complete && frame.image.naturalWidth;
+
+function drawPart(part) {
+  const frame = part.frame, half = part.size / 2;
+  if (!ready(frame)) return box(part.x - 24, part.y - 24, 48, 48, 8, "#8a8a94");
+  const scale = frame.image.naturalHeight / HIGH;
+  pen.globalCompositeOperation = "lighten";              // nền ảnh gần như đen nên chìm vào băng
+  pen.drawImage(frame.image, (part.sx - part.half) * scale, (part.sy - part.half) * scale, 2 * part.half * scale,
+                2 * part.half * scale, part.x - half, part.y - half, part.size, part.size);
+  pen.globalCompositeOperation = "source-over";
+}
+
+function label(part) {
+  const [text, colour] = LABEL[part.decision], width = 14 + 9 * text.length, y = part.y - 38;
+  box(part.x - width / 2, y - 10, width, 20, 6, colour);
+  write(text, part.x, y + 5, "#fff", 14, "center");
+}
+
+function draw() {
+  pen.fillStyle = "#121216"; pen.fillRect(0, 0, 1280, 480);
+  for (const name in PLACES) {
+    const place = PLACES[name];
+    box(place.x, place.y, place.w, place.h, 10, "#1a1a20", LABEL[name][1]);
+    write(place.name, place.x + 10, place.y + 19, "#d6d6dc");
+  }
+  box(0, TOP - 10, END + 12, HIGH + 20, 6, "#3a3a42");
+  pen.save();
+  pen.beginPath(); pen.rect(0, TOP, END + 12, HIGH); pen.clip();
+  pen.fillStyle = "#222228"; pen.fillRect(0, TOP, END + 12, HIGH);
+  pen.fillStyle = "#2d2d35";
+  for (let x = belt % 48 - 48; x < END + 12; x += 48) pen.fillRect(x, TOP, 3, HIGH);
+  for (const frame of frames) {
+    if (frame.parts) frame.parts.filter((part) => part.where === "belt").forEach(drawPart);
+    else if (ready(frame)) {
+      pen.globalCompositeOperation = "lighten";
+      pen.drawImage(frame.image, belt - frame.start - frame.width, TOP, frame.width, HIGH);
+      pen.globalCompositeOperation = "source-over";
+    }
+  }
+  pen.restore();
+  for (const frame of frames) {
+    for (const part of frame.parts ?? []) if (part.where === "belt" && part.x > SCANNER.right + 20) label(part);
+  }
+
+  const under = frames.some((f) => belt - f.start > SCANNER.left && belt - f.start - f.width < SCANNER.right);
+  box(SCANNER.left, TOP - 26, SCANNER.right - SCANNER.left, HIGH + 52, 10, "#3c4654", "#6d7f96");
+  write("3D scanner", (SCANNER.left + SCANNER.right) / 2, TOP - 34, "#d6d6dc", 15, "center");
+  pen.fillStyle = under ? "#4fd1ff" : "#55606e";
+  pen.fillRect(SCANNER.left - 4, TOP, 4, HIGH);
+  if (under) {
+    pen.fillStyle = "#4fd1ff33";
+    pen.fillRect(SCANNER.left - 18, TOP, 14, HIGH);
+  }
+
+  for (const name in content) content[name].filter((part) => part.shown).forEach(drawPart);
+  for (const gripper of grippers) {
+    pen.fillStyle = "#8d97a8aa";
+    pen.fillRect(gripper.x - 4, 104, 8, 272);
+    if (gripper.part && gripper.lifted) { drawPart(gripper.part); label(gripper.part); }
+    const wide = gripper.lifted && gripper.part ? 30 : 38;
+    pen.strokeStyle = "#ffb020"; pen.lineWidth = 6;
+    pen.beginPath();
+    for (const side of [-1, 1]) {
+      pen.moveTo(gripper.x + side * 8, gripper.y - 34);
+      pen.lineTo(gripper.x + side * wide, gripper.y - 34);
+      pen.lineTo(gripper.x + side * wide, gripper.y + 14);
+    }
+    pen.stroke();
+    box(gripper.x - 16, gripper.y - 44, 32, 20, 5, "#ffb020");
+  }
+  write(moving ? "Belt running" : "Belt stopped", 16, TOP + HIGH + 34, "#b4b4be");
+}
+
+const LINE = { running: "Line running", stopped: "No more scans", failed: "Inspection stopped. Hold all parts" };
+async function poll() {
+  let text = "Connection lost. Hold all parts", alarm = true;
+  try {
+    const state = await (await fetch("/conveyor/state", { signal: AbortSignal.timeout(3000) })).json();
+    if (!known && state.frames.length > 1) known = state.frames.at(-2).id;  // mở giữa chừng: chỉ vẽ từ khung mới nhất
+    state.frames.forEach(arrive);
+    state.changes.forEach(answered);
+    text = LINE[state.line];
+    alarm = state.line === "failed";
+  } catch (error) { console.warn(String(error)); }
+  $("line").textContent = text;
+  $("line").className = alarm ? "alarm" : "";
+  setTimeout(poll, 250);
+}
+
+let before = performance.now();
+(function animate(now = before) {
+  step(Math.min(.05, Math.max(0, now - before) / 1000));
+  before = now;
+  draw();
+  requestAnimationFrame(animate);
+})();
+poll();
+</script>
+</body>
+</html>

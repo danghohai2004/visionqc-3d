@@ -27,6 +27,7 @@ constexpr double kMinValidShare = 0.5;    // mẫu tốt: ≥ 0,98
 constexpr double kMinObjectHeight = 4.0;  // mặt khay gợn tới 2,9 mm
 constexpr std::size_t kMinObjectPixels = 50;  // cụm nhỏ hơn là điểm bay
 constexpr int kSurfacePixels = 25;  // khoảng 1 mm²: vài pixel lẻ không đủ để nghi ngờ
+constexpr double kSureMark = 0.9;  // xác suất; dưới mức này là các mạng chưa cùng ý
 constexpr double kMaxScaleError = 0.1;  // các cửa sổ làm mượt tính theo pixel
 
 // Nhiều vật trong một khung. Cỡ là số ô 0,5 mm so với mẫu tham chiếu; mẫu tốt nằm trong
@@ -375,7 +376,11 @@ void look_at_surface(Inspection& result, const Appearance& appearance, const cv:
     seen.convertTo(inside, CV_64F);
     inside.setTo(0.0, region == 0);
     // Pixel cao nhất không thấp hơn trung bình, nên luôn có ít nhất một vùng để chỉ cho người xem.
-    for (Defect mark : find_defects(inside, appearance.review, pixel_mm, DefectKind::Appearance)) {
+    const auto marks = find_defects(inside, appearance.review, pixel_mm, DefectKind::Appearance);
+    for (Defect mark : marks) {
+        // Xếp chắc nhất trước. Đã có chỗ gần như chắc chắn thì các chỗ vừa quá ngưỡng chỉ làm rối mắt;
+        // chúng không đổi kết luận, vì kết luận lấy từ điểm của cả vật.
+        if (marks.front().peak >= kSureMark && mark.peak < kSureMark) break;
         mark.row += corner.y;
         mark.col += corner.x;
         result.defects.push_back(mark);
