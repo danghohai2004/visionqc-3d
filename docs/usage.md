@@ -10,7 +10,16 @@
 docker build -t visionqc .
 ```
 
-The image runs the same `visionqc` program as below. Without arguments it runs `visionqc demo`. To use your own files, give it a folder; paths are then relative to that folder:
+The image runs the same `visionqc` program as below. Without arguments, `docker run --rm visionqc` runs `visionqc demo`, which inspects four made-up parts:
+
+```text
+OK  visionqc-demo/good.tiff  0.162672 mm
+REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
+NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
+UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
+```
+
+This shows that the program works, not how accurate it is. To use your own files, give it a folder; paths are then relative to that folder:
 
 ```bash
 docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD:/data" visionqc demo
