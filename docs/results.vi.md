@@ -172,6 +172,7 @@ Có hai cách: xem ngay trên màn hình ở trạm, hoặc xem lại sau, nhi�
 ![Màn hình trạm: chỗ ren hỏng được phóng to và khoanh sẵn, hai nút bấm, vị trí của sản phẩm trong khung, và khung mới nhất kèm kết luận](images/station.jpg)
 
 - Con nghi ngờ nằm chờ tới khi có người trả lời. Nó không bao giờ tự được cho qua, và ảnh không đo được cũng vậy.
+- Ở cả 84 con `cable_gland` lỗi có vòng vàng, vòng mạnh nhất đều nằm đúng chỗ hỏng thật. Các vòng yếu nằm cạnh một vòng chắc chắn hay sai hơn, nên không hiện nữa.
 - Mỗi quyết định được ghi ngay ra file. Chưa có gì đọc file đó: máy gạt hàng chưa được nối.
 - Băng chuyền là giả lập, dùng khung ghép từ ảnh quét thật. Trong một lượt 120 con, cả 13 con lỗi đều bị chặn: 9 con do máy, 4 con chuyển cho người. Có 5 con tốt cũng bị giữ lại, thật ra là hai con dùng nhiều lần. Lượt này cho thấy màn hình hoạt động, không phải một phép đo độ chính xác mới, vì các con này lấy từ chính bộ ảnh thi ở trên.
 

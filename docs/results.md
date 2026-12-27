@@ -172,6 +172,7 @@ There are two ways: at once, on a screen at the station, or afterwards, many at 
 ![Station screen: a damaged thread enlarged and circled, two buttons, the place of the part in the frame, and the latest frame with its answers](images/station.jpg)
 
 - A doubtful part waits until somebody answers. It never passes by itself, and neither does a scan that could not be measured.
+- The strongest circle lay on the real defect in all 84 defective `cable_gland` parts that got a yellow circle. Weaker circles next to a sure one were wrong more often, so they are no longer shown.
 - Every decision is written to a file at once. Nothing reads that file yet: the reject gate is not connected.
 - The conveyor is simulated with composed frames of real scans. In one run of 120 parts all 13 defective parts were stopped, 9 by the machine and 4 for the operator. Five good parts were held as well, which are two different parts used several times. This shows that the screen works; it is no new measurement of accuracy, because the parts come from the test images above.
 

@@ -35,30 +35,35 @@ Public benchmark images, on a laptop CPU without a graphics card. A few good par
 3. Let a small U-Net look at the colour image for surface damage.
 4. Answer OK, REVIEW (a person looks), NG or UNMEASURABLE.
 
-## Run it
+## The simulated line
 
-With Docker. No dataset is needed:
+![Video of the simulated conveyor: parts pass under the scanner, are labelled and sorted, and a doubtful part waits for the operator's answer](docs/images/conveyor.webp)
 
-```bash
-docker build -t visionqc .
-```
+A small simulator plays the conveyor. Every few seconds it turns six real scans at random and composes them into one frame; about one part in ten is defective, and the inspector is not told which. Good parts pass, defective ones are rejected, doubtful ones wait for the operator.
 
-```bash
-docker run --rm visionqc
-```
+**Real:** the scans, the answers, the buttons and the decision log. **Only drawn:** the belt and its speed, the scanner, grippers and bins. It shows the whole station at work, not its accuracy or speed in a factory. In the video a script presses the buttons.
 
-The second command inspects four made-up parts and answers:
+## Try it
 
-```text
-OK  visionqc-demo/good.tiff  0.162672 mm
-REVIEW  visionqc-demo/shallow_dent.tiff  near_limit  0.712633 mm
-NG  visionqc-demo/deep_dent.tiff  deviation  1.995714 mm
-UNMEASURABLE  visionqc-demo/empty_tray.tiff  no_part
-```
+**Just looking?** The two animations above show it at work; there is nothing to install.
 
-This shows that the program works, not how accurate it is; for that, see the results above.
+**Testing it yourself**, on Ubuntu 24.04, with the wall plug:
 
-For a station with Ubuntu 24.04 there is also a small `.deb` package. Installing it, building from source, inspecting your own parts and training: [usage guide](docs/usage.md).
+1. [Build the program](docs/usage.md#ubuntu-2404-package) and [install the Python packages](docs/usage.md#building-from-source-and-python).
+2. [Download the images](docs/usage.md#dataset) (0.9 GB unpacked).
+3. Measure all the test images. This prints the results and writes the model:
+
+   ```bash
+   .venv/bin/python scripts/evaluate_3d.py
+   ```
+
+4. Start the line and press the buttons:
+
+   ```bash
+   .venv/bin/python scripts/simulate_line.py --config config.yaml --half none | .venv/bin/python scripts/station.py --conveyor --multi --model results/dowel/inspector_cpp/model.yml.gz --rgb-dir results/line
+   ```
+
+The cable gland in the video also needs its network [trained](docs/usage.md#train-the-network) first. For a station there are a `.deb` package and a [Docker image](docs/usage.md#install), which check themselves without any images.
 
 ## Limits
 
