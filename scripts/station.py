@@ -5,6 +5,9 @@ thường trực. Con rõ ràng thì máy tự quyết; con REVIEW nằm chờ c
 bao giờ tự được coi là tốt. Mỗi quyết định được ghi ngay vào decisions.csv: dòng cuối cùng của một
 sản phẩm là quyết định đang có hiệu lực. Máy gạt hàng ở trạm thật sẽ đọc từ đây; phần đó chưa có.
 
+Trang /conveyor vẽ thêm băng chuyền, cần gắp và các thùng cho dễ hình dung; những thứ đó là hình vẽ, còn
+ảnh sản phẩm và kết luận là thật.
+
 Trang chỉ mở được trên chính máy này. Ví dụ dùng dây chuyền giả: xem simulate_line.py.
 """
 
@@ -22,7 +25,7 @@ import sys
 import threading
 import time
 import webbrowser
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -39,6 +42,8 @@ from visionqc.inspection import Verdict
 from visionqc.mvtec3d import load_rgb
 
 PAGE = Path(__file__).with_name("station.html")
+CONVEYOR = Path(__file__).with_name("conveyor.html")
+RECENT = 8  # số khung gần nhất mà trang băng chuyền còn hỏi được
 CLOSE_UP = 560  # pixel, cạnh ảnh phóng to chỗ nghi ngờ
 OVERVIEW = 900  # pixel, chiều rộng ảnh cả khung
 DECISION = {
@@ -60,6 +65,7 @@ class Waiting:
     id: int
     file: str
     part: str
+    frame: int  # số thứ tự khung, cho trang băng chuyền
     since: float
     close_ups: list[bytes]
     place: bytes | None  # cả khung, khoanh sản phẩm này
@@ -104,6 +110,8 @@ class Station:
         self._queue: list[Waiting] = []
         self._last: Waiting | None = None  # câu trả lời gần nhất, để hoàn tác
         self._next = 1
+        self._recent: deque[dict] = deque(maxlen=RECENT)  # khung vừa vào, kể cả khung đang đo
+        self._changes: deque[dict] = deque(maxlen=50)  # câu trả lời của người và các lần hoàn tác
         self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf-8") as file:
@@ -114,10 +122,45 @@ class Station:
         with self.path.open("a", newline="", encoding="utf-8") as file:
             csv.writer(file, lineterminator="\n").writerows([now, *row] for row in rows)
 
+    def begin(self, rgb: np.ndarray | None) -> None:
+        """Một khung vừa vào máy, chưa có kết quả; chỉ trang băng chuyền cần biết sớm như vậy."""
+        picture = overview(rgb, []) if rgb is not None else None
+        size = rgb.shape[:2] if rgb is not None else None
+        with self._lock:
+            number = self._recent[-1]["id"] + 1 if self._recent else 1
+            self._recent.append({"id": number, "size": size, "picture": picture, "parts": None})
+
+    def _changed(self, item: Waiting, decision: str) -> None:
+        number = self._changes[-1]["n"] + 1 if self._changes else 1
+        self._changes.append({"n": number, "frame": item.frame, "part": item.part, "decision": decision})
+
+    def conveyor(self) -> dict:
+        """Những gì trang băng chuyền cần: từng con nằm ở đâu trong khung và được quyết thế nào."""
+        with self._lock:
+            return {
+                "line": self.line,
+                "frames": [
+                    {
+                        "id": frame["id"],
+                        "picture": frame["picture"] is not None,
+                        "aspect": frame["size"][1] / frame["size"][0] if frame["size"] else 1.5,
+                        "parts": frame["parts"],
+                    }
+                    for frame in self._recent
+                ],
+                "changes": list(self._changes),
+            }
+
+    def conveyor_picture(self, number: int) -> bytes | None:
+        with self._lock:
+            return next((frame["picture"] for frame in self._recent if frame["id"] == number), None)
+
     def add(self, rows: Sequence[Mapping[str, str]], rgb: np.ndarray | None) -> None:
         """Nhận kết quả của một khung; ``rows`` là các dòng log của chương trình C++."""
         if unknown := {row["verdict"] for row in rows} - set(DECISION):
             raise ValueError(f"Kết luận lạ: {sorted(unknown)}")
+        if not self._recent or self._recent[-1]["parts"] is not None:
+            self.begin(rgb)
         found = []
         for index, row in enumerate(rows):
             if row["verdict"] != Verdict.REVIEW:
@@ -129,6 +172,17 @@ class Station:
             found.append((row, close_ups, place))
         frame = overview(rgb, rows) if rgb is not None else None
         with self._lock:
+            belt = self._recent[-1]
+            height, width = belt["size"] or (1, 1)
+            belt["parts"] = [
+                {
+                    "part": row["part"],
+                    "x": int(row["col"]) / width if row["col"] and belt["size"] else None,
+                    "y": int(row["row"]) / height if row["row"] and belt["size"] else None,
+                    "decision": DECISION[row["verdict"]],
+                }
+                for row in rows
+            ]
             self._write(
                 (row["file"], row["part"], row["verdict"], DECISION[row["verdict"]], "machine") for row in rows
             )
@@ -136,7 +190,9 @@ class Station:
                 if row["verdict"] != Verdict.REVIEW:
                     self._counts[DECISION[row["verdict"]]] += 1
             for row, close_ups, place in found:
-                item = Waiting(self._next, row["file"], row["part"], time.monotonic(), close_ups, place)
+                item = Waiting(
+                    self._next, row["file"], row["part"], belt["id"], time.monotonic(), close_ups, place
+                )
                 self._queue.append(item)
                 self._next += 1
             self.frame = frame or self.frame
@@ -154,6 +210,7 @@ class Station:
             self._write([(item.file, item.part, Verdict.REVIEW, item.answer, "person")])
             self._queue.remove(item)
             self._counts[item.answer] += 1
+            self._changed(item, item.answer)
             self._last = item
             return True
 
@@ -166,6 +223,7 @@ class Station:
             self._write([(item.file, item.part, Verdict.REVIEW, "hold", "person")])
             self._counts[item.answer] -= 1
             self._queue.insert(0, item)
+            self._changed(item, "hold")
             return True
 
     def state(self) -> dict:
@@ -229,16 +287,17 @@ def run_line(
                 continue
             process.stdin.write(scan + "\n")
             process.stdin.flush()
-            if not any(line.startswith("DONE  ") for line in process.stdout):
-                raise RuntimeError("Chương trình C++ đã dừng giữa chừng")
-            with log.open(newline="", encoding="utf-8") as file:
-                rows = list(csv.DictReader(file))[seen:]
-            seen += len(rows)
             try:
                 rgb = load_rgb(rgb_dir / f"{Path(scan).stem}.png")
             except (OSError, ValueError) as error:
                 print(f"Không có ảnh màu để hiện cho {scan}: {error}", file=sys.stderr)
                 rgb = None
+            station.begin(rgb)
+            if not any(line.startswith("DONE  ") for line in process.stdout):
+                raise RuntimeError("Chương trình C++ đã dừng giữa chừng")
+            with log.open(newline="", encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))[seen:]
+            seen += len(rows)
             station.add(rows, rgb)
         station.line = "stopped"
     except Exception as error:  # luồng nền: lỗi gì cũng phải hiện lên màn hình, không được im lặng
@@ -278,6 +337,14 @@ def make_server(station: Station, port: int) -> ThreadingHTTPServer:
                     self._reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 case ["state"]:
                     self._reply(200, json.dumps(station.state()).encode())
+                case ["conveyor"]:
+                    self._reply(200, CONVEYOR.read_bytes(), "text/html; charset=utf-8")
+                case ["conveyor", "state"]:
+                    self._reply(200, json.dumps(station.conveyor()).encode())
+                case ["conveyor", number] if number.isdigit() and (
+                    picture := station.conveyor_picture(int(number))
+                ):
+                    self._reply(200, picture, "image/jpeg")
                 case ["frame"] if station.frame:
                     self._reply(200, station.frame, "image/jpeg")
                 case ["image", number, name] if number.isdigit() and (
@@ -331,6 +398,7 @@ def main() -> None:
     parser.add_argument("--multi", action="store_true", help="mỗi ảnh có nhiều sản phẩm")
     parser.add_argument("--out", type=Path, default=None, help="mặc định results/station/<giờ bắt đầu>")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--conveyor", action="store_true", help="mở trang vẽ băng chuyền")
     screen = parser.add_mutually_exclusive_group()
     screen.add_argument("--no-browser", action="store_true")
     screen.add_argument("--kiosk", action="store_true", help="mở toàn màn hình; Alt+F4 để đóng")
@@ -348,7 +416,7 @@ def main() -> None:
     server = make_server(station, args.port)
     work = (station, sys.stdin, args.model, args.rgb_dir, out / "log.csv", args.multi)
     threading.Thread(target=run_line, args=work, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}"
+    url = f"http://127.0.0.1:{server.server_port}" + ("/conveyor" if args.conveyor else "")
     print(f"Mở {url} để xem. Quyết định ghi vào {station.path}. Ctrl+C để dừng.", file=sys.stderr)
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # bị tắt kiểu nào cũng đóng trình duyệt
     with TemporaryDirectory(prefix="visionqc_", ignore_cleanup_errors=True) as profile:

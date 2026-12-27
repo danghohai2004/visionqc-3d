@@ -170,6 +170,7 @@ For `dowel`, which uses shape only and needs no training:
 .venv/bin/python scripts/simulate_line.py --config config.yaml --half none | .venv/bin/python scripts/station.py --multi --model results/dowel/inspector_cpp/model.yml.gz --rgb-dir results/line
 ```
 
+- Add `--conveyor` to the station command to see a belt above the buttons: the parts pass the scanner and are sorted by its answer. The pictures, the answers and the decisions are real; the belt, the grippers and the bins are only drawn, and the drawing runs a few seconds behind the program. Open the page at the start of a run, because it counts only what it has seen.
 - Decisions go to `results/station/<start time>/decisions.csv`: `pass`, `reject`, `hold` (nobody has answered yet) or `rescan`. The last line for a part is the one that counts.
 - What is really wrong with each simulated part is in `results/line/truth.csv`. The screen does not read it.
 - Add `--kiosk` to the station command to fill the whole screen, without an address bar or tabs. It needs Chrome, Chromium or Edge; Alt+F4 closes it. This does not lock the computer: that is a setting of the operating system.
