@@ -35,7 +35,7 @@ def decisions(line) -> list[tuple[str, str, str]]:
 
 
 PICTURE = np.full((200, 200, 3), 90, np.uint8)
-FRAME = [row("OK", "1"), row("NG", "2", "50:60:shape:2.0"), row("REVIEW", "3", "50:60:shape:0.8")]
+FRAME = [row("OK", "1"), row("NG", "2", "50:60:2.000:3.00:shape"), row("REVIEW", "3", "50:60:0.800:3.00:shape")]
 
 
 def test_only_the_doubtful_part_waits_for_a_person(line) -> None:
@@ -88,7 +88,7 @@ def test_a_part_that_could_not_be_measured_never_passes(line, verdict) -> None:
 
 
 def test_a_doubtful_part_without_a_picture_still_waits(line) -> None:
-    line.add([row("REVIEW", "1", "50:60:shape:0.8")], None)
+    line.add([row("REVIEW", "1", "50:60:0.800:3.00:shape")], None)
 
     assert line.state()["queue"][0]["images"] == 0
 
