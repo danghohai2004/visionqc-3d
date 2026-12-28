@@ -35,6 +35,8 @@ Tìm lỗi trên sản phẩm từ ảnh quét 3D và ảnh màu. Ca rõ ràng t
 3. Một mạng U-Net nhỏ nhìn ảnh màu để tìm hư hại bề mặt.
 4. Trả lời `OK`, `REVIEW` (cần người xem), `NG` hoặc `UNMEASURABLE` (không đo được).
 
+[Kiến trúc](docs/architecture.md) (tiếng Anh): sơ đồ, giao tiếp giữa các phần, xử lý khi hỏng, lý do chọn và chỗ còn thiếu.
+
 ## Dây chuyền mô phỏng
 
 ![Video băng chuyền mô phỏng: sản phẩm đi qua máy quét, được dán nhãn và phân loại, con nghi ngờ chờ người đứng trạm trả lời](docs/images/conveyor.webp)
