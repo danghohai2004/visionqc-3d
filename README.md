@@ -35,6 +35,8 @@ Public benchmark images, on a laptop CPU without a graphics card. A few good par
 3. Let a small U-Net look at the colour image for surface damage.
 4. Answer OK, REVIEW (a person looks), NG or UNMEASURABLE.
 
+[Architecture](docs/architecture.md): diagrams, contracts, failure handling, decisions and gaps.
+
 ## The simulated line
 
 ![Video of the simulated conveyor: parts pass under the scanner, are labelled and sorted, and a doubtful part waits for the operator's answer](docs/images/conveyor.webp)
