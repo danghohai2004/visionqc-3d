@@ -115,7 +115,7 @@ sequenceDiagram
     end
 ```
 
-Measuring and answering are independent: the line goes on while parts wait for the operator. A part nobody has answered stays on `hold`; it never turns into `pass` by itself.
+Measuring and answering are independent: the line goes on while parts wait for the operator. A part nobody has answered stays on `hold`, also after a restart; it never turns into `pass` by itself.
 
 ## Contracts between the parts
 
@@ -126,7 +126,8 @@ Measuring and answering are independent: the line goes on while parts wait for t
 | Model | `model.yml.gz` | Everything the program needs for one product; incomplete files are refused |
 | Request and answer | One line in, `DONE  <code>  <file>` out | 0 OK, 1 REVIEW, 2 NG, 3 UNMEASURABLE, 4 error |
 | `log.csv` | One line per part | Appended and flushed before `DONE` |
-| `decisions.csv` | One line per decision | Never edited; the last line for a part counts |
+| `decisions.csv` | One line per decision, one file per run | Never edited; the last line for a part counts |
+| `waiting/` | One file per waiting part, with its pictures | Written before the `hold` line, removed after the answer |
 
 ## When something goes wrong
 
@@ -136,7 +137,8 @@ Measuring and answering are independent: the line goes on while parts wait for t
 | Empty tray, touching parts, too many missing points | UNMEASURABLE with a reason, recorded as `rescan` |
 | Image too dark or too bright | UNMEASURABLE, `bad_colour_image` |
 | Network returns something that is not a probability | Error, never OK |
-| The C++ program stops | The screen tells the operator to hold all parts and call support; no further scans are measured |
+| The C++ program stops, or gives no answer for one frame within 30 s | It is ended if needed. The screen tells the operator to hold all parts and call support; no further scans are measured |
+| The station is switched off or crashes | Parts still waiting are saved with their pictures and are asked first after the restart |
 | Operator presses the wrong button | Undo, one step; both decisions stay in the file |
 | A website tries to reach the station page | Refused: only this computer, checked by host name and content type |
 
@@ -153,16 +155,15 @@ Measuring and answering are independent: the line goes on while parts wait for t
 
 ## Gaps before a factory
 
-Found by checking the code with a real line in mind, most important first. The first two were confirmed by running the station:
+Found by checking the code with a real line in mind, most important first:
 
-1. **No restart recovery.** Waiting parts live in memory. After a restart they are still `hold` in the old file, but the screen no longer asks about them.
-2. **No time limit on a measurement.** If the C++ program hangs without stopping, the station waits forever.
-3. **No part identity.** Parts are known by file name and position in the frame, not by a serial number.
-4. **No model version in the log.** The NG limit is logged, but not which model file gave the answer.
-5. **No operator identity.** The file says `person`, not who.
-6. **Power loss.** Files are flushed but not forced to disk, so the last lines can be lost.
-7. **The operator screen is not packaged.** The `.deb` and the Docker image contain only the C++ program.
-8. **No connection** to a scanner, a reject gate or a factory database.
+1. **No automatic restart.** When the inspection fails, the operator is told, but someone has to start the station again. The frame being measured has no decision and must be scanned again.
+2. **No part identity.** Parts are known by file name and position in the frame, not by a serial number.
+3. **No model version in the log.** The NG limit is logged, but not which model file gave the answer.
+4. **No operator identity.** The file says `person`, not who.
+5. **Power loss is not tested.** Decisions and waiting parts are forced to disk, `log.csv` is not. Only a killed program was tried, not a power cut.
+6. **The operator screen is not packaged.** The `.deb` and the Docker image contain only the C++ program.
+7. **No connection** to a scanner, a reject gate or a factory database.
 
 A possible next step for several lines, **not built**:
 
@@ -171,7 +172,7 @@ flowchart LR
     subgraph line1["Station (one per line)"]
         adapter["Scanner adapter"]:::todo
         core["visionqc + station.py"]
-        store[("Local store<br/>survives restarts")]:::todo
+        store[("Queue of results<br/>not yet sent")]:::todo
         plc["PLC adapter"]:::todo
     end
     subgraph plant["Plant server"]

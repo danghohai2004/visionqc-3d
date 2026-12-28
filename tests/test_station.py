@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -100,6 +101,75 @@ def test_unknown_words_are_refused(line) -> None:
         line.answer(line.state()["queue"][0]["id"], "maybe")
     with pytest.raises(ValueError):
         line.add([row("FINE", "1")], PICTURE)
+
+
+def restarted(tmp_path, name: str) -> tuple[station.Station, int]:
+    again = station.Station(tmp_path / name / "decisions.csv")
+    return again, again.adopt(tmp_path)
+
+
+def test_a_restart_asks_again_about_the_parts_still_waiting(tmp_path) -> None:
+    first = station.Station(tmp_path / "1/decisions.csv")
+    first.add([*FRAME, row("REVIEW", "4", "50:60:0.800:3.00:shape")], PICTURE)
+    picture = first.picture(first.state()["queue"][1]["id"], "0")
+    first.answer(first.state()["queue"][0]["id"], "good")
+    del first  # tắt trạm: khoá của lần chạy này được thả
+
+    again, count = restarted(tmp_path, "2")
+
+    waiting = again.state()["queue"]
+    assert (count, [(part["part"], part["earlier"]) for part in waiting]) == (1, [("4", True)])
+    assert again.picture(waiting[0]["id"], "0") == picture
+    # Câu trả lời ghi vào sổ của lần chạy đã đo con này: tên file có thể được dùng lại ở lần sau.
+    assert again.answer(waiting[0]["id"], "defective")
+    with (tmp_path / "1/decisions.csv").open(newline="", encoding="utf-8") as file:
+        assert [(r["part"], r["decision"]) for r in csv.DictReader(file)][-1] == ("4", "reject")
+    assert decisions(again) == []
+    del again
+    assert restarted(tmp_path, "3")[1] == 0
+
+
+def test_an_undone_answer_also_survives_a_restart(tmp_path) -> None:
+    first = station.Station(tmp_path / "1/decisions.csv")
+    first.add(FRAME, PICTURE)
+    first.answer(first.state()["queue"][0]["id"], "good")
+    first.undo()
+    del first
+
+    assert restarted(tmp_path, "2")[1] == 1
+
+
+def test_parts_of_a_station_that_is_still_running_are_left_alone(tmp_path) -> None:
+    first = station.Station(tmp_path / "1/decisions.csv")
+    first.add(FRAME, PICTURE)
+
+    assert restarted(tmp_path, "2")[1] == 0
+    assert first.state()["waiting"] == 1
+
+
+def test_parts_left_from_before_come_first_oldest_in_front(tmp_path) -> None:
+    for name in ("1", "2"):
+        old = station.Station(tmp_path / name / "decisions.csv")
+        old.add([row("REVIEW", name)], PICTURE)
+        del old
+    again, _ = restarted(tmp_path, "3")
+    again.add([row("REVIEW", "new")], PICTURE)
+
+    queue = again.state()["queue"]
+    assert [part["part"] for part in queue] == ["1", "2"]
+    for part in queue:
+        again.answer(part["id"], "good")
+    assert [(p["part"], p["earlier"]) for p in again.state()["queue"]] == [("new", False)]
+
+
+def test_a_damaged_saved_part_is_reported_and_does_not_stop_the_station(tmp_path, capsys) -> None:
+    first = station.Station(tmp_path / "1/decisions.csv")
+    first.add(FRAME, PICTURE)
+    del first
+    (tmp_path / "1/waiting/99.json").write_text("{", encoding="utf-8")
+
+    assert restarted(tmp_path, "2")[1] == 1
+    assert "99.json" in capsys.readouterr().err
 
 
 def test_conveyor_sees_a_frame_before_its_answers(line) -> None:
@@ -217,3 +287,17 @@ def test_a_dead_inspector_is_shown_not_hidden(tmp_path, line) -> None:
     station.run_line(line, ["a.tiff"], tmp_path / "no-model.yml.gz", tmp_path, tmp_path / "log.csv", False)
 
     assert line.state()["line"] == "failed"
+
+
+def test_an_inspector_that_hangs_is_stopped_and_shown(monkeypatch, tmp_path, line) -> None:
+    fake = tmp_path / "hangs.sh"
+    fake.write_text("#!/bin/sh\nread name\nexec sleep 20\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setattr(cpp_engine, "BINARY", fake)
+    monkeypatch.setattr(station, "has_network", lambda model: False)
+    start = time.monotonic()
+
+    station.run_line(line, ["a.tiff"], tmp_path, tmp_path, tmp_path / "log.csv", False, limit=0.5)
+
+    assert line.state()["line"] == "failed"
+    assert time.monotonic() - start < 10
