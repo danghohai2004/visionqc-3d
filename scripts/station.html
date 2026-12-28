@@ -117,7 +117,7 @@ function show(state) {
   }
   const part = state.queue[0] ?? null;
   const name = part && part.file + (part.part && ", part " + part.part);
-  $("age").textContent = part ? `${name} · waiting ${part.seconds} s` : "";
+  $("age").textContent = part ? `${name} · ${part.earlier ? "left from an earlier run" : `waiting ${part.seconds} s`}` : "";
   if ((part?.id ?? null) === current && $("close").childElementCount) return;
   current = part?.id ?? null;
   $("task").className = part ? "busy" : "";

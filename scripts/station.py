@@ -5,6 +5,9 @@ thường trực. Con rõ ràng thì máy tự quyết; con REVIEW nằm chờ c
 bao giờ tự được coi là tốt. Mỗi quyết định được ghi ngay vào decisions.csv: dòng cuối cùng của một
 sản phẩm là quyết định đang có hiệu lực. Máy gạt hàng ở trạm thật sẽ đọc từ đây; phần đó chưa có.
 
+Con đang chờ được cất kèm ảnh vào thư mục waiting/ của lần chạy, nên tắt trạm rồi bật lại vẫn được hỏi
+tiếp. Chương trình C++ không trả lời một khung quá --timeout giây thì bị dừng và màn hình báo động.
+
 Trang /conveyor vẽ thêm băng chuyền, cần gắp và các thùng cho dễ hình dung; những thứ đó là hình vẽ, còn
 ảnh sản phẩm và kết luận là thật.
 
@@ -14,10 +17,13 @@ Trang chỉ mở được trên chính máy này. Ví dụ dùng dây chuyền g
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
+import fcntl
 import gzip
 import io
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -32,6 +38,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import IO
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -53,6 +60,8 @@ DECISION = {
     Verdict.UNMEASURABLE: "rescan",
     ERROR: "rescan",
 }
+# Giây cho một khung, kể cả lần nạp mô hình; khung nặng nhất đo được mất khoảng 8 giây trên một nhân.
+TIMEOUT = 30.0
 BROWSERS = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")  # cùng nhận --kiosk
 ANSWERS = {"good": "pass", "defective": "reject"}
 COLOURS = {"pass": (34, 160, 75), "reject": (205, 45, 45), "hold": (205, 140, 10), "rescan": (110, 110, 110)}
@@ -65,11 +74,46 @@ class Waiting:
     id: int
     file: str
     part: str
-    frame: int  # số thứ tự khung, cho trang băng chuyền
-    since: float
+    frame: int | None  # số thứ tự khung, cho trang băng chuyền; None: còn lại từ lần chạy trước
+    since: float  # giờ đồng hồ, để còn đúng sau khi tắt bật
     close_ups: list[bytes]
     place: bytes | None  # cả khung, khoanh sản phẩm này
+    saved: Path  # <lần chạy>/waiting/<số>.json, có mặt chừng nào sản phẩm còn chờ
     answer: str = field(default="")
+
+    @property
+    def decisions(self) -> Path:
+        """Sổ của lần chạy đã đo sản phẩm này; tên file ảnh có thể được dùng lại ở lần chạy khác."""
+        return self.saved.parent.parent / "decisions.csv"
+
+    def save(self) -> None:
+        text = json.dumps(
+            {
+                "file": self.file,
+                "part": self.part,
+                "since": self.since,
+                "close_ups": [base64.b64encode(image).decode() for image in self.close_ups],
+                "place": base64.b64encode(self.place).decode() if self.place else None,
+            }
+        )
+        self.saved.parent.mkdir(exist_ok=True)
+        draft = self.saved.with_suffix(".part")  # đổi tên sau cùng, nên không bao giờ có file viết dở
+        with draft.open("w", encoding="utf-8") as file:
+            file.write(text)
+            _to_disk(file)
+        draft.replace(self.saved)
+
+    @classmethod
+    def load(cls, saved: Path) -> Waiting:
+        item = json.loads(saved.read_text(encoding="utf-8"))
+        close_ups = [base64.b64decode(image) for image in item["close_ups"]]
+        place = base64.b64decode(item["place"]) if item["place"] else None
+        return cls(0, item["file"], item["part"], None, float(item["since"]), close_ups, place, saved)
+
+
+def _to_disk(file: IO[str]) -> None:
+    file.flush()
+    os.fsync(file.fileno())
 
 
 def _jpeg(image: Image.Image) -> bytes:
@@ -116,11 +160,44 @@ class Station:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf-8") as file:
             file.write("time,file,part,verdict,decision,by\n")
+        self._claimed: list[IO[str]] = []  # khoá các lần chạy đang giữ; hệ điều hành tự thả khi trạm tắt
+        self._claim(path)
 
-    def _write(self, rows: Iterable[Sequence[str]]) -> None:
+    def _claim(self, decisions: Path) -> None:
+        """Giữ một lần chạy cho riêng trạm này. BlockingIOError nếu trạm khác đang giữ."""
+        file = decisions.open(encoding="utf-8")
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self._claimed.append(file)
+
+    def adopt(self, runs: Path) -> int:
+        """Nhận lại con còn chờ của các lần chạy trước trong ``runs``, con chờ lâu nhất đứng đầu."""
+        found = []
+        for decisions in runs.glob("*/decisions.csv"):
+            files = list((decisions.parent / "waiting").glob("*.json"))
+            if not files:
+                continue
+            try:
+                self._claim(decisions)
+            except BlockingIOError:
+                continue  # trạm khác đang chạy và đang hỏi những con này
+            for saved in files:
+                try:
+                    found.append(Waiting.load(saved))
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    print(f"Không đọc được con đang chờ {saved}: {error}", file=sys.stderr)
+        found.sort(key=lambda item: item.since)
+        with self._lock:
+            for item in found:
+                item.id = self._next
+                self._next += 1
+            self._queue[:0] = found
+        return len(found)
+
+    def _write(self, rows: Iterable[Sequence[str]], path: Path | None = None) -> None:
         now = datetime.now().astimezone().isoformat(timespec="seconds")
-        with self.path.open("a", newline="", encoding="utf-8") as file:
+        with (path or self.path).open("a", newline="", encoding="utf-8") as file:
             csv.writer(file, lineterminator="\n").writerows([now, *row] for row in rows)
+            _to_disk(file)
 
     def begin(self, rgb: np.ndarray | None) -> None:
         """Một khung vừa vào máy, chưa có kết quả; chỉ trang băng chuyền cần biết sớm như vậy."""
@@ -183,18 +260,22 @@ class Station:
                 }
                 for row in rows
             ]
+            waiting = []
+            for row, close_ups, place in found:
+                saved = self.path.parent / f"waiting/{self._next}.json"
+                item = Waiting(
+                    self._next, row["file"], row["part"], belt["id"], time.time(), close_ups, place, saved
+                )
+                item.save()  # trước khi ghi sổ: thà hỏi thừa còn hơn có con "hold" mà không ai được hỏi
+                waiting.append(item)
+                self._next += 1
             self._write(
                 (row["file"], row["part"], row["verdict"], DECISION[row["verdict"]], "machine") for row in rows
             )
             for row in rows:
                 if row["verdict"] != Verdict.REVIEW:
                     self._counts[DECISION[row["verdict"]]] += 1
-            for row, close_ups, place in found:
-                item = Waiting(
-                    self._next, row["file"], row["part"], belt["id"], time.monotonic(), close_ups, place
-                )
-                self._queue.append(item)
-                self._next += 1
+            self._queue += waiting
             self.frame = frame or self.frame
             self.frames += 1
 
@@ -207,7 +288,8 @@ class Station:
             if item is None:
                 return False
             item.answer = ANSWERS[answer]
-            self._write([(item.file, item.part, Verdict.REVIEW, item.answer, "person")])
+            self._write([(item.file, item.part, Verdict.REVIEW, item.answer, "person")], item.decisions)
+            item.saved.unlink(missing_ok=True)
             self._queue.remove(item)
             self._counts[item.answer] += 1
             self._changed(item, item.answer)
@@ -220,7 +302,8 @@ class Station:
             if self._last is None:
                 return False
             item, self._last = self._last, None
-            self._write([(item.file, item.part, Verdict.REVIEW, "hold", "person")])
+            item.save()
+            self._write([(item.file, item.part, Verdict.REVIEW, "hold", "person")], item.decisions)
             self._counts[item.answer] -= 1
             self._queue.insert(0, item)
             self._changed(item, "hold")
@@ -228,7 +311,7 @@ class Station:
 
     def state(self) -> dict:
         with self._lock:
-            now = time.monotonic()
+            now = time.time()
             return {
                 "line": self.line,
                 "frames": self.frames,
@@ -242,7 +325,8 @@ class Station:
                         "id": item.id,
                         "file": Path(item.file).name,
                         "part": item.part,
-                        "seconds": round(now - item.since),
+                        "seconds": max(0, round(now - item.since)),
+                        "earlier": item.frame is None,
                         "images": len(item.close_ups),
                         "place": item.place is not None,
                     }
@@ -270,7 +354,13 @@ def has_network(model: Path) -> bool:
 
 
 def run_line(
-    station: Station, scans: Iterable[str], model: Path, rgb_dir: Path, log: Path, multi: bool
+    station: Station,
+    scans: Iterable[str],
+    model: Path,
+    rgb_dir: Path,
+    log: Path,
+    multi: bool,
+    limit: float = TIMEOUT,
 ) -> None:
     """Đưa từng file cho chương trình C++ và chuyển kết quả vào trạm, tới khi hết file."""
     process = None
@@ -285,6 +375,9 @@ def run_line(
         for scan in map(str.strip, scans):
             if not scan:
                 continue
+            watchdog = threading.Timer(limit, process.kill)  # bị treo thì vòng chờ bên dưới không tự thoát
+            watchdog.daemon = True
+            watchdog.start()
             process.stdin.write(scan + "\n")
             process.stdin.flush()
             try:
@@ -293,8 +386,10 @@ def run_line(
                 print(f"Không có ảnh màu để hiện cho {scan}: {error}", file=sys.stderr)
                 rgb = None
             station.begin(rgb)
-            if not any(line.startswith("DONE  ") for line in process.stdout):
-                raise RuntimeError("Chương trình C++ đã dừng giữa chừng")
+            answered = any(line.startswith("DONE  ") for line in process.stdout)
+            watchdog.cancel()
+            if not answered:
+                raise RuntimeError(f"Chương trình C++ đã dừng, hoặc không trả lời {scan} trong {limit:g} giây")
             with log.open(newline="", encoding="utf-8") as file:
                 rows = list(csv.DictReader(file))[seen:]
             seen += len(rows)
@@ -399,12 +494,15 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=None, help="mặc định results/station/<giờ bắt đầu>")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--conveyor", action="store_true", help="mở trang vẽ băng chuyền")
+    parser.add_argument("--timeout", type=float, default=TIMEOUT, help="giây chờ kết quả của một khung")
     screen = parser.add_mutually_exclusive_group()
     screen.add_argument("--no-browser", action="store_true")
     screen.add_argument("--kiosk", action="store_true", help="mở toàn màn hình; Alt+F4 để đóng")
     args = parser.parse_args()
     if not args.model.exists():
         parser.error(f"không có mô hình {args.model}")
+    if not args.timeout > 0:
+        parser.error("--timeout phải lớn hơn 0")
     if args.kiosk:
         try:  # biết ngay từ đầu, trước khi dây chuyền chạy
             kiosk_command("", Path())
@@ -413,8 +511,10 @@ def main() -> None:
 
     out = args.out or PROJECT_ROOT / "results/station" / f"{datetime.now():%Y%m%d-%H%M%S}"
     station = Station(out / "decisions.csv")
+    if earlier := station.adopt(out.parent):
+        print(f"{earlier} sản phẩm còn chờ từ lần chạy trước, được hỏi đầu tiên.", file=sys.stderr)
     server = make_server(station, args.port)
-    work = (station, sys.stdin, args.model, args.rgb_dir, out / "log.csv", args.multi)
+    work = (station, sys.stdin, args.model, args.rgb_dir, out / "log.csv", args.multi, args.timeout)
     threading.Thread(target=run_line, args=work, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}" + ("/conveyor" if args.conveyor else "")
     print(f"Mở {url} để xem. Quyết định ghi vào {station.path}. Ctrl+C để dừng.", file=sys.stderr)
@@ -433,7 +533,7 @@ def main() -> None:
             kiosk.terminate()
             kiosk.wait()
     if left := station.state()["waiting"]:
-        print(f"Còn {left} sản phẩm chưa có người xem; chúng vẫn ở trạng thái hold.", file=sys.stderr)
+        print(f"Còn {left} sản phẩm chưa có người xem; lần chạy sau sẽ hỏi lại.", file=sys.stderr)
 
 
 if __name__ == "__main__":

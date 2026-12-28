@@ -181,9 +181,11 @@ For `dowel`, which uses shape only and needs no training:
 
 - Add `--conveyor` to the station command to see a belt above the buttons: the parts pass the scanner and are sorted by its answer. The pictures, the answers and the decisions are real; the belt, the grippers and the bins are only drawn, and the drawing runs a few seconds behind the program. Open the page at the start of a run, because it counts only what it has seen.
 - Decisions go to `results/station/<start time>/decisions.csv`: `pass`, `reject`, `hold` (nobody has answered yet) or `rescan`. The last line for a part is the one that counts.
+- After a restart the screen first asks about the parts still waiting from earlier runs in the same folder; their answers go to the `decisions.csv` of the run that measured them. To drop them, delete the `waiting` folder of that run.
+- If one frame gets no answer within 30 seconds, the inspection is stopped and the screen tells the operator to hold all parts. Change the limit with `--timeout`; start the station again to continue.
 - What is really wrong with each simulated part is in `results/line/truth.csv`. The screen does not read it.
 - Add `--kiosk` to the station command to fill the whole screen, without an address bar or tabs. It needs Chrome, Chromium or Edge; Alt+F4 closes it. This does not lock the computer: that is a setting of the operating system.
-- The page opens only on the computer that runs it. Stop with Ctrl+C; parts without an answer stay on `hold`.
+- The page opens only on the computer that runs it. Stop with Ctrl+C; parts without an answer stay on `hold` and are asked again next time.
 
 ## New products and the review page
 
